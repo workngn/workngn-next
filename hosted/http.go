@@ -1,0 +1,234 @@
+package hosteddb
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"mime"
+	"net/http"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/workngn/workngn-next/internal/hosted"
+)
+
+// API is a staging HTTPS handler. Supply the exact trusted host, an identity
+// pool with a trusted verifier, and a separate runtime pool. It never listens.
+type API struct {
+	Gate   Gate
+	Issuer Issuer
+	Store  Store
+}
+
+var errMalformed = errors.New("invalid request")
+
+func (a API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	h.Set("Content-Type", "application/json")
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Cross-Origin-Resource-Policy", "same-origin")
+	h.Set("Referrer-Policy", "no-referrer")
+	out, err := a.dispatch(w, r)
+	switch {
+	case err == nil:
+		if out == nil {
+			out = struct{}{}
+		}
+	case errors.Is(err, errMalformed):
+		w.WriteHeader(http.StatusBadRequest)
+		out = map[string]string{"error": "Invalid request."}
+	case errors.Is(err, hosted.ErrDenied):
+		w.WriteHeader(http.StatusForbidden)
+		out = map[string]string{"error": "Access denied."}
+	default:
+		w.WriteHeader(http.StatusServiceUnavailable)
+		out = map[string]string{"error": "Workspace unavailable. Check the result before retrying."}
+	}
+	_ = json.NewEncoder(w).Encode(out)
+}
+
+func (a API) dispatch(w http.ResponseWriter, r *http.Request) (any, error) {
+	// Apply the same origin policy before the first session exists, too.
+	origins := r.Header.Values("Origin")
+	sites := r.Header.Values("Sec-Fetch-Site")
+	if r.TLS == nil || r.Method != http.MethodPost || a.Gate.Host == "" || r.Host != a.Gate.Host ||
+		len(origins) != 1 || origins[0] != "https://"+a.Gate.Host ||
+		len(sites) > 1 || (len(sites) == 1 && sites[0] != "same-origin") {
+		return nil, hosted.ErrDenied
+	}
+	if r.URL.RawQuery != "" || r.URL.ForceQuery || r.URL.EscapedPath() != r.URL.Path ||
+		len(r.Header.Values("Content-Type")) != 1 || len(r.Header.Values("Content-Encoding")) != 0 {
+		return nil, errMalformed
+	}
+	media, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || media != "application/json" || len(params) > 0 && (len(params) != 1 || !strings.EqualFold(params["charset"], "utf-8")) {
+		return nil, errMalformed
+	}
+
+	in, err := readFields(http.MaxBytesReader(w, r.Body, 256<<10))
+	if err != nil {
+		return nil, errMalformed
+	}
+	ctx := r.Context()
+	if r.URL.Path == "/api/sign-in" {
+		if !fields(in, "proof") || in["proof"] == "" {
+			return nil, errMalformed
+		}
+		cookie, csrf, err := a.Issuer.SignIn(ctx, in["proof"])
+		if err != nil {
+			return nil, err
+		}
+		http.SetCookie(w, cookie)
+		return map[string]string{"csrf": csrf}, nil
+	}
+
+	session, err := a.Gate.Resolve(r)
+	if err != nil {
+		return nil, err
+	}
+	if r.URL.Path == "/api/sign-out" {
+		if !fields(in) {
+			return nil, errMalformed
+		}
+		if err := a.Store.SignOut(ctx, session); err != nil {
+			return nil, err
+		}
+		http.SetCookie(w, &http.Cookie{Name: cookieName, Path: "/", MaxAge: -1, Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+		return nil, nil
+	}
+	return a.execute(ctx, session, r.URL.Path, in)
+}
+
+// The flat string protocol rejects duplicate and case-variant fields, extra
+// values and nulls. Decoding directly into a struct would accept these.
+func readFields(r io.Reader) (map[string]string, error) {
+	raw, err := io.ReadAll(r)
+	if err != nil || !utf8.Valid(raw) {
+		return nil, errMalformed
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
+	if token, err := d.Token(); err != nil || token != json.Delim('{') {
+		return nil, errMalformed
+	}
+	in := map[string]string{}
+	for d.More() {
+		key, err := d.Token()
+		name, ok := key.(string)
+		if err != nil || !ok {
+			return nil, errMalformed
+		}
+		if _, duplicate := in[name]; duplicate {
+			return nil, errMalformed
+		}
+		token, err := d.Token()
+		value, ok := token.(string)
+		if err != nil || !ok || strings.ContainsRune(value, 0) {
+			return nil, errMalformed
+		}
+		in[name] = value
+	}
+	if token, err := d.Token(); err != nil || token != json.Delim('}') {
+		return nil, errMalformed
+	}
+	if _, err := d.Token(); err != io.EOF {
+		return nil, errMalformed
+	}
+	return in, nil
+}
+
+func fields(in map[string]string, names ...string) bool {
+	if len(in) != len(names) {
+		return false
+	}
+	for _, name := range names {
+		if _, ok := in[name]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func (a API) execute(ctx context.Context, session Session, path string, in map[string]string) (any, error) {
+	workspace := in["workspaceID"]
+	recipient := Subject{Issuer: in["recipientIssuer"], ID: in["recipientID"]}
+	target := hosted.Target{WorkspaceID: workspace, TicketID: in["ticketID"]}
+	switch path {
+	case "/api/workspaces/create":
+		if !fields(in, "name") {
+			return nil, errMalformed
+		}
+		id, err := a.Store.CreateWorkspace(ctx, session, in["name"])
+		return map[string]string{"workspaceID": id}, err
+	case "/api/invites/create":
+		if !fields(in, "workspaceID", "recipientIssuer", "recipientID", "role") {
+			return nil, errMalformed
+		}
+		id, err := a.Store.Invite(ctx, session, workspace, recipient, hosted.Role(in["role"]))
+		return map[string]string{"inviteID": id}, err
+	case "/api/invites/read", "/api/invites/accept", "/api/invites/revoke":
+		if !fields(in, "workspaceID", "inviteID") {
+			return nil, errMalformed
+		}
+		if path == "/api/invites/read" {
+			return a.Store.PreviewInvite(ctx, session, workspace, in["inviteID"])
+		}
+		if path == "/api/invites/accept" {
+			return nil, a.Store.AcceptInvite(ctx, session, workspace, in["inviteID"])
+		}
+		return nil, a.Store.RevokeInvite(ctx, session, workspace, in["inviteID"])
+	case "/api/members/remove":
+		if !fields(in, "workspaceID", "recipientIssuer", "recipientID") {
+			return nil, errMalformed
+		}
+		return nil, a.Store.RemoveMember(ctx, session, workspace, recipient)
+	case "/api/channels/create":
+		if !fields(in, "workspaceID", "name") {
+			return nil, errMalformed
+		}
+		channel, err := a.Store.CreateChannel(ctx, session, workspace, in["name"])
+		return map[string]any{"channel": channel}, err
+	case "/api/messages/create":
+		if !fields(in, "workspaceID", "channelID", "parentID", "body") {
+			return nil, errMalformed
+		}
+		message, err := a.Store.PostMessage(ctx, session, workspace, in["channelID"], in["parentID"], in["body"])
+		return map[string]any{"message": message}, err
+	case "/api/channels/list", "/api/messages/list":
+		limit, err := strconv.Atoi(in["limit"])
+		if err != nil || strconv.Itoa(limit) != in["limit"] || limit < 1 || limit > 100 {
+			return nil, errMalformed
+		}
+		if path == "/api/channels/list" {
+			if !fields(in, "workspaceID", "after", "limit") {
+				return nil, errMalformed
+			}
+			channels, err := a.Store.Channels(ctx, session, workspace, in["after"], limit)
+			return map[string]any{"channels": channels}, err
+		}
+		if !fields(in, "workspaceID", "channelID", "after", "limit") {
+			return nil, errMalformed
+		}
+		messages, err := a.Store.Messages(ctx, session, workspace, in["channelID"], in["after"], limit)
+		return map[string]any{"messages": messages}, err
+	case "/api/tickets/create", "/api/tickets/edit":
+		if !fields(in, "workspaceID", "ticketID", "body") || len(in["body"]) < 1 || len(in["body"]) > 32768 {
+			return nil, errMalformed
+		}
+		if path == "/api/tickets/create" {
+			return nil, a.Store.Create(ctx, session, target, in["body"])
+		}
+		return nil, a.Store.Edit(ctx, session, target, in["body"])
+	case "/api/tickets/read":
+		if !fields(in, "workspaceID", "ticketID") {
+			return nil, errMalformed
+		}
+		body, err := a.Store.Read(ctx, session, target)
+		return map[string]string{"body": body}, err
+	default:
+		return nil, errMalformed
+	}
+}

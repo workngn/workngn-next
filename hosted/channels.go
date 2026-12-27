@@ -1,0 +1,156 @@
+package hosteddb
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/workngn/workngn-next/internal/hosted"
+)
+
+type Channel struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+type Message struct {
+	ID        string    `json:"id"`
+	ParentID  string    `json:"parentID"`
+	AuthorID  string    `json:"authorID"`
+	Body      string    `json:"body"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+// Hold current session and membership locks until commit, including for empty
+// pages. Return no data if the session expires during a wait or commit fails.
+func channelRequest[T any](ctx context.Context, s Store, session Session, space string, op func(context.Context, pgx.Tx, hosted.Role) (T, error)) (T, error) {
+	var zero, result T
+	if s.DB == nil {
+		return zero, hosted.ErrUnavailable
+	}
+	if session.ref == "" || space == "" {
+		return zero, hosted.ErrDenied
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	err := pgx.BeginTxFunc(ctx, s.DB, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		if err := bind(ctx, tx, session.ref); err != nil {
+			return err
+		}
+		req := request{tx: tx}
+		actor, err := req.CurrentSession(ctx)
+		if err != nil {
+			return err
+		}
+		if !actor.Active {
+			return hosted.ErrDenied
+		}
+		member, err := req.Membership(ctx, space, actor.UserID)
+		if err != nil {
+			return err
+		}
+		if !member.Active || (member.Role != hosted.Viewer && member.Role != hosted.Member && member.Role != hosted.Owner) || !time.Now().Before(actor.ExpiresAt) {
+			return hosted.ErrDenied
+		}
+		result, err = op(ctx, tx, member.Role)
+		if !time.Now().Before(actor.ExpiresAt) {
+			return hosted.ErrDenied
+		}
+		return err
+	})
+	if errors.Is(err, hosted.ErrDenied) || errors.Is(err, pgx.ErrNoRows) {
+		return zero, hosted.ErrDenied
+	}
+	if err != nil {
+		return zero, hosted.ErrUnavailable
+	}
+	return result, nil
+}
+
+func (s Store) CreateChannel(ctx context.Context, session Session, space, name string) (Channel, error) {
+	if name == "" || strings.TrimSpace(name) != name || !utf8.ValidString(name) || utf8.RuneCountInString(name) > 60 || strings.ContainsFunc(name, unicode.IsControl) {
+		return Channel{}, hosted.ErrDenied
+	}
+	return channelRequest(ctx, s, session, space, func(ctx context.Context, tx pgx.Tx, role hosted.Role) (Channel, error) {
+		if role != hosted.Owner {
+			return Channel{}, hosted.ErrDenied
+		}
+		var id *string
+		if err := tx.QueryRow(ctx, "SELECT hosted.create_channel($1,$2)", space, name).Scan(&id); err != nil {
+			return Channel{}, err
+		}
+		if id == nil {
+			return Channel{}, hosted.ErrDenied
+		}
+		return Channel{*id, name}, nil
+	})
+}
+
+func (s Store) Channels(ctx context.Context, session Session, space, after string, limit int) ([]Channel, error) {
+	if limit < 1 || limit > 100 {
+		return nil, hosted.ErrDenied
+	}
+	return channelRequest(ctx, s, session, space, func(ctx context.Context, tx pgx.Tx, _ hosted.Role) ([]Channel, error) {
+		var position int64
+		if after != "" {
+			if err := tx.QueryRow(ctx, "SELECT position FROM hosted.channels WHERE workspace_id=$1 AND id=$2", space, after).Scan(&position); err != nil {
+				return nil, err
+			}
+		}
+		rows, err := tx.Query(ctx, "SELECT id,name FROM hosted.channels WHERE workspace_id=$1 AND position>$2 ORDER BY position LIMIT $3", space, position, limit)
+		if err != nil {
+			return nil, err
+		}
+		return pgx.CollectRows(rows, pgx.RowToStructByPos[Channel])
+	})
+}
+
+const messageFields = `id,coalesce(parent_id,''),author_id,body,created_at`
+
+func (s Store) PostMessage(ctx context.Context, session Session, space, channel, parent, body string) (Message, error) {
+	if strings.TrimSpace(body) == "" || !utf8.ValidString(body) || utf8.RuneCountInString(body) > 16000 || strings.ContainsFunc(body, func(r rune) bool { return unicode.IsControl(r) && r != '\t' && r != '\r' && r != '\n' }) {
+		return Message{}, hosted.ErrDenied
+	}
+	return channelRequest(ctx, s, session, space, func(ctx context.Context, tx pgx.Tx, role hosted.Role) (Message, error) {
+		if role != hosted.Owner && role != hosted.Member {
+			return Message{}, hosted.ErrDenied
+		}
+		var id *string
+		if err := tx.QueryRow(ctx, "SELECT hosted.post_message($1,$2,$3,$4)", space, channel, parent, body).Scan(&id); err != nil {
+			return Message{}, err
+		}
+		if id == nil {
+			return Message{}, hosted.ErrDenied
+		}
+		var m Message
+		err := tx.QueryRow(ctx, "SELECT "+messageFields+" FROM hosted.messages WHERE workspace_id=$1 AND channel_id=$2 AND id=$3", space, channel, *id).Scan(&m.ID, &m.ParentID, &m.AuthorID, &m.Body, &m.CreatedAt)
+		return m, err
+	})
+}
+
+func (s Store) Messages(ctx context.Context, session Session, space, channel, after string, limit int) ([]Message, error) {
+	if limit < 1 || limit > 100 {
+		return nil, hosted.ErrDenied
+	}
+	return channelRequest(ctx, s, session, space, func(ctx context.Context, tx pgx.Tx, _ hosted.Role) ([]Message, error) {
+		var position int64
+		if after == "" {
+			if err := tx.QueryRow(ctx, "SELECT 0 FROM hosted.channels WHERE workspace_id=$1 AND id=$2", space, channel).Scan(&position); err != nil {
+				return nil, err
+			}
+		} else {
+			if err := tx.QueryRow(ctx, "SELECT position FROM hosted.messages WHERE workspace_id=$1 AND channel_id=$2 AND id=$3", space, channel, after).Scan(&position); err != nil {
+				return nil, err
+			}
+		}
+		rows, err := tx.Query(ctx, "SELECT "+messageFields+" FROM hosted.messages WHERE workspace_id=$1 AND channel_id=$2 AND position>$3 ORDER BY position LIMIT $4", space, channel, position, limit)
+		if err != nil {
+			return nil, err
+		}
+		return pgx.CollectRows(rows, pgx.RowToStructByPos[Message])
+	})
+}
