@@ -67,6 +67,40 @@ function button(text, fn, style = "") {
   return result;
 }
 
+// The same small set of line icons as the personal workspace. This staging
+// client runs on its own origin and never loads an external asset.
+const symbols = {
+  plus: "M5 12h14M12 5v14",
+  refresh: "M20 11a8 8 0 1 0-2 6m2-13v7h-7",
+  hash: "M5 8h16M3 16h16M10 3 6 21M18 3l-4 18",
+  project: "M2 7q0-2 2-2h5l2 2h9q2 0 2 2v9q0 2-2 2H4q-2 0-2-2ZM2 10h20",
+  ticket: "M5 4h14q2 0 2 2v4a2 2 0 0 0 0 4v4q0 2-2 2H5q-2 0-2-2v-4a2 2 0 0 0 0-4V6q0-2 2-2ZM8 12l3 3 5-6",
+  thread: "M7 17H5q-2 0-2-2V6q0-2 2-2h14q2 0 2 2v9q0 2-2 2h-7l-5 4zM8 9h8m-8 4h4",
+  send: "M3 3l19 9-19 9 3-9zM6 12h15",
+  arrow: "M4 12h16m-6-6 6 6-6 6",
+  person: "M5 21a7 7 0 0 1 14 0M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0",
+};
+
+function icon(name) {
+  const image = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  const path = document.createElementNS(image.namespaceURI, "path");
+  image.setAttribute("viewBox", "0 0 24 24");
+  image.setAttribute("aria-hidden", "true");
+  image.setAttribute("class", "icon");
+  path.setAttribute("d", symbols[name]);
+  image.append(path);
+  return image;
+}
+
+function avatar(name, id) {
+  const base = name.split(" · ")[0].replace(/^(Owner|Member|Viewer) [a-f\d-]{8,}$/, "$1");
+  const initials = base.trim().split(/\s+/).slice(0,2).map(w => Array.from(w)[0]).join("");
+  const tone = base === "You" ? 0 : 1 + Array.from(id).reduce((sum, c) => sum + c.codePointAt(0), 0) % 4;
+  const mark = node("span", initials.toUpperCase(), "avatar tone-" + tone);
+  mark.setAttribute("aria-hidden", "true");
+  return mark;
+}
+
 function field(name, caption, max = 512, value = "") {
   const label = node("label", caption);
   const input = node(name === "body" ? "textarea" : "input");
@@ -270,18 +304,40 @@ async function enterSpace(id) {
 
 function sidebar() {
   const nav = $("nav");
-  nav.classList.toggle("compact", membership.role !== "owner");
-  nav.replaceChildren(node("strong", membership.name + " · " + membership.role, "workspace-name"),
-    button("Workspaces", choose), button("Tickets", tickets), button("People", people), button("Direct messages", directList));
-  if (direct) nav.lastChild.setAttribute("aria-current", "page");
-  if (membership.role === "owner") nav.append(button("+ New channel", newChannel));
+  const switcher = button(undefined, choose, "workspace-switch");
+  switcher.setAttribute("aria-label", "Workspaces");
+  switcher.setAttribute("aria-description", membership.name + " · " + membership.role);
+  switcher.title = membership.name + " · " + membership.role + " · Switch workspace";
+  const context = node("span");
+  context.append(node("strong", membership.name), node("small", membership.role));
+  switcher.append(icon("project"), context, icon("arrow"));
+  function destination(name, symbol, fn, compact = name) {
+    const link = button(undefined, fn, "destination");
+    link.setAttribute("aria-label", name);
+    link.append(icon(symbol), node("span", name.replace(/^\+ /, "")), node("span", compact, "mobile"));
+    if (name === $("title").textContent || (name === "Direct messages" && direct)) link.setAttribute("aria-current","page");
+    return link;
+  }
+  nav.replaceChildren(switcher, destination("Tickets","ticket",tickets),
+    destination("People","person",people), destination("Direct messages","thread",directList,"Messages"));
+  const heading = node("strong", "Channels", "channels-title");
+  nav.append(heading);
+  if (membership.role === "owner") {
+    const add = destination("+ New channel", "plus", newChannel, "New");
+    add.classList.add("new-channel");
+    add.title = "New channel";
+    nav.append(add);
+  }
   if (!channels.length) return;
-  nav.append(node("strong", "Channels"));
+  const control = node("label", undefined, "channel-switch");
+  control.append(icon("hash"), node("span", "Channels"));
+  if (channel) control.classList.add("active");
   const picker = node("select");
   picker.setAttribute("aria-label", "Switch channel");
   picker.add(new Option("Channels", ""));
   picker.firstChild.disabled = true;
-  nav.append(picker);
+  control.append(picker);
+  nav.append(control);
   for (const entry of channels) {
     const open = button("# " + entry.name, () => openChannel(entry), "channel-link");
     if (channel?.id === entry.id) open.setAttribute("aria-current", "page");
@@ -874,7 +930,8 @@ function closeDirect() {
 
 async function directList() {
   const panel = screen("Direct messages", node("h2", "Choose a teammate"),
-    node("p", "Only the two participants can open a conversation here. Messages are stored on the server. Names are unverified. Compare member references with your teammate before sending."));
+    node("p", "Only the two of you can open this chat. Messages are saved on the server. Verify unfamiliar names before sending."));
+  panel.classList.add("direct-panel");
   direct = { panel };
   sidebar();
   $("refresh").hidden = false;
@@ -892,12 +949,26 @@ async function openDirect(memberID, existing) {
   if (direct?.writable) $("composer").elements.body.focus();
 }
 
+function verification(members, labels, peer) {
+  const details = node("details", undefined, "verify-peer");
+  details.append(node("summary", peer ? "Verify recipient" : "Verify member references"),
+    node("p", "Names are unverified. Compare these references with your teammate in a trusted place before sending."));
+  for (const member of members.filter(m => m.self || !peer || m.id === peer.id)) {
+    const row = node("div");
+    row.append(node("bdi", member.self ? "Your member reference" : labels.get(member.id)), node("code", member.id));
+    details.append(row);
+  }
+  return details;
+}
+
 function drawDirectList(chat, members, conversations, labels) {
   const peers = members.filter(m => !m.self);
   const items = node("section", undefined, "direct-choices");
   chat.current = new Map(conversations.map(c => [c.memberID, c]));
   const current = document.activeElement.dataset.peer;
-  items.append(node("small", "Your member reference · " + members.find(m => m.self).id));
+  const references = verification(members, labels);
+  references.open = !!chat.panel.querySelector(".verify-peer[open]");
+  items.append(references);
   for (const resume of [true, false]) {
     const choices = peers.filter(member => resume ? chat.current.has(member.id) :
       !chat.current.has(member.id) && member.role !== "viewer" && membership.role !== "viewer");
@@ -906,8 +977,8 @@ function drawDirectList(chat, members, conversations, labels) {
     for (const peer of choices) {
       const open = button(undefined, () => openDirect(peer.id, chat.current.get(peer.id)), "choice");
       open.dataset.peer = peer.id;
-      open.append(node("strong", labels.get(peer.id)), node("span", peer.role),
-        node("small", "Member reference · " + peer.id));
+      const name = labels.get(peer.id);
+      open.append(avatar(name, peer.id), node("strong", name), node("span", peer.role), icon("arrow"));
       items.append(open);
     }
   }
@@ -915,22 +986,62 @@ function drawDirectList(chat, members, conversations, labels) {
     "No conversations to read. Viewers cannot start or send direct messages." : "No teammates available. A member or owner can join you here."));
   const previous = chat.panel.querySelector(".direct-choices");
   if (previous?.isEqualNode(items)) return;
+  const checking = previous?.querySelector("summary") === document.activeElement;
   if (previous) previous.replaceWith(items);
   else chat.panel.append(items);
+  if (checking) references.querySelector("summary").focus({ preventScroll:true });
   if (current) {
     const next = [...items.querySelectorAll("button")].find(el => el.dataset.peer === current);
     (next || $("title")).focus({preventScroll:true});
   }
 }
 
-function drawDirectChat(chat, peer, labels, changed) {
-  const name = labels.get(peer.id);
+function recipientControls(chat, peer, members, labels, conversations) {
+  const recipient = $("recipient");
+  const picker = node("select");
+  picker.setAttribute("aria-label", "Switch conversation");
+  for (const conversation of conversations) {
+    const label = labels.get(conversation.memberID);
+    if (!label) continue;
+    // Keep similar long names distinguishable even when a phone clips the end.
+    const choice = label.length > 24 ? conversation.memberID.slice(0,8) + " · " + label : label;
+    picker.add(new Option(choice, conversation.id));
+  }
+  picker.add(new Option("Choose another teammate…", ""));
+  picker.value = chat.id;
+  picker.onchange = () => {
+    const next = conversations.find(c => c.id === picker.value);
+    picker.value = chat.id;
+    action(() => next ? openDirect(next.memberID, next) : directList());
+  };
+  const references = verification(members, labels, peer);
+  references.open = !!recipient.querySelector("details[open]");
+  const key = JSON.stringify([conversations, Array.from(picker.options, option => option.label)]);
+  if (key === chat.selector) return;
+  chat.selector = key;
+  const focused = recipient.contains(document.activeElement) && document.activeElement.tagName;
+  recipient.replaceChildren(avatar(labels.get(peer.id), peer.id), picker, references);
+  if (focused) recipient.querySelector(focused)?.focus({preventScroll:true});
+}
+
+function messageRow(msg, author, reply = false) {
+  const article = node("article", undefined, reply ? "reply" : "message");
+  const date = new Date(msg.createdAt);
+  const time = node("time", date.toLocaleString(undefined, {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}));
+  time.dateTime = msg.createdAt;
+  time.title = date.toLocaleString();
+  article.append(avatar(author, msg.authorID), node("strong", author), time, node("p", msg.body));
+  return article;
+}
+
+function drawDirectChat(chat, peer, members, labels, conversations, changed) {
+  // The picker keeps the full disambiguated label. Only these two people
+  // can speak here. Never shorten a name that could impersonate the sender.
+  const name = peer.name && !/^you(?:$|\s)/i.test(peer.name.normalize("NFKC")) ? peer.name : labels.get(peer.id);
   const canWrite = membership.role !== "viewer" && peer.role !== "viewer";
   if (!$("messages")) {
     const recipient = node("div", undefined, "recipient");
-    const who = node("strong");
-    who.id = "recipient";
-    recipient.append(who, node("small", "Member reference · " + peer.id));
+    recipient.id = "recipient";
     const history = node("div");
     history.id = "messages";
     history.tabIndex = 0;
@@ -939,17 +1050,12 @@ function drawDirectChat(chat, peer, labels, changed) {
     view.className = "chat";
     view.replaceChildren(recipient, history);
   }
-  $("recipient").textContent = "Direct message with " + name;
+  recipientControls(chat, peer, members, labels, conversations);
   const history = $("messages");
   if (changed || chat.name !== name) {
     const bottom = history.scrollHeight - history.scrollTop - history.clientHeight < 6;
     const top = history.scrollTop;
-    history.replaceChildren(...chat.rows.map(msg => {
-      const article = node("article", undefined, "message");
-      article.append(node("strong", msg.authorID === peer.id ? name : "You"),
-        node("small", " · " + new Date(msg.createdAt).toLocaleString()), node("p", msg.body));
-      return article;
-    }));
+    history.replaceChildren(...chat.rows.map(msg => messageRow(msg, msg.authorID === peer.id ? name : "You")));
     if (!chat.rows.length) history.append(node("p", "No direct messages yet.", "empty"));
     history.scrollTop = bottom ? history.scrollHeight : top;
     chat.name = name;
@@ -976,7 +1082,7 @@ function drawDirectChat(chat, peer, labels, changed) {
         submit.elements.body.focus();
       }
     });
-  submit.id = "composer";
+  styleComposer(submit);
   submit.elements.body.oninput = event => privateDrafts.set(chat.id, event.target.value);
   submit.elements.body.onkeydown = event => {
     if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
@@ -1003,7 +1109,7 @@ async function refreshDirect(chat) {
       !visible.some(c => c.id === chat.id && c.memberID === peer.id) ||
       received.some(m => m.authorID !== peer.id && m.authorID !== self.id)) throw 403;
   chat.rows.push(...received);
-  drawDirectChat(chat, peer, labels, received.length > 0);
+  drawDirectChat(chat, peer, members, labels, visible, received.length > 0);
 }
 
 function drawMessages() {
@@ -1017,10 +1123,8 @@ function drawMessages() {
     replies.get(msg.parentID).push(msg);
   }
   function line(msg) {
-    const article = node("article", undefined, msg.parentID ? "reply" : "message");
+    const article = messageRow(msg, authors.get(msg.authorID) || "Former member", Boolean(msg.parentID));
     article.id = "message-" + msg.id;
-    article.append(node("strong", authors.get(msg.authorID) || "Former member"),
-      node("small", " · " + new Date(msg.createdAt).toLocaleString()), node("p", msg.body));
     if (membership.role !== "viewer") {
       const create = button("Make ticket", () => makeTicket(msg));
       create.id = "make-" + msg.id;
@@ -1042,6 +1146,19 @@ function drawMessages() {
   history.scrollTop = wasAtBottom ? history.scrollHeight : top;
 }
 
+function styleComposer(submit) {
+  submit.id = "composer";
+  const input = submit.elements.body;
+  const caption = input.parentElement.firstChild;
+  input.placeholder = caption.textContent;
+  input.setAttribute("aria-label", caption.textContent);
+  caption.remove();
+  const send = submit.querySelector(".primary");
+  send.title = send.textContent + " (Enter)";
+  send.setAttribute("aria-label", send.textContent);
+  send.replaceChildren(icon("send"));
+}
+
 function composer(parent) {
   const label = parent ? "Reply in thread" : "Message #" + channel.name;
   const old = $("composer");
@@ -1053,7 +1170,7 @@ function composer(parent) {
     await refresh();
     $("composer")?.elements.body.focus();
   });
-  submit.id = "composer";
+  styleComposer(submit);
   submit.elements.body.oninput = event => drafts.set(key, event.target.value);
   submit.elements.body.onkeydown = event => {
     if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
@@ -1138,6 +1255,9 @@ async function refresh() {
   }
 }
 
+$("refresh").setAttribute("aria-label", "Refresh");
+$("refresh").title = "Refresh";
+$("refresh").replaceChildren(icon("refresh"));
 $("refresh").onclick = () => action(refresh);
 $("logout").onclick = () => action(async () => {
   const stamp = generation;

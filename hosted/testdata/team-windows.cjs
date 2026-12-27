@@ -146,6 +146,12 @@ async function displayNames(owner, member) {
   await expect(member.locator(".message > strong")).toContainText("Robin");
   await expect(member.locator("#composer textarea")).toHaveValue("Draft");
   await click(owner, "# planning");
+  await expect(owner.locator(".reply strong")).toContainText("Sam");
+  if (process.env.TEAM_SCREENSHOTS) {
+    for (const p of [owner,member]) {
+      await p.screenshot({path:process.env.TEAM_SCREENSHOTS + "/channel-" + p.viewportSize().width + ".png"});
+    }
+  }
 }
 
 async function triage(owner, member) {
