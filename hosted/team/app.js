@@ -4,6 +4,7 @@ const $ = id => document.getElementById(id);
 const drafts = new Map();
 const view = $("view");
 let membership;
+let authors = new Map();
 let csrf, space, channel, channels, messages, busy = false, generation = 0;
 
 // The server remains the authority on every operation. Never use names,
@@ -107,6 +108,7 @@ function screen(title, ...children) {
 
 function clear() {
   drafts.clear();
+  authors.clear();
   membership = space = channel = null;
   channels = [];
   messages = [];
@@ -208,12 +210,12 @@ async function choose() {
   showChoices(choices, await directory());
 }
 
-async function list(kind, workspaceID, channelID, after = "") {
+async function list(kind, workspaceID, channelID, after = "", endpoint = "list") {
   const items = [];
   for (;;) {
     const query = { workspaceID, after, limit: "100" };
     if (channelID) query.channelID = channelID;
-    const page = (await post(kind + "/list", query))[kind];
+    const page = (await post(kind + "/" + endpoint, query))[kind];
     items.push(...page);
     if (page.length < 100) return items;
     after = page.at(-1).id;
@@ -240,9 +242,10 @@ async function enterSpace(id) {
 
 function sidebar() {
   const nav = $("nav");
+  nav.classList.toggle("compact", membership.role !== "owner");
   nav.replaceChildren(node("strong", membership.name + " · " + membership.role, "workspace-name"),
-    button("Workspaces", choose), button("Tickets", tickets));
-  if (membership.role === "owner") nav.append(button("People", people), button("+ New channel", newChannel));
+    button("Workspaces", choose), button("Tickets", tickets), button("People", people));
+  if (membership.role === "owner") nav.append(button("+ New channel", newChannel));
   if (!channels.length) return;
   nav.append(node("strong", "Channels"));
   const picker = node("select");
@@ -327,7 +330,79 @@ function usagePanel() {
   return panel;
 }
 
-function people() {
+// Names are unverified labels. Use workspace-local IDs for selection and
+// distinguish duplicate names without attributing a role to user input.
+function memberLabels(members, assignment = false) {
+  const labels = new Map(), seen = new Set(), repeated = new Set();
+  const key = text => text.normalize("NFKC").toLowerCase();
+  for (const { name, id } of members) {
+    for (const part of [key(name), id.slice(0, 8)]) {
+      if (seen.has(part)) repeated.add(part);
+      seen.add(part);
+    }
+  }
+  for (const { id, name, role, self } of members) {
+    const short = id.slice(0, 8);
+    const reference = repeated.has(short) ? id : short;
+    const fallback = role[0].toUpperCase() + role.slice(1) + " " + reference;
+    const duplicate = repeated.has(key(name)) || /^(you|unassigned|inactive|former member)(?:$|\s)/.test(key(name));
+    const display = !name ? fallback : duplicate ? name + " · " + reference : name;
+    labels.set(id, self ? (assignment || !name ? "You" : "You · " + display) : display);
+  }
+  return labels;
+}
+
+function drawMembers(list, members) {
+  const labels = memberLabels(members);
+  list.replaceChildren(...members.map(member => {
+    const row = node("li");
+    row.append(node("strong", labels.get(member.id)), node("small", member.role));
+    return row;
+  }));
+}
+
+const roster = () => list("members", space, undefined, "", "directory");
+
+function profile(members) {
+  const current = members.find(member => member.self);
+  if (!current) throw 403;
+  let expectedName = current.name;
+  const name = field("name", "Your display name", 120, expectedName);
+  name.querySelector("input").required = false;
+  const directory = node("ul");
+  directory.id = "roster";
+  drawMembers(directory, members);
+  const editor = form([
+    name, node("small", "Visible to everyone in this workspace. Use up to 60 characters. Leave blank to clear. Avoid email addresses or private details."),
+  ], "Save name", async data => {
+    if (data.name.trim() !== data.name || Array.from(data.name).length > 60) {
+      notice("Use up to 60 characters without spaces at either end.", true);
+      return;
+    }
+    try {
+      const saved = await post("members/name", { workspaceID: space, name: data.name, expectedName });
+      expectedName = saved.name;
+    } catch (error) {
+      if (error !== 409) throw error;
+      const latest = await roster();
+      const own = latest.find(member => member.self);
+      if (!own) throw 403;
+      expectedName = own.name;
+      drawMembers(directory, latest);
+      notice("Your name changed in another window. Compare your draft with " +
+        (own.name ? "the saved name “" + own.name + "”" : "the cleared name") + " before saving again.", true);
+      return;
+    }
+    drawMembers(directory, await roster());
+    notice("Display name saved for this workspace.");
+  });
+  return [editor, node("h3", "Current members"), node("p", "People choose their own names. A display name does not verify identity."), directory];
+}
+
+async function people() {
+  const panel = screen("People", node("h2", membership.name), ...profile(await roster()));
+  sidebar();
+  if (membership.role !== "owner") return;
   const recipient = () => [field("recipientIssuer", "Identity issuer"), field("recipientID", "Recipient ID")];
   const role = node("label", "Access");
   const select = node("select");
@@ -335,7 +410,7 @@ function people() {
   select.add(new Option("Viewer · Read", "viewer"));
   select.add(new Option("Member · Read and contribute", "member"));
   role.append(select);
-  const panel = screen("People", node("h2", "Manage access"),
+  panel.append(node("h3", "Manage access"),
     node("p", "Only owners can invite or remove people. Verify the recipient’s identity with your provider first."),
     node("small", "Workspace ID · " + space), usagePanel(),
     form([...recipient(), role], "Create invitation", async data => {
@@ -347,10 +422,10 @@ function people() {
           try {
             await post("invites/revoke", { workspaceID: space, inviteID: invitation.inviteID });
           } catch (error) {
-            if (error === 403) people();
+            if (error === 403) await people();
             throw error;
           }
-          people();
+          await people();
           notice("Invitation revoked.");
         }, "danger"), button("Back to people", people));
     }));
@@ -359,34 +434,24 @@ function people() {
       node("p", data.recipientIssuer + " · " + data.recipientID),
       node("p", "They will lose access to this workspace. Any copies they already have remain with them."),
       button("Remove member", async () => {
-        people();
-        await post("members/remove", { workspaceID: space, ...data });
+        screen("People", node("p", "Removing member…"));
+        try { await post("members/remove", { workspaceID: space, ...data }); }
+        finally { await people(); }
         notice("Member removed.");
       }, "danger"), button("Cancel", people));
   }));
-  sidebar();
 }
 
 const statuses = new Map([["backlog", "Backlog"], ["in_progress", "In progress"], ["review", "In review"], ["done", "Done"]]);
 const priorities = new Map([["low", "Low"], ["normal", "Normal"], ["high", "High"], ["urgent", "Urgent"]]);
 
-// Only opaque references scoped to this workspace cross the API. Keep the
-// complete ID for writes and distinguish members who share a short prefix.
 async function assignable() {
-  const members = (await list("members", space)).filter(m => m.role === "member" || m.role === "owner");
-  const prefixes = new Set(), repeated = new Set();
-  for (const { id } of members) {
-    const prefix = id.slice(0, 8);
-    if (prefixes.has(prefix)) repeated.add(prefix);
-    prefixes.add(prefix);
-  }
-  const options = new Map([["", "Unassigned"]]);
-  for (const { id, role, self } of members) {
-    const prefix = id.slice(0, 8);
-    const label = role === "owner" ? "Owner" : "Member";
-    options.set(id, (self ? "You" : label) + " " + (repeated.has(prefix) ? id : prefix));
-  }
-  return options;
+  const members = await list("members", space);
+  return new Map([["", "Unassigned"], ...memberLabels(members, true)]);
+}
+
+function ticketReference(ticket) {
+  return ticket.messageID ? "From conversation · " + ticket.id.slice(0, 8) : ticket.id;
 }
 
 function assignee(people, id) {
@@ -436,7 +501,7 @@ async function tickets() {
     for (const ticket of visible) {
       const option = button(undefined, () => readTicket(ticket), "choice");
       option.append(node("strong", ticket.body.slice(0, 120)),
-        node("small", (ticket.messageID ? "From conversation · " : "") + ticket.id),
+        node("small", ticketReference(ticket)),
         node("small", [statuses.get(ticket.status), priorities.get(ticket.priority),
           assignee(people, ticket.assigneeID)].join(" · ")));
       collection.append(option);
@@ -505,7 +570,7 @@ async function activityPanel(target, current, people) {
 
 function triage(ticket, current, people, draft) {
   const target = { workspaceID: space, ticketID: ticket.id };
-  const panel = screen("Update details", node("h2", ticket.id), node("div", current.body, "text"));
+  const panel = screen("Update details", node("h2", ticketReference(ticket)), node("div", current.body, "text"));
   if (draft) {
     notice("This ticket changed. Compare your draft with the latest details before saving.", true);
     panel.append(node("h3", "Latest saved details"), ticketFacts(current, people), node("h3", "Your draft"));
@@ -518,7 +583,7 @@ function triage(ticket, current, people, draft) {
     ticketSelect("status", "Status", statuses, original.status),
     ticketSelect("priority", "Priority", priorities, original.priority),
     ticketSelect("assigneeID", "Assigned to", choices, original.assigneeID),
-    node("small", "To identify a teammate, ask for the reference beside You in this workspace."),
+    node("small", "Names are unverified. Check the member in People before assigning."),
   ], draft ? "Save reviewed details" : "Save details", async data => {
     if (!people.has(data.assigneeID) && data.assigneeID !== current.assigneeID) {
       notice("Choose an active member or clear the assignment.", true);
@@ -567,7 +632,7 @@ async function readTicket(ticket) {
   const source = ticket.messageID ? await post("tickets/source", target) : null;
   const people = await assignable();
   const activity = await activityPanel(target, current, people);
-  const panel = screen("Ticket", node("h2", ticket.id), node("div", current.body, "text"), ticketFacts(current, people));
+  const panel = screen("Ticket", node("h2", ticketReference(ticket)), node("div", current.body, "text"), ticketFacts(current, people));
   if (membership.role !== "viewer") {
     const actions = node("div", undefined, "ticket-actions");
     actions.append(button("Update details", () => triage(ticket, current, people)),
@@ -588,7 +653,7 @@ async function readTicket(ticket) {
 
 function editTicket(ticket, current, people, draft = current.body, conflict = false) {
   const target = { workspaceID: space, ticketID: ticket.id };
-  const panel = screen("Edit ticket", node("h2", ticket.id));
+  const panel = screen("Edit ticket", node("h2", ticketReference(ticket)));
   if (conflict) {
     notice("This ticket changed. Compare both versions before saving again.", true);
     panel.append(node("h3", "Latest saved text"), node("div", current.body, "text"), ticketFacts(current, people));
@@ -620,7 +685,7 @@ function drawMessages() {
   function line(msg) {
     const article = node("article", undefined, msg.parentID ? "reply" : "message");
     article.id = "message-" + msg.id;
-    article.append(node("strong", "Member " + msg.authorID.slice(0, 8)),
+    article.append(node("strong", authors.get(msg.authorID) || "Former member"),
       node("small", " · " + new Date(msg.createdAt).toLocaleString()), node("p", msg.body));
     if (membership.role !== "viewer") {
       const create = button("Make ticket", () => makeTicket(msg));
@@ -671,6 +736,7 @@ function composer(parent) {
 
 async function openChannel(entry, targetID) {
   const result = await list("messages", space, entry.id);
+  authors = memberLabels(await roster());
   screen("# " + entry.name);
   $("refresh").hidden = false;
   channel = entry;
@@ -720,9 +786,17 @@ async function refresh() {
     }
     const added = await list("channels", space, undefined, channels.at(-1)?.id);
     const received = channel ? await list("messages", space, channel.id, messages.at(-1)?.id) : [];
+    const active = channel || $("roster") ? await roster() : null;
     if (stamp !== generation) return;
+    if (active && $("roster")) drawMembers($("roster"), active);
+    let renamed = false;
+    if (active && channel) {
+      const updated = memberLabels(active);
+      renamed = updated.size !== authors.size || [...updated].some(([id, label]) => authors.get(id) !== label);
+      authors = updated;
+    }
     if (added.length) { channels.push(...added); sidebar(); }
-    if (received.length) { messages.push(...received); drawMessages(); }
+    if (received.length || renamed) { messages.push(...received); drawMessages(); }
   } catch {
     if (await access(stamp)) notice("Could not refresh the workspace. Try again.", true);
   }
