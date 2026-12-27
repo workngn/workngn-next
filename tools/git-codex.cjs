@@ -10,7 +10,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { createInterface } = require("node:readline");
 
-async function test(engine, home, binary, linked = false) {
+async function test(engine, home, binary, linked = false, multi = false) {
   const repo = path.join(home, "checkout");
   const profile = path.join(home, "Library/Application Support/workngn-next/mac-codex");
   const mock = path.join(home, "mock");
@@ -24,13 +24,21 @@ async function test(engine, home, binary, linked = false) {
   const env = { HOME: home, TMPDIR: home, PATH: "/usr/bin:/bin", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
   const git = (...args) => execFileSync("/usr/bin/git", args, { cwd: repo, env, encoding: "utf8" });
   git("init", "-q", "-b", "main", "--template=");
-  const file = path.join(repo, "layout.css");
+  const paths = multi ? ["web/layout.css", "web/list.css"] : ["layout.css"];
+  const selection = multi ? { paths } : { path: paths[0] };
+  const file = path.join(repo, paths[0]);
+  const list = linked ? ".list { display: block; }\n" : ".list { display: grid; }\n";
+  if (multi) {
+    fs.mkdirSync(path.join(repo, "web"));
+    fs.writeFileSync(path.join(repo, paths[1]), list);
+  }
   const source = ".ticket { color: red; }\n";
   fs.writeFileSync(file, source);
-  git("add", "layout.css");
+  git("add", ...paths);
   git("-c", "user.name=Test", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "Fixture");
   const head = git("rev-parse", "HEAD").trim();
   fs.writeFileSync(file, "unsaved\n");
+  if (multi) fs.writeFileSync(path.join(repo, paths[1]), "also unsaved\n");
   const child = spawn("/bin/sh", ["-c", 'cat | "$@"', "test", binary, "-desktop", "-desktop-handoff",
     "-desktop-git-codex", "-desktop-request-limit", "2", "-listen", "127.0.0.1:0", "-repo", repo, "-codex-bin", mock, "-codex-home", profile],
     { env, stdio: ["pipe", "pipe", "ignore"] });
@@ -51,20 +59,20 @@ async function test(engine, home, binary, linked = false) {
     browser = await engine.launch();
     const page = await browser.newPage({ viewport: { width: 1040, height: 740 } });
     page.setDefaultTimeout(10000);
-    let preview, nonce, requests = 0;
+    let preview, nonce, requests = 0, mismatch = multi && linked;
     const ticket = "/api/tickets/WNG-1/";
     const revision = "/api/tickets/WNG-2/";
     let cancelPicker = true, cancelShare = true;
     await page.exposeFunction("fixture", async message => {
       const { path, body } = message;
       assert(message.workspaceID === workspaceID || (!message.workspaceID && path === "/api/state"));
-      if (path === "/api/tickets/select") return { status: 200, body: '{"path":"layout.css"}' };
+      if (path === "/api/tickets/select") return { status: 200, body: JSON.stringify(selection) };
       if (linked && path === ticket+"select") {
         if (cancelPicker) {
           cancelPicker = false;
           return { status: 409, body: '{"cancelled":true}' };
         }
-        return { status: 200, body: '{"path":"layout.css"}' };
+        return { status: 200, body: JSON.stringify(selection) };
       }
       if (linked && path === revision+"share" && cancelShare) {
         cancelShare = false;
@@ -73,6 +81,10 @@ async function test(engine, home, binary, linked = false) {
       const linkedRoutes = linked ? [ticket+"edit", ticket+"revise", revision+"preview", revision+"run", revision+"accept", revision+"share"] : [];
       assert(["/api/state", "/api/tickets", ticket+"preview", ticket+"run", ticket+"cancel", ticket+"accept", ...linkedRoutes].includes(path));
       const data = JSON.parse(body);
+      if (path === "/api/tickets" || path === ticket+"edit") {
+        assert.deepEqual(data.path, selection.path);
+        assert.deepEqual(data.paths, selection.paths);
+      }
       if (path.endsWith("/run")) {
         assert(nonce && data.approval === nonce && data.approved === true);
         data.approval = preview.approval;
@@ -87,6 +99,10 @@ async function test(engine, home, binary, linked = false) {
       let raw = await r.text();
       if (r.ok && path.endsWith("/preview")) {
         preview = JSON.parse(raw);
+        if (mismatch) {
+          mismatch = false;
+          preview.sources.reverse();
+        }
         nonce = randomUUID();
         raw = JSON.stringify({ ...preview, approval: nonce });
       }
@@ -103,6 +119,16 @@ async function test(engine, home, binary, linked = false) {
       await page.keyboard.press("Enter");
     };
     const approve = () => page.locator("#approve").click();
+    const capture = async label => {
+      if (multi && process.env.WORKNGN_EDIT_SHOTS) {
+        await page.screenshot({ path: path.join(process.env.WORKNGN_EDIT_SHOTS, label + "-" + engine.name() + ".png") });
+      }
+    };
+    const verifyCheckout = () => {
+      assert.equal(git("rev-parse", "HEAD").trim(), head);
+      assert.equal(fs.readFileSync(file, "utf8"), "unsaved\n");
+      if (multi) assert.equal(fs.readFileSync(path.join(repo, paths[1]), "utf8"), "also unsaved\n");
+    };
     if (linked) {
       const seed = async (path, body) => {
         const r = await fetch(origin + "api/workspace/" + path, {
@@ -123,28 +149,44 @@ async function test(engine, home, binary, linked = false) {
       await expect(page.locator("#review-edit")).toBeEnabled();
       assert.equal((await state()).tickets[0].provider, "demo");
       await page.locator("#review-edit").click();
-      await expect(page.locator("#ticket")).toContainText("Single-file edit");
+      await expect(page.locator("#ticket")).toContainText(multi ? "Coordinated edit · 2 files" : "Single-file edit");
       assert(!fs.existsSync(called));
-      mode("edit");
+      mode(multi ? "coordinated" : "edit");
       await press("Preview request");
+      if (multi) {
+        await expect(page.locator("#error")).toContainText("does not match");
+        await expect(page.locator("#consent")).not.toBeVisible();
+        assert(!fs.existsSync(called));
+        await press("Preview request");
+        await expect(page.locator("#source-heading-2")).toHaveText(paths[1]);
+        assert.equal(await page.locator("#source-text-2").textContent(), list);
+        await page.locator("#source-text-2").scrollIntoViewIfNeeded();
+        await capture("disclosure");
+      }
       await expect(page.locator("#ticket-text")).toContainText("Wrap titles");
       assert.equal(await page.locator("#source-text").textContent(), source);
       await approve();
       await expect(page.locator("#ticket .patch")).toContainText("overflow-wrap: anywhere", { timeout: 12000 });
+      if (multi) await expect(page.locator("#ticket .edit-files .modified")).toHaveCount(2);
       await press("Request revision");
       await page.locator("#feedback").fill("Add focus outline");
       await press("Save feedback");
       await expect(page.locator("#ticket")).toContainText("Feedback on WNG-1");
       await expect(observer.locator("#review-open")).toHaveAttribute("href", "/#WNG-2", { timeout: 10000 });
       assert.equal(requests, 1);
-      mode("revision");
+      mode(multi ? "coordinated-revision" : "revision");
       await press("Preview request");
       await expect(page.locator("#source-text")).toContainText("overflow-wrap: anywhere");
+      if (multi) {
+        await expect(page.locator("#source-heading-2")).toContainText("Previous proposal");
+        await expect(page.locator("#source-text-2")).toContainText("display: grid");
+      }
       await expect(page.locator("#ticket-text")).toContainText("Add focus outline");
       assert.equal(requests, 1);
       await approve();
       await expect(page.locator("#ticket .patch")).toContainText("focus-visible", { timeout: 12000 });
       await press("Accept result");
+      if (multi) await expect(page.locator("#confirm-text")).toContainText(paths[1] + " · Changed");
       await page.locator("#confirm").click();
       await expect(page.locator("#review-edit-share")).toBeVisible();
       await expect(observer.locator("[data-review]")).toContainText("Accepted locally", { timeout: 10000 });
@@ -166,9 +208,9 @@ async function test(engine, home, binary, linked = false) {
       assert.equal(published.messages[1].body, "Project ticket WNG-1 · Git review WNG-2 accepted locally. No merge or push.");
       assert(!JSON.stringify(published).match(/layout\.css|focus-visible|Add focus outline/));
       assert.equal(requests, 2);
-      assert.equal(git("rev-parse", "HEAD").trim(), head);
-      assert.equal(fs.readFileSync(file, "utf8"), "unsaved\n");
-      console.log(engine.name() + " linked Git edit and revision passed");
+      if (multi) await expect(page.locator("#draft-preview")).toHaveCount(0);
+      verifyCheckout();
+      console.log(engine.name() + (multi ? " coordinated" : "") + " linked Git edit and revision passed");
       return;
     }
     await page.goto(origin);
@@ -179,12 +221,13 @@ async function test(engine, home, binary, linked = false) {
     await page.locator("#description").fill("Fix overflow.");
     await page.locator("#codex-choice input").check();
     await expect(page.locator("#submit")).toBeDisabled();
-    await press("Choose a tracked file…");
-    await expect(page.locator("#file-path")).toHaveValue("layout.css");
+    await press("Choose tracked files…");
+    await expect(page.locator("#file-path")).toHaveValue(paths.join("\n"));
     await page.locator("#submit").click();
     await press("Preview request");
     await expect(page.locator("#consent-title")).toBeFocused();
     assert.equal(await page.locator("#source-text").textContent(), source);
+    if (multi) assert.equal(await page.locator("#source-text-2").textContent(), list);
     assert.equal(await page.locator("#instructions").textContent(), preview.instructions);
     assert.equal(await page.locator("#prompt").textContent(), preview.prompt);
     await expect(page.locator("#consent")).toContainText("Charges may apply");
@@ -204,8 +247,8 @@ async function test(engine, home, binary, linked = false) {
     await expect(page.locator(".run-log")).toContainText("Stopped");
     await expect(page.locator("#account")).toContainText("1 of 2 remaining");
     assert.equal(requests, 2);
-    mode("edit");
-    await page.setViewportSize({ width: 480, height: 710 });
+    mode(multi ? "coordinated" : "edit");
+    await page.setViewportSize({ width: multi ? 390 : 480, height: 710 });
     await press("Preview request");
     await expect(page.locator("#consent")).toBeVisible();
     await expect(page.locator("#consent dl")).toContainText("1 of 2 remaining");
@@ -215,7 +258,13 @@ async function test(engine, home, binary, linked = false) {
     await expect(page.locator("#ticket")).toContainText("0 of 2 remaining");
     await expect(button("Request revision")).toHaveCount(0);
     await expect(page.locator("#codex-choice input")).toBeDisabled();
+    if (multi) {
+      await expect(page.locator("#ticket .edit-files span")).toHaveText(["Changed", "Unchanged"]);
+      await page.locator("#ticket .edit-files").scrollIntoViewIfNeeded();
+      await capture("mobile-review");
+    }
     await press("Accept result");
+    if (multi) await expect(page.locator("#confirm-text")).toContainText(paths[1] + " · Unchanged");
     await page.locator("#confirm").click();
     await expect(page.locator("#ticket .accepted")).toBeVisible();
     const observer = await browser.newPage();
@@ -227,9 +276,10 @@ async function test(engine, home, binary, linked = false) {
     await expect(observer.locator("body")).not.toContainText("Session requests");
     assert.equal(requests, 3);
     assert.equal(await page.evaluate(() => sessionStorage.length + localStorage.length), 0);
-    assert.equal(git("rev-parse", "HEAD").trim(), head);
-    assert.equal(fs.readFileSync(file, "utf8"), "unsaved\n");
-    console.log(engine.name() + " native Git edit bridge passed");
+    await expect(observer.locator("#draft-preview")).toHaveCount(0);
+    if (multi) await expect(page.locator("#draft-preview")).toHaveCount(0);
+    verifyCheckout();
+    console.log(engine.name() + (multi ? " coordinated" : "") + " native Git edit bridge passed");
   } finally {
     child.stdin.end();
     await browser?.close();
@@ -245,6 +295,8 @@ async function test(engine, home, binary, linked = false) {
     for (const engine of [chromium, webkit]) {
       await test(engine, path.join(root, engine.name() + "-linked"), binary, true);
       await test(engine, path.join(root, engine.name()), binary);
+      await test(engine, path.join(root, engine.name() + "-multi-linked"), binary, true, true);
+      await test(engine, path.join(root, engine.name() + "-multi"), binary, false, true);
     }
   } finally {
     fs.rmSync(root, { recursive: true, force: true });

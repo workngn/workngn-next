@@ -140,6 +140,7 @@ func (l *snapshot) verify(ctx context.Context, requireBranch bool) error {
 		Version int
 		Repo    string
 		Tickets []struct {
+			Files                                                         json.RawMessage
 			ID, Provider, Status, Commit, Base, Patch, RunID, Path, Blob  string
 			Edit                                                          bool
 			Title, Description, Log, AgentID, LocalRunID                  string
@@ -160,6 +161,10 @@ func (l *snapshot) verify(ctx context.Context, requireBranch bool) error {
 			return errStore
 		}
 		if t.ID == l.TicketID && t.Status == "accepted" && t.Commit == l.Commit && t.RunID == "" {
+			// Coordinated Codex proposals require their own public-byte review.
+			if len(t.Files) != 0 {
+				return errStore
+			}
 			a = Accepted{TicketID: t.ID, Base: t.Base, Commit: t.Commit, Patch: t.Patch, Path: t.Path, Blob: t.Blob}
 			if t.Handoff != nil {
 				if t.Provider != "demo" || t.Edit || t.Patch != "" || t.Log != "" || t.AgentID != "" || t.LocalRunID != "" ||

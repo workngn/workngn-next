@@ -29,14 +29,16 @@ Workngn counts a request when it sends it to the CLI. A stopped or failed reques
 
 The count tracks submissions only. It cannot limit charges or measure provider usage or plan balance. Checking the account keeps the count unchanged. Disconnecting or quitting ends the session. Reopening the app starts offline, with no request queued and no saved limit. Set a new limit when you reconnect.
 
-## Review one file in the Mac app
+<a id="review-one-file-in-the-mac-app"></a>
+
+## Review tracked files in the Mac app
 
 The Git window starts offline. This optional workflow uses the Mac profile you set up above. It has been tested with a simulated CLI and a disposable checkout. A live account has not been verified.
 
 1. Save your personal drafts and disconnect Codex in the personal workspace. This leaves the dedicated sign-in on disk. Only one connection can use it at a time.
 2. Choose **File → Open Git Checkout…** and select the root of a trusted regular checkout. Verify the path. Select **Connect Codex for this checkout** and **Open Checkout**. Select a trusted Codex executable and choose **Review Selection**, or locate it with **Choose File…**. Check the checkout, executable and existing profile paths before choosing **Trust and Connect**. Connecting checks the account without submitting a ticket. If sign-in is missing, close Git review and set up the personal connection first.
-3. Choose **New ticket**. The local brief writer remains selected by default. Select **Codex** for one file edit, check the plan and account fingerprint, then choose **Choose a tracked file…**. Use a non-sensitive Go, JavaScript, TypeScript, TSX or CSS file up to 32 KiB. Workngn uses the committed version. Uncommitted changes stay local.
-4. Enter the task, choose **Create ticket**, then **Preview request**. Check the full instructions, file, ticket, prompt, path, commit, account, model and CLI version. On a revision the input is the previous proposal and your feedback. Cancel if anything is unexpected.
+3. Choose **New ticket**. The local brief writer remains selected by default. Select **Codex**, check the plan and account fingerprint, then choose **Choose tracked files…**. Pick one to four non-sensitive Go, JavaScript, TypeScript, TSX or CSS files totaling up to 32 KiB. Use **Choose more files in another folder** to include a related test. Workngn uses the committed version. Uncommitted changes stay local.
+4. Enter the task, choose **Create ticket**, then **Preview request**. Check every selected path, blob and line of text, plus the instructions, ticket, prompt, commit, account, model and CLI version. On a revision the input is the previous proposal and your feedback. Cancel if anything is unexpected.
 5. Choose **Continue to Mac confirmation…** to review the native confirmation. **Go Back** sends nothing. **Send Once** submits the displayed request to OpenAI. It may consume ChatGPT allowance or credits and incur charges. **Stop run** targets that ticket and cannot undo usage already incurred. A stopped or expired request needs a new preview and approval. Check usage before retrying after an interruption.
 6. Inspect the proposed diff and local commit. Choose **Request revision** for another ticket with its own approval, or **Accept result** to record your decision. Workngn does not merge or publish the commit. Close the Git window to disconnect.
 
@@ -44,7 +46,7 @@ Other local browser clients see the edit ticket ID and status. The Git window us
 
 ### Start from a project ticket
 
-In a connected Mac Git window, [create a Git review from a project ticket](../desktop/macos/README.md#link-a-project-ticket-to-git). Open that Git review while the project ticket is open and still matches the copied text. Before starting the demo or preparing a manual copy, choose **Switch to Codex and choose a file…**. Cancel the picker to keep the offline options. A successful selection permanently reserves this ticket for Codex. It sends no model request.
+In a connected Mac Git window, [create a Git review from a project ticket](../desktop/macos/README.md#link-a-project-ticket-to-git). Open that Git review while the project ticket is open and still matches the copied text. Before starting the demo or preparing a manual copy, choose **Switch to Codex and choose files…**. Cancel the picker to keep the offline options. A successful selection permanently reserves this ticket for Codex. It sends no model request.
 
 Use **Preview request** and the Mac confirmation above for each proposal. If you request a revision, the project link follows the new ticket. Check the previous proposal and feedback before approving that request separately. The original project conversation and ticket remain visible to local workspace clients. They can follow review IDs and status without seeing the file, diff or revision feedback through the workspace.
 
@@ -130,21 +132,29 @@ REPO="/absolute/path/to/checkout"
 
 Open the new one-time private link. The checkout and its ticket history are separate from the personal workspace. Choose **New ticket**, then **Codex**. Check the ChatGPT plan and account fingerprint. The fingerprint identifies the connection without displaying an email address. If you see the wrong account, stop here. **Check Codex** refreshes readiness without starting a model request.
 
-## Choose a brief or one file
+<a id="choose-a-brief-or-one-file"></a>
+
+## Choose a brief or a source edit
 
 - **Brief** is the default. Choose **Use example** or write an invented ticket. The result is a Markdown file such as `docs/tasks/WNG-1.md`. Each ticket has its own number.
-- **Edit** requires an explicit file choice. In a fresh Workngn Next clone, try a title like “Underline header navigation links on hover” and a description like “Keep other link styles unchanged.” Select **Edit one tracked file instead of writing a brief** and enter `site/styles.css` as the path from the repository root.
+- **Edit** requires an explicit file choice. In a fresh Workngn Next clone, try a title like “Underline header navigation links on hover” and a description like “Keep other link styles unchanged.” Select the edit option and enter `site/styles.css` under **Repository paths, one per line**. To coordinate an implementation and its test, enter both repository-relative paths on separate lines.
 
-Choose **Create ticket**. For edits, Workngn selects the file from the current Git commit. Staged, unstaged and unsaved changes are excluded. If the base changes, create another ticket at the new revision.
+Choose **Create ticket**. For edits, Workngn selects all files from the same Git commit. Staged, unstaged and unsaved changes are excluded. If the base changes, create another ticket at the new revision.
 
-Choose a regular, non-executable, tracked `.go`, `.js`, `.ts`, `.tsx` or `.css` file with UTF-8 text, LF line endings and at most 32 KiB. Use a simple relative path with ASCII names. Symlinks, hidden and sensitive paths, and suspected credentials are rejected. Screening cannot guarantee that all private material is caught.
+Choose one to four regular, non-executable, tracked `.go`, `.js`, `.ts`, `.tsx` or `.css` files with UTF-8 text, LF line endings and at most 32 KiB combined. Use a simple relative path with ASCII names. Symlinks, hidden and sensitive paths, and suspected credentials are rejected. Screening cannot guarantee that all private material is caught.
 
 ## Preview, approve and review
 
-1. Choose **Preview request**. Workngn checks the model without submitting ticket or file text. Review the account, model, base commit, instructions and ticket. For edits, inspect the path, blob ID and every line of the file. Expand **Exact request text sent to OpenAI** to inspect the serialized text.
+1. Choose **Preview request**. Workngn checks the model without submitting ticket or file text. Review the account, model, base commit, instructions and ticket. For edits, inspect every path, blob ID and line of text. Expand **Exact request text sent to OpenAI** to inspect the serialized text.
 2. Choose **Cancel** to leave without submitting. Choose **Approve and run Codex** only if the disclosure and possible charges are acceptable. Approval lasts five minutes and permits one attempt. A new preview or **Check Codex** replaces it. A changed account, model or executable requires a fresh preview.
-3. Review the proposed diff and commit. For edits, Workngn treats the response as replacement text for the selected file. It creates a separate local Git branch and does not run project tests or scripts. Treat the change as untrusted and check it before using it.
+3. Review the proposed diff and commit. For edits, Workngn checks the complete replacement text for every file. It creates a separate local Git branch and does not run project tests or scripts. Treat the change as untrusted and check it before using it.
 4. Choose **Accept result** and confirm to record the exact review locally. This does not merge the branch, push code or publish a pull request. Use `git branch --list 'workngn/*'` to inspect the local branches.
+
+### Coordinated changes
+
+One approval sends all selected files in one request. A context file can stay unchanged. Workngn requires an ordered replacement for every selected path, with at most 32 KiB of source in total. It refuses incomplete responses, unexpected paths and entirely unchanged work. Review the whole diff, including tests, before accepting the single commit. A revision sends the previous complete proposal and your feedback for fresh approval. Its diff still compares against the original base.
+
+The separate publisher cannot publish coordinated Codex edits. Keep the local checkout, Git objects and private data together for later review. Back up your project data before upgrading. Older builds cannot open history containing these multi-file tickets.
 
 ## Stop, recover or disconnect
 
