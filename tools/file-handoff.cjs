@@ -118,11 +118,37 @@ async function test(engine, home, binary) {
     await press("accept");
     await expect(field("heading")).toHaveText("Accepted locally");
     const commit = await field("commit").textContent();
+    await expect(page.locator(".file-handoff")).toContainText("No GitHub result saved");
+    assert.match(commit, /^[a-f0-9]{40}$/);
+    const store = fs.realpathSync(path.dirname(path.dirname(folder)));
+    assert(store.startsWith(home + "/"));
+    const receipt = {
+      version: 1, ticketID: "WNG-1", commit, repository: "sample/project", base: "main",
+      head: "workngn/WNG-1-" + commit, url: "https://github.com/sample/project/pull/12",
+      state: "merged", mergeCommit: "a".repeat(40), checks: { known: true, passed: 2 },
+      updatedAt: new Date().toISOString()
+    };
+    const save = data => fs.writeFileSync(path.join(store, "publication-" + commit + ".json"),
+      JSON.stringify(data), { mode: 0o600 });
+    save(receipt);
     await page.setViewportSize({ width: 480, height: 700 });
     await page.reload();
     await expect(field("commit")).toHaveText(commit);
     await expect(field("heading")).toBeFocused();
     assert(await page.evaluate(() => document.querySelector("main").scrollWidth <= document.querySelector("main").clientWidth));
+    const saved = page.locator(".file-handoff .publication");
+    await expect(saved).toContainText(receipt.url);
+    await expect(saved).toContainText(receipt.mergeCommit);
+    await expect(saved).toContainText("2 passed");
+    await expect(saved.locator("a")).toHaveCount(0);
+    await observer.reload();
+    await expect(observer.locator("#ticket")).toContainText("Private file handoff");
+    await expect(observer.locator("body")).not.toContainText(receipt.url);
+    assert(!JSON.stringify(await state()).includes(receipt.url));
+    save({ ...receipt, ticketID: "WNG-2" });
+    await page.reload();
+    await expect(page.locator(".file-handoff")).toContainText("could not be verified");
+    await expect(page.locator("body")).not.toContainText(receipt.url);
     await page.goto(origin + "#WNG-2");
     await press("select");
     await press("prepare");

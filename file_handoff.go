@@ -5,13 +5,16 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"time"
 
+	"github.com/workngn/workngn-next/internal/publish"
 	"github.com/workngn/workngn-next/internal/runner"
 )
 
@@ -125,7 +128,7 @@ func (a *app) fileHandoff(w http.ResponseWriter, r *http.Request) {
 	}
 	h := a.transfer(t)
 	if in.Action == "read" {
-		a.showFile(ctx, w, t)
+		a.showFile(ctx, w, t, in.Action)
 		return
 	}
 	if t.Status != "prepared" && t.Status != "review" {
@@ -176,7 +179,7 @@ func (a *app) fileHandoff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.replace(w, i, t) {
-		a.showFile(ctx, w, t)
+		a.showFile(ctx, w, t, in.Action)
 	}
 }
 
@@ -230,18 +233,18 @@ func (a *app) prepareFile(ctx context.Context, w http.ResponseWriter, i int, t t
 	}
 	t.Status = "prepared"
 	if a.replace(w, i, t) {
-		a.showFile(ctx, w, t)
+		a.showFile(ctx, w, t, in.Action)
 	}
 }
 
-func (a *app) fileDetails(t ticket) map[string]string {
-	return map[string]string{"workspaceID": a.workspaceID, "ticketID": t.ID, "status": t.Status, "title": t.Title,
+func (a *app) fileDetails(t ticket) map[string]any {
+	return map[string]any{"workspaceID": a.workspaceID, "ticketID": t.ID, "status": t.Status, "title": t.Title,
 		"task": t.taskText(), "path": t.Path, "base": t.Base, "blob": t.Blob, "dir": a.transfer(t).Dir}
 }
 
 func patchHash(patch string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(patch))) }
 
-func (a *app) showFile(ctx context.Context, w http.ResponseWriter, t ticket) {
+func (a *app) showFile(ctx context.Context, w http.ResponseWriter, t ticket, action string) {
 	out := a.fileDetails(t)
 	if t.Status == "review" || t.Status == "accepted" {
 		patch, err := a.transfer(t).TicketPatch(ctx, t.Base, t.Commit)
@@ -250,6 +253,16 @@ func (a *app) showFile(ctx context.Context, w http.ResponseWriter, t ticket) {
 			return
 		}
 		out["commit"], out["patch"], out["patchDigest"] = t.Commit, patch, patchHash(patch)
+	}
+	// Only the authenticated native read can attach a local receipt. Never
+	// include it in the observer snapshot or save it with the ticket.
+	if action == "read" && t.Status == "accepted" {
+		receipt, err := publish.ReadReceipt(a.root, t.ID, t.Commit)
+		if err == nil {
+			out["receipt"] = receipt
+		} else if !errors.Is(err, os.ErrNotExist) {
+			out["receiptInvalid"] = true
+		}
 	}
 	writeJSON(w, 200, out)
 }

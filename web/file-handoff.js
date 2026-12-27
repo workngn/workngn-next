@@ -79,7 +79,8 @@ function filePanel(ticket) {
       note("Open only the copy folder in your editor or terminal. Read TASK.txt and edit only the copied file. The folder does not sandbox your tool. Check its permissions, account and costs yourself.");
       note("Review creates a commit on a separate local branch. Your working files stay in place. Workngn cannot verify who made the edit.");
     } else if (data.status === "accepted") {
-      note("You accepted this commit locally. Nothing was merged or pushed.");
+      note("Local acceptance does not merge or publish the change.");
+      panel.append(savedPublication({ ...data, id: ticketID }, true));
     } else {
       note("This ticket is closed. Inspect any partial files before starting another ticket. Existing copies and branches remain on this Mac.");
     }

@@ -1,6 +1,10 @@
 # Publish an accepted brief or single-file edit
 
-This command runs separately from the workspace. Use a trusted Mac or Linux computer and stop the workspace first. Choose a demo or Codex brief, or an accepted Codex edit to one tracked source file. The remote base must still equal the parent of the accepted commit. Keep the local review branch and its Git objects.
+This command runs separately from the workspace. Use a trusted Mac or Linux computer and stop the workspace first. Choose an accepted demo or Codex brief, a Codex source edit, or a [Mac file handoff](../../desktop/macos/README.md#hand-off-one-file-to-your-own-tool) accepted in the Git window. The remote base must still equal the parent of the accepted commit. Keep the local review branch and its Git objects.
+
+For a Mac file handoff, use the original checkout and keep the handoff folder intact. Find the folder named `handoff-WNG-…` that contains the editable `files` directory. Its parent, which contains `state.json`, is the `-data` directory. The publisher verifies the original task, file, review and acceptance records against the exact commit. A standalone `workngn-handoff` folder has no accepted desktop ticket and cannot be published this way.
+
+The commit identifies a manual edit and includes a fingerprint tying it to the private handoff. The publisher leaves the task text and local folder paths out of the draft. Review the entire file for private content, including unchanged lines and any instructions copied into it.
 
 Build from the trusted Workngn Next source tree. Run the command in a private terminal. Preview displays the full resulting file, diff, commit metadata, destination, visibility and draft text. Review all of it before sharing the branch. For a source edit, Workngn reconstructs the diff from Git using the exact base, path and original blob recorded on the ticket. It leaves staged and working files out of the publication.
 
@@ -33,6 +37,6 @@ Restart the workspace with the same checkout and data directory. To see saved Gi
 go run . -repo /path/to/checkout -data /path/to/tickets -receipts
 ```
 
-Open the private link printed in your terminal within five minutes. Keep it private. This session can view saved results for accepted briefs. It cannot view source edits, their publication results or run a provider. To view results on a source edit, omit `-receipts`, [start with Codex](../../docs/codex.md) and use its private terminal link. Viewing a saved result does not start a model request.
+Open the private link printed in your terminal within five minutes. Keep it private. This session can view saved results for accepted briefs. It cannot view source edits, their publication results or run a provider. For a manual file handoff, reopen the same Mac Git window and select the accepted ticket. For a Codex source edit, omit `-receipts`, [start with Codex](../../docs/codex.md) and use its private terminal link. Viewing a saved result does not start a model request.
 
 The ticket shows the last recorded pull request state, check counts, merge commit when available and the time saved. Opening the ticket reads the local file only. To update it, stop the workspace and run the publisher’s `refresh` command before restarting. Unknown checks and zero reported checks do not mean that checks passed.

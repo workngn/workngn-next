@@ -39,7 +39,7 @@ private final class LocalOnly: NSObject, URLSessionTaskDelegate {
 
 @MainActor
 final class Owner {
-    enum Scope { case personal, handoff }
+    enum Scope { case personal, handoff, gitCodex }
     private let scope: Scope
     private let process: Process
     private let session: URLSession
@@ -80,6 +80,12 @@ final class Owner {
         return try await send("/api/tickets/" + operation.ticketID + "/handoff", operation.workspaceID, body, origin)
     }
 
+    func perform(_ operation: GitCodexRequest, fields: [String: Any]?, at origin: Origin) async throws -> [String: Any] {
+        guard scope == .gitCodex, operation.action != "select" else { throw Failure.unavailable }
+        return try await send(operation.path, operation.workspaceID,
+                              try fields.map { try JSONSerialization.data(withJSONObject: $0) }, origin)
+    }
+
     private func send(_ path: String, _ expected: String, _ payload: Data?, _ origin: Origin) async throws -> [String: Any] {
         guard !key.isEmpty, process.isRunning else { throw Failure.unavailable }
         let root = origin.url.absoluteString
@@ -103,13 +109,13 @@ final class Owner {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.setValue(id, forHTTPHeaderField: "X-Workspace-ID")
         }
-        request.setValue(key, forHTTPHeaderField: scope == .personal ? "X-Workngn-Owner" : "X-Workngn-Handoff")
+        request.setValue(key, forHTTPHeaderField: scope == .handoff ? "X-Workngn-Handoff" : "X-Workngn-Owner")
         let (data, response) = try await session.data(for: request)
         guard !key.isEmpty, process.isRunning, let http = response as? HTTPURLResponse,
               http.url == url, http.mimeType == "application/json",
               (200...299).contains(http.statusCode) || (400...599).contains(http.statusCode),
               let text = String(data: data, encoding: .utf8) else { throw Failure.unavailable }
         return ["status": http.statusCode, "body": text,
-                "createdID": http.value(forHTTPHeaderField: "X-Created-ID") ?? ""]
+                "createdID": http.value(forHTTPHeaderField: scope == .gitCodex ? "X-Ticket-ID" : "X-Created-ID") ?? ""]
     }
 }

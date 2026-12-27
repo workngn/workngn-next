@@ -1,8 +1,7 @@
 import Cocoa
 import WebKit
 
-// Owns one isolated offline server and a web view with no native setup or
-// account handlers. Closing this window never signals the personal helper.
+// Closing a checkout invalidates its own bridges and stops only its helper.
 @MainActor
 final class Checkout: NSObject, NSWindowDelegate, WKNavigationDelegate {
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760),
@@ -13,6 +12,8 @@ final class Checkout: NSObject, NSWindowDelegate, WKNavigationDelegate {
     private let finished: () -> Void
     private var origin: Origin?
     private var handoff: HandoffBridge?
+    private var codexBridge: GitCodexBridge?
+    var usesCodex: Bool { codexBridge != nil }
     private var stopped = false
     private(set) var closing = false
 
@@ -25,12 +26,16 @@ final class Checkout: NSObject, NSWindowDelegate, WKNavigationDelegate {
         window.center()
     }
 
-    func start(home: URL, repo: URL, picker: HandoffBridge.Picker?, jobs: Int) {
+    func start(home: URL, repo: URL, picker: HandoffBridge.Picker?, jobs: Int, codex: URL?) {
         window.title = "Git Review — " + repo.lastPathComponent
         message("Opening Git review…")
         show()
         process.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/workngn")
         process.arguments = ["-desktop", "-desktop-handoff", "-listen", "127.0.0.1:0", "-repo", repo.path, "-local-jobs", String(jobs)]
+        if let codex {
+            let profile = home.appendingPathComponent("Library/Application Support/workngn-next/mac-codex")
+            process.arguments! += ["-desktop-git-codex", "-codex-bin", codex.path, "-codex-home", profile.path]
+        }
         process.environment = ["HOME": home.path, "PATH": "/usr/bin:/bin"]
         process.currentDirectoryURL = Bundle.main.bundleURL
         let output = Pipe()
@@ -51,7 +56,12 @@ final class Checkout: NSObject, NSWindowDelegate, WKNavigationDelegate {
         }
         do {
             let owner = try Owner(process: process, input: control.fileHandleForWriting, scope: .handoff)
-            handoff = HandoffBridge(owner: owner, window: window, repo: repo, picker: picker)
+            let bridge = HandoffBridge(owner: owner, window: window, repo: repo, picker: picker)
+            handoff = bridge
+            if codex != nil {
+                let edits = try Owner(process: process, input: control.fileHandleForWriting, scope: .gitCodex)
+                codexBridge = GitCodexBridge(owner: edits, window: window, repo: repo, picker: bridge.picker)
+            }
         } catch {
             fail("Couldn’t open a private connection. Close this window and reopen the checkout.")
             return
@@ -74,6 +84,8 @@ final class Checkout: NSObject, NSWindowDelegate, WKNavigationDelegate {
         guard !stopped else { return }
         guard let origin = Origin(line ?? ""), process.isRunning else {
             switch line {
+            case "profile-busy": fail("The Workngn Codex profile is in use. Disconnect it elsewhere, then reopen the checkout.")
+            case "login-required": fail("Codex needs an existing sign-in. Close Git review and set up Codex in the personal workspace first. Disconnect there before reopening this checkout.")
             case "busy": fail("This checkout is already open. Close the other Workngn server and reopen the checkout.")
             case "invalid-repo": fail("Choose a regular Git checkout with a commit. Close this window and select the project’s root folder.")
             case "git-missing": fail("Git is unavailable. Install the Mac command line tools, then reopen the checkout.")
@@ -88,6 +100,10 @@ final class Checkout: NSObject, NSWindowDelegate, WKNavigationDelegate {
         if let handoff {
             handoff.origin = origin
             configuration.userContentController.addScriptMessageHandler(handoff, contentWorld: .page, name: "workngnHandoff")
+        }
+        if let codexBridge {
+            codexBridge.origin = origin
+            configuration.userContentController.addScriptMessageHandler(codexBridge, contentWorld: .page, name: "workngnGitCodex")
         }
         let web = WKWebView(frame: window.contentView!.bounds, configuration: configuration)
         web.navigationDelegate = self
@@ -122,6 +138,8 @@ final class Checkout: NSObject, NSWindowDelegate, WKNavigationDelegate {
     private func stop() {
         guard !stopped else { return }
         stopped = true
+        codexBridge?.invalidate()
+        codexBridge = nil
         handoff?.invalidate()
         handoff = nil
         origin = nil

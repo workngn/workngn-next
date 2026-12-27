@@ -79,6 +79,10 @@ func (a *app) create(w http.ResponseWriter, r *http.Request) {
 			problem(w, 400, "Only the local demo is enabled.")
 			return
 		}
+		if a.desktop && in.Path == nil {
+			problem(w, 400, "Choose a tracked source file for your Codex edit.")
+			return
+		}
 		if !a.requireOwner(w, r) {
 			return
 		}
@@ -148,6 +152,10 @@ func (a *app) ticketForAction(w http.ResponseWriter, r *http.Request, allowed ..
 	}
 	if item.Provider == "codex" && !owner {
 		problem(w, 403, "Open the private link from the terminal that started Workngn.")
+		return 0, ticket{}, false
+	}
+	if a.desktop && item.Provider == "codex" && !item.Edit {
+		problem(w, 403, "Open a browser workspace to manage Codex briefs.")
 		return 0, ticket{}, false
 	}
 	if !slices.Contains(allowed, item.Status) {

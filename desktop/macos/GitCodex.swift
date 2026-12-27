@@ -1,0 +1,215 @@
+import Cocoa
+import WebKit
+
+// The checkout connection cannot address personal or publication endpoints.
+struct GitCodexRequest {
+    let workspaceID: String
+    let path: String
+    let fields: [String: Any]?
+    var action: String { path.components(separatedBy: "/").last! }
+    var ticket: String { path.components(separatedBy: "/")[3] }
+
+    init?(_ value: Any) {
+        guard let message = value as? [String: Any], message.count == 3,
+              let id = message["workspaceID"] as? String, id.utf8.count <= 128,
+              let path = message["path"] as? String, path.utf8.count <= 100 else { return nil }
+        workspaceID = id
+        self.path = path
+        if path == "/api/state", message["body"] is NSNull {
+            fields = nil
+            return
+        }
+        guard !id.isEmpty, let body = message["body"] as? String, body.utf8.count <= 128 * 1024,
+              let data = try? JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any] else { return nil }
+        fields = data
+        switch path {
+        case "/api/codex/check", "/api/tickets/select": guard data.isEmpty else { return nil }
+        case "/api/tickets":
+            guard data.count == 4, data["provider"] as? String == "codex",
+                  data["title"] is String, data["description"] is String,
+                  let selected = data["path"] as? String, HandoffRequest.supported(selected) else { return nil }
+        default:
+            let record = #"\A/api/tickets/WNG-[1-9][0-9]*/(preview|run|cancel|accept|revise)\z"#
+            guard path.range(of: record, options: .regularExpression) != nil else { return nil }
+            switch action {
+            case "preview": guard data.isEmpty else { return nil }
+            case "run":
+                guard data.count == 2, let approval = data["approval"] as? String, !approval.isEmpty,
+                      let approved = data["approved"] as? NSNumber, CFGetTypeID(approved) == CFBooleanGetTypeID(),
+                      approved.boolValue else { return nil }
+            case "cancel":
+                guard data.count == 1, let run = data["runID"] as? String, !run.isEmpty else { return nil }
+            case "accept", "revise":
+                guard action == "accept" ? data.count == 2 : data.count == 3 && data["feedback"] is String,
+                      let commit = data["commit"] as? String, let digest = data["patchDigest"] as? String,
+                      commit.range(of: #"\A[a-f0-9]{40}([a-f0-9]{24})?\z"#, options: .regularExpression) != nil,
+                      digest.range(of: #"\A[a-f0-9]{64}\z"#, options: .regularExpression) != nil else { return nil }
+            default: return nil
+            }
+        }
+    }
+}
+
+// Keep the server's approval in memory only. The page receives an unrelated
+// reference which still requires confirmation in a separate native sheet.
+struct GitDisclosure {
+    let reference = UUID().uuidString
+    let approval: String
+    let workspaceID: String
+    let ticket: String
+    let expires: Date
+    let summary: String
+    let details: String
+
+    init?(_ preview: [String: Any], for request: GitCodexRequest) {
+        guard request.action == "preview",
+              let ticket = preview["ticketID"] as? String, ticket == request.ticket,
+              let approval = preview["approval"] as? String, !approval.isEmpty,
+              let account = preview["account"] as? String, !account.isEmpty,
+              let plan = preview["plan"] as? String, !plan.isEmpty,
+              let model = preview["model"] as? String, !model.isEmpty,
+              let version = preview["version"] as? String, !version.isEmpty,
+              let instructions = preview["instructions"] as? String, !instructions.isEmpty,
+              let base = preview["base"] as? String, !base.isEmpty,
+              let timestamp = preview["expiresAt"] as? String,
+              let source = preview["source"] as? [String: String],
+              let path = source["path"], HandoffRequest.supported(path),
+              let content = source["content"], !content.isEmpty,
+              let prompt = preview["prompt"] as? String,
+              let task = try? JSONSerialization.jsonObject(with: Data(prompt.utf8)) as? [String: String],
+              task["TicketID"] == ticket, task["Path"] == path, task["Content"]?.utf8.elementsEqual(content.utf8) == true,
+              let blob = source["blob"], !blob.isEmpty, task["Blob"] == blob,
+              let input = source["base"], task["Base"] == input,
+              let title = task["Title"], !title.isEmpty, let description = task["Description"] else { return nil }
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        guard let expires = formatter.date(from: timestamp) ?? ISO8601DateFormatter().date(from: timestamp),
+              expires > Date() else { return nil }
+        self.expires = expires
+        self.approval = approval
+        self.ticket = ticket
+        workspaceID = request.workspaceID
+        summary = "ChatGPT \(plan) · Account \(account)\n\(model) · Codex \(version)"
+        var text = "Ticket  \(ticket)\n\(title)\n\(description)\n\nFile  \(path)\nOriginal base  \(base)\nInput blob  \(blob)"
+        if let revision = task["RevisionOf"] {
+            guard let feedback = task["Feedback"], !feedback.isEmpty, task.count == 9 else { return nil }
+            text += "\nPrevious proposal  \(revision)\nPrevious commit  \(input)\nFeedback\n\(feedback)"
+        } else if input != base || task.count != 7 { return nil }
+        details = text + "\n\nInstructions\n" + instructions + "\n\nFull input file\n" + content + "\n\nExact prompt\n" + prompt
+    }
+
+    func matches(_ request: GitCodexRequest) -> Bool {
+        request.action == "run" && request.ticket == ticket && request.workspaceID == workspaceID
+            && request.fields?["approval"] as? String == reference && Date() < expires
+    }
+
+    @MainActor func confirm(_ window: NSWindow, _ repo: URL) async -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "Send \(ticket) to OpenAI once?"
+        alert.informativeText = summary + "\n\nThis sends the full input file, task and instructions below. Check for secrets first. The run may use your ChatGPT allowance or incur charges. Stopping cannot undo usage. The proposed edit stays on a local Git branch."
+        alert.accessoryView = disclosureView("Checkout  " + repo.path + "\n\n" + details)
+        alert.addButton(withTitle: "Go Back")
+        alert.addButton(withTitle: "Send Once")
+        return await alert.beginSheetModal(for: window) == .alertSecondButtonReturn
+    }
+}
+
+@MainActor
+final class GitCodexBridge: NSObject, WKScriptMessageHandlerWithReply {
+    private let owner: Owner
+    private weak var window: NSWindow?
+    private let repo: URL
+    private let picker: HandoffBridge.Picker
+    private var selected: String?
+    private var pending: GitDisclosure?
+    private var updating = false
+    var origin: Origin?
+    private enum Failure: Error { case stale }
+
+    init(owner: Owner, window: NSWindow, repo: URL, picker: @escaping HandoffBridge.Picker) {
+        self.owner = owner
+        self.window = window
+        self.repo = repo
+        self.picker = picker
+    }
+
+    func invalidate() {
+        pending = nil
+        selected = nil
+        origin = nil
+        owner.invalidate()
+    }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
+                               replyHandler: @escaping (Any?, String?) -> Void) {
+        let source = message.frameInfo.securityOrigin
+        guard let origin, let window, let web = message.webView, web === window.contentView,
+              origin.permits(web.url), message.frameInfo.isMainFrame, source.protocol == "http",
+              source.host == "127.0.0.1", source.port == origin.url.port, message.name == "workngnGitCodex",
+              let request = GitCodexRequest(message.body) else {
+            replyHandler(nil, "Use the Git review window.")
+            return
+        }
+        // A pending run must never block status reads or its targeted stop.
+        let exclusive = request.action != "state" && request.action != "cancel"
+        if exclusive {
+            guard !updating, window.attachedSheet == nil else {
+                replyHandler(nil, "Finish the current Git operation first.")
+                return
+            }
+            updating = true
+        }
+        Task {
+            defer { if exclusive { updating = false } }
+            do {
+                let reply = try await perform(request, window, web, origin)
+                guard self.origin != nil, web === window.contentView, origin.permits(web.url) else { throw Failure.stale }
+                replyHandler(reply, nil)
+            } catch {
+                replyHandler(nil, "The checkout or approval changed. Refresh the ticket and preview again.")
+            }
+        }
+    }
+
+    private func perform(_ request: GitCodexRequest, _ window: NSWindow, _ web: WKWebView,
+                         _ origin: Origin) async throws -> [String: Any] {
+        var fields = request.fields
+        switch request.action {
+        case "select":
+            selected = nil
+            guard let file = await picker(window, repo) else {
+                return ["status": 409, "body": #"{"cancelled":true,"error":"Cancelled."}"#]
+            }
+            guard let path = HandoffRequest.relative(file, to: repo) else {
+                return ["status": 400, "body": #"{"error":"Choose a supported source file in this checkout."}"#]
+            }
+            selected = path
+            let data = try JSONSerialization.data(withJSONObject: ["path": path])
+            return ["status": 200, "body": String(decoding: data, as: UTF8.self)]
+        case "tickets":
+            guard let selected, selected == fields?["path"] as? String else { throw Failure.stale }
+            self.selected = nil
+        case "run":
+            guard let disclosure = pending, disclosure.matches(request) else { throw Failure.stale }
+            pending = nil
+            guard await disclosure.confirm(window, repo) else {
+                return ["status": 409, "body": #"{"cancelled":true,"error":"Cancelled before sending. Preview again to run."}"#]
+            }
+            guard disclosure.matches(request) else { throw Failure.stale }
+            fields?["approval"] = disclosure.approval
+        case "state", "cancel": break
+        default: pending = nil
+        }
+        guard self.origin != nil, web === window.contentView, origin.permits(web.url) else { throw Failure.stale }
+        var reply = try await owner.perform(request, fields: fields, at: origin)
+        if request.action == "preview", reply["status"] as? Int == 200 {
+            guard let text = reply["body"] as? String,
+                  var data = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
+                  let disclosure = GitDisclosure(data, for: request) else { throw Failure.stale }
+            data["approval"] = disclosure.reference
+            reply["body"] = String(decoding: try JSONSerialization.data(withJSONObject: data), as: UTF8.self)
+            pending = disclosure
+        }
+        return reply
+    }
+}

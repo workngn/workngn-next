@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -21,6 +22,8 @@ type Owner struct {
 }
 
 var (
+	handoffID = regexp.MustCompile(`^[A-Z2-7]{26}$`)
+
 	errStore     = errors.New("check the private workspace data folder, checkout and exact accepted ticket")
 	errReceipt   = errors.New("no matching verified publication receipt. Check the destination and accepted commit")
 	errRecording = errors.New("the GitHub draft was confirmed but its local receipt could not be saved. Check GitHub before retrying")
@@ -101,8 +104,11 @@ func (l *locked) verify(ctx context.Context, requireBranch bool) error {
 		Version int
 		Repo    string
 		Tickets []struct {
-			ID, Provider, Status, Commit, Base, Patch, RunID, Path, Blob string
-			Edit                                                         bool
+			ID, Provider, Status, Commit, Base, Patch, RunID, Path, Blob  string
+			Edit                                                          bool
+			Title, Description, Log, AgentID, LocalRunID                  string
+			RevisionOf, PreviousCommit, PreviousBlob, RevisedBy, Feedback string
+			Handoff                                                       *struct{ ID, Scope string }
 		}
 	}
 	if json.Unmarshal(raw, &h) != nil || h.Version != 1 || h.Repo != l.Checkout {
@@ -115,32 +121,45 @@ func (l *locked) verify(ctx context.Context, requireBranch bool) error {
 			return errStore
 		}
 		if t.ID == l.TicketID && t.Status == "accepted" && t.Commit == l.Commit && t.RunID == "" {
-			if t.Edit {
+			a = Accepted{TicketID: t.ID, Base: t.Base, Commit: t.Commit, Patch: t.Patch, Path: t.Path, Blob: t.Blob}
+			if t.Handoff != nil {
+				if t.Provider != "demo" || t.Edit || t.Patch != "" || t.Log != "" || t.AgentID != "" || t.LocalRunID != "" ||
+					t.RevisionOf != "" || t.PreviousCommit != "" || t.PreviousBlob != "" || t.RevisedBy != "" || t.Feedback != "" ||
+					!handoffID.MatchString(t.Handoff.ID) || t.Handoff.Scope == "" {
+					return errStore
+				}
+				task := t.Title + "\n"
+				if t.Description != "" {
+					task += "\n" + t.Description + "\n"
+				}
+				a.manualDir = filepath.Join(l.Data, "handoff-"+t.ID+"-"+t.Handoff.ID)
+				a.manualScope = t.Handoff.Scope
+				if a.handoff(l.Checkout).TicketScope(t.Base, t.Blob, task) != a.manualScope {
+					return errStore
+				}
+			} else if t.Edit {
 				if t.Provider != "codex" || t.Path == "" || t.Blob == "" || t.Patch != "" {
 					return errStore
 				}
 			} else if t.Path != "" || t.Blob != "" {
 				return errStore
 			}
-			a = Accepted{TicketID: t.ID, Base: t.Base, Commit: t.Commit, Patch: t.Patch, Path: t.Path, Blob: t.Blob}
 			provider = t.Provider
 		}
 	}
 	verify, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	switch provider {
-	case "demo":
+	switch {
+	case a.Path != "":
+		a.Patch, err = a.editPatch(verify, l.Checkout, requireBranch)
+	case provider == "demo":
 		check := runner.VerifyHistory
 		if requireBranch {
 			check = runner.Verify
 		}
 		err = check(verify, l.Checkout, a.TicketID, a.Base, a.Commit, a.Patch)
-	case "codex":
-		if a.Path != "" {
-			a.Patch, err = a.editPatch(verify, l.Checkout, requireBranch)
-		} else {
-			err = runner.VerifyCodex(verify, l.Checkout, a.TicketID, a.Base, a.Commit, a.Patch, requireBranch)
-		}
+	case provider == "codex":
+		err = runner.VerifyCodex(verify, l.Checkout, a.TicketID, a.Base, a.Commit, a.Patch, requireBranch)
 	default:
 		return errStore
 	}
@@ -154,13 +173,23 @@ func (l *locked) verify(ctx context.Context, requireBranch bool) error {
 	return nil
 }
 
+func (a Accepted) handoff(repo string) runner.Handoff {
+	return runner.Handoff{Repo: repo, Dir: a.manualDir, TicketID: a.TicketID, Path: a.Path, ExpectedScope: a.manualScope}
+}
+
 // Edit history stores the selected blob ID, never source or diff text.
 // The runner independently verifies the single-file change and Git receipt.
 func (a Accepted) editPatch(ctx context.Context, repo string, requireBranch bool) (string, error) {
 	if !sha.MatchString(a.Blob) {
 		return "", errHistory
 	}
-	patch, err := runner.EditPatch(ctx, repo, a.TicketID, a.Path, a.Base, a.Commit, requireBranch)
+	var patch string
+	var err error
+	if a.manualScope != "" {
+		patch, err = a.handoff(repo).AcceptedPatch(ctx, a.Base, a.Blob, a.Commit, requireBranch)
+	} else {
+		patch, err = runner.EditPatch(ctx, repo, a.TicketID, a.Path, a.Base, a.Commit, requireBranch)
+	}
 	prefix := "diff --git a/" + a.Path + " b/" + a.Path + "\nindex " + a.Blob + ".."
 	if err != nil || !strings.HasPrefix(patch, prefix) {
 		return "", errHistory

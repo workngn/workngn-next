@@ -1,6 +1,6 @@
 # Workngn Next for macOS
 
-This local preview opens the personal workspace in a native window. Use it to keep projects, conversations, tickets and agent profiles on one Mac. Assigning work to an agent does not make a provider request. The File menu opens a trusted Git checkout in a separate offline window.
+This local preview opens the personal workspace in a native window. Use it to keep projects, conversations, tickets and agent profiles on one Mac. Assigning work to an agent does not make a provider request. The File menu opens a trusted Git checkout in a separate window that starts offline by default.
 
 ## Build locally
 
@@ -36,7 +36,7 @@ Keep the app open. Quitting or closing its last window stops the server. Connect
 
 ## Review an offline Git change
 
-Choose **File → Open Git Checkout…** (Command-O). Select the root of a trusted regular Git checkout with at least one commit. Check the resolved folder path, leave the default of one offline job or choose two, then click **Open Checkout**. Your personal window and its drafts stay in place. The Git window has no connection to your personal Codex profile.
+Choose **File → Open Git Checkout…** (Command-O). Select the root of a trusted regular Git checkout with at least one commit. Check the resolved folder path, leave the default of one offline job or choose two, then click **Open Checkout**. Your personal window and its drafts stay in place. Leave **Connect Codex for this checkout** unchecked for offline work. To request one supervised edit using an existing Workngn sign-in, follow [Codex Git review on Mac](../../docs/codex.md#review-one-file-in-the-mac-app).
 
 Create a ticket and click **Run demo**. The built-in writer commits the ticket text to a Markdown brief on a new local branch. Review the diff before choosing **Accept result**. Acceptance saves your decision without changing your working files, merging or pushing. Avoid secrets in tickets. Local Git history retains the text. Use **Stop this job** to cancel an active run. See [offline Git jobs](../../docs/offline-jobs.md) for limits and recovery.
 
@@ -52,6 +52,12 @@ If opening fails, close the Git window and try the checkout root again. For a bu
 4. Choose **Review changes…** and confirm creating a local branch and commit. Compare the full diff. You can edit the same copy and **Review again…**. Earlier branches remain in Git. **Accept commit…** rechecks the selected commit and copy, then records a local decision without merging or publishing. Anyone with access to the checkout and its Git history can read the commit.
 
 Reopen the checkout and select the ticket by ID to continue. Only the Mac checkout window shows handoff details. If a check fails, refresh and inspect the task, file, branch and base before retrying. **Cancel handoff…** closes the ticket and preserves files and commits. If interrupted, inspect any partial copy and use a new ticket. Keep the checkout, its branches and its matching data folder together.
+
+### Read a saved GitHub result
+
+If you [publish an accepted file handoff or refresh its result](../../cmd/workngn-publish/README.md) with the separate owner command, reopen the checkout and select that ticket in the Mac window. **GitHub · Saved result** shows the pull request address, state, check counts when available, merge commit if merged and the time of the last update. Copy the address to open it yourself. The app reads a local snapshot and makes no GitHub request. Other browser windows cannot read the result.
+
+If the snapshot is missing or cannot be verified against the ticket and accepted commit, check the matching data folder and Git history. Close the checkout before using the owner command to refresh the saved result. Keep the data folder private because saved results can identify private repositories.
 
 ## Back up your personal workspace
 
@@ -95,6 +101,8 @@ A separate disposable Git fixture checks the packaged offline helper, including 
 desktop/macos/test.sh
 ```
 
-Run this in a signed-in macOS desktop session. The tests check launch messages and URL restrictions, build and verify the app, then compile a separate test entry point and bundle identifier with disposable data. The invisible test window opens the real embedded page, saves a sample project, checks route restrictions, quits and reopens. The test also checks a busy workspace, retries after lock release and kills the test app before reopening the saved project. A `Killed: 9` diagnostic at the simulated crash is expected. The test also cancels native setup with an unsent draft, then uses the simulated CLI to connect, run an approved sample task, check isolation and disconnect. It cancels a backup, saves a second attempt to a disposable folder and checks cancellation, a damaged file and the valid counts while preserving a draft. It reopens the copy offline to check the thread, ticket links and decisions. The Git window test cancels opening once, rejects an invalid folder and runs and accepts a real offline brief. It reopens the same checkout with the default limit and verifies its decision, dirty files and the unsent personal draft. The final line should be `Passed restore`.
+Run this in a signed-in macOS desktop session. The tests check launch messages and URL restrictions, build and verify the app, then compile a separate test entry point and bundle identifier with disposable data. The invisible test window opens the real embedded page, saves a sample project, checks route restrictions, quits and reopens. The test also checks a busy workspace, retries after lock release and kills the test app before reopening the saved project. A `Killed: 9` diagnostic at the simulated crash is expected. The test also cancels native setup with an unsent draft, then uses the simulated CLI to connect, run an approved sample task, check isolation and disconnect. It cancels a backup, saves a second attempt to a disposable folder and checks cancellation, a damaged file and the valid counts while preserving a draft. It reopens the copy offline to check the thread, ticket links and decisions. The Git window test cancels opening once, rejects an invalid folder and runs and accepts a real offline brief. It reopens the same checkout with the default limit and verifies its decision, dirty files and the unsent personal draft. With the simulated CLI, it also checks the separate Git opt-in, native approval, targeted stop, retry, accepted edit and privacy of the ordinary workspace view. The final line should be `Passed restore`.
 
 To exercise the handoff page separately, run `node tools/file-handoff.cjs` from the source root with `@playwright/test`, Chromium and WebKit installed. It uses disposable Git and a local helper, with simulated native selection and confirmations.
+
+Run `node tools/git-codex.cjs` with the same browser prerequisites to check stale approval rejection, disclosure, targeted cancellation and review against a disposable Git checkout and the simulated CLI. It simulates the native bridge. No live sign-in or model request is required.

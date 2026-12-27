@@ -34,6 +34,8 @@ const feedback = $("#feedback");
 const codexOption = $("#codex-choice input");
 const editing = $("#edit");
 const filePath = $("#file-path");
+const pickFile = $("#pick-file");
+const gitOwner = window.webkit?.messageHandlers?.workngnGitCodex;
 let projectHead;
 let codex = {};
 let receiptAccess = "off";
@@ -47,7 +49,13 @@ let revision = 0;
 
 function updateFileChoice() {
   $("#edit-options").hidden = !codexOption.checked;
-  const enabled = codexOption.checked && editing.checked;
+  const enabled = codexOption.checked && (!!gitOwner || editing.checked);
+  if (gitOwner) {
+    $(".edit-toggle").hidden = true;
+    pickFile.hidden = false;
+    filePath.readOnly = true;
+    filePath.placeholder = "Choose a file in this checkout";
+  }
   $("#file-fields").hidden = !enabled;
   filePath.required = enabled;
   filePath.disabled = !enabled;
@@ -55,7 +63,8 @@ function updateFileChoice() {
 }
 
 function accountStatus() {
-  if (desktopGit) return "The local brief writer works offline. No model or personal account is connected.";
+  if (desktopGit && codex.enabled && (!gitOwner || !codex.unlocked)) return "Use the Mac checkout window for Codex edits.";
+  if (desktopGit && !codex.enabled) return "The local brief writer works offline. No model or personal account is connected.";
   if (!codex.enabled) return "Codex is off. To connect a dedicated profile, start Workngn with -codex-bin and -codex-home.";
   if (!codex.unlocked) return "Open the private link from the server terminal. Restart Workngn for a fresh link.";
   if (!codex.ready) return codex.message || "Sign in with the local Codex profile, then check again.";
@@ -64,7 +73,11 @@ function accountStatus() {
 
 function updateAccount() {
   $("#account").textContent = $(".account").textContent = accountStatus();
-  $("#codex-choice").hidden = !codex.enabled;
+  $("#codex-choice").hidden = !codex.enabled || (desktopGit && !gitOwner);
+  if (gitOwner) {
+    $("#codex-choice .hint").textContent = "Propose one file edit. Review the committed file and confirm before sending it to OpenAI. Charges may apply.";
+    $("#approve").textContent = "Continue to Mac confirmation…";
+  }
   codexOption.disabled = !codex.ready || !codex.unlocked;
   updateFileChoice();
   for (const button of document.querySelectorAll(".check")) {
@@ -115,11 +128,11 @@ function previewRequest(preview) {
       !preview.plan || preview.plan !== codex.plan || !preview.version || preview.version !== codex.version) {
     throw new Error("The Codex setup or ticket changed. Choose Check Codex, then preview the request again.");
   }
-  if (!matchingRequest(t, preview)) {
+  if ((gitOwner && !t.edit) || !matchingRequest(t, preview)) {
     throw new Error("The request does not match the selected file or ticket. Refresh and check the project.");
   }
   $("#edit-disclosure").hidden = !t.edit;
-  $("#payload").open = !t.edit;
+  $("#payload").open = !!gitOwner || !t.edit;
   if (t.edit) {
     $("#scope").textContent = t.revisionOf ?
       t.id + " · Send the ticket, feedback and full proposed file from " + t.revisionOf + " to OpenAI. The final diff compares against the original base." :
@@ -224,22 +237,50 @@ function observeRun(final = false) {
   }, final ? 100 : 900);
 }
 
-async function api(url, data, key = owner, verified = false) {
-  // A stale tab must not attach its owner header to a new server on this port.
-  if (key && !verified) await api("/api/state", undefined, null);
-  const headers = {};
-  if (key) headers["X-Workngn-Owner"] = key;
-  if (data) {
-    headers["Content-Type"] = "application/json";
-    headers["X-Workspace-ID"] = workspaceID;
+async function nativeRequest(path, data) {
+  const reply = await gitOwner.postMessage({
+    workspaceID: workspaceID || "", path, body: data ? JSON.stringify(data) : null
+  });
+  const state = JSON.parse(reply.body);
+  if (reply.status !== 200) {
+    if (state.cancelled && path === "/api/tickets/select") return null;
+    throw new Error(state.error || "Could not complete the Mac request. Refresh the checkout.");
   }
-  const response = await fetch(url, {
-    method: data ? "POST" : "GET", headers, body: JSON.stringify(data), redirect: "error"
-  });
-  const state = await response.json().catch(() => {
-    throw new Error("Could not read the workspace response. Refresh before trying again.");
-  });
-  if (!response.ok) throw new Error(state.error || "Could not update the workspace.");
+  return { state, createdID: reply.createdID };
+}
+
+pickFile.onclick = async () => {
+  if (!gitOwner || busy || restarted || !codexOption.checked) return;
+  const page = navigation;
+  ++revision;
+  filePath.value = "";
+  setBusy(true);
+  try {
+    const result = await nativeRequest("/api/tickets/select", {});
+    if (!result || page !== navigation || !codexOption.checked) return;
+    filePath.value = result.state.path;
+    $("#error").hidden = true;
+    filePath.focus();
+  } catch (error) {
+    showError(error);
+  } finally {
+    setBusy(false);
+    observeRun();
+  }
+};
+
+async function api(url, data, key = owner, verified = false) {
+  let result;
+  if (gitOwner && key !== null) {
+    // Keep demo actions anonymous, then restore the private view without
+    // attaching credentials to browser requests or reading session storage.
+    if (data?.provider === "demo" || (url.endsWith("/accept") && !data?.patchDigest)) {
+      const demo = await api(url, data, null);
+      result = await nativeRequest("/api/state");
+      result.createdID = demo.createdID;
+    } else result = await nativeRequest(url, data);
+  } else result = await browserRequest(url, data, key, verified);
+  const state = result.state;
   if (!url.endsWith("/preview")) {
     if (!state.workspaceID || (workspaceID && workspaceID !== state.workspaceID)) {
       restarted = true;
@@ -256,6 +297,25 @@ async function api(url, data, key = owner, verified = false) {
     }
     workspaceID = state.workspaceID;
   }
+  return result;
+}
+
+async function browserRequest(url, data, key, verified) {
+  // A stale tab must not attach its owner header to a new server on this port.
+  if (key && !verified) await api("/api/state", undefined, null);
+  const headers = {};
+  if (key) headers["X-Workngn-Owner"] = key;
+  if (data) {
+    headers["Content-Type"] = "application/json";
+    headers["X-Workspace-ID"] = workspaceID;
+  }
+  const response = await fetch(url, {
+    method: data ? "POST" : "GET", headers, body: JSON.stringify(data), redirect: "error"
+  });
+  const state = await response.json().catch(() => {
+    throw new Error("Could not read the workspace response. Refresh before trying again.");
+  });
+  if (!response.ok) throw new Error(state.error || "Could not update the workspace.");
   return { state, createdID: response.headers.get("X-Ticket-ID") };
 }
 
@@ -406,13 +466,17 @@ async function accept(ticket) {
 }
 
 function publication(ticket) {
-  if (desktopGit) return element("p", "explain", "GitHub status is unavailable in offline review.");
+  if (desktopGit) return element("p", "explain", "GitHub status is unavailable for this ticket in the Mac app.");
   if (receiptAccess !== "unlocked") {
     const hint = receiptAccess === "locked" ?
       "Use the private terminal link to see saved GitHub results." :
       "To see saved GitHub results without Codex, restart Workngn with -receipts and open the private terminal link.";
     return element("p", "explain", hint);
   }
+  return savedPublication(ticket);
+}
+
+function savedPublication(ticket, offline = false) {
   const r = ticket.receipt;
   if (!r && !ticket.receiptInvalid) return element("p", "explain", "No GitHub result saved for this commit.");
   const target = /^https:\/\/github\.com\/([A-Za-z0-9-]+\/[A-Za-z0-9_.-]+)\/pull\/([1-9][0-9]*)$/.exec(r?.url);
@@ -423,10 +487,12 @@ function publication(ticket) {
       !Object.hasOwn(states, r.state) || !Number.isFinite(date.getTime())) {
     return element("p", "explain", "The saved GitHub result could not be verified.");
   }
-  const link = element("a", "", r.repository + " #" + target[2] + " ↗");
-  link.href = r.url;
-  link.target = "_blank";
-  link.rel = "noopener noreferrer";
+  const link = offline ? element("code", "", r.url) : element("a", "", r.repository + " #" + target[2] + " ↗");
+  if (!offline) {
+    link.href = r.url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+  }
   const saved = element("time", "", date.toLocaleString());
   saved.dateTime = r.updatedAt;
   saved.title = r.updatedAt;
@@ -601,7 +667,8 @@ function render(watching = false) {
 function setBusy(value) {
   busy = value;
   $("#refresh").disabled = busy;
-  $("#submit").disabled = busy || restarted || !workspaceID || (codexOption.checked && codexOption.disabled);
+  pickFile.disabled = busy || restarted || !codex.ready;
+  $("#submit").disabled = busy || restarted || !workspaceID || (codexOption.checked && (codexOption.disabled || (gitOwner && !filePath.value)));
   for (const check of document.querySelectorAll(".check")) check.disabled = busy || restarted;
   for (const button of document.querySelectorAll("#ticket button")) button.disabled = busy || restarted;
 }
@@ -627,18 +694,18 @@ async function request(url, data, watching = false, code) {
     if (current !== revision) return;
     let state = result.state;
     if (url.endsWith("/preview")) {
-      connection.textContent = "Local workspace";
+      connection.textContent = gitOwner ? "Git review · Codex" : "Local workspace";
       if (page === navigation) previewRequest(state);
       return;
     }
-    if (code && state.receiptAccess === "locked") {
+    if (!state.desktop && code && state.receiptAccess === "locked") {
       try {
         state = await unlock(code);
       } catch (error) {
         showError(error);
       }
     }
-    if (!code && firstLoad && state.receiptAccess === "locked") {
+    if (!state.desktop && !code && firstLoad && state.receiptAccess === "locked") {
       owner = restoreOwner();
       if (owner) state = (await api("/api/state", undefined, owner, true)).state;
     }
@@ -649,7 +716,7 @@ async function request(url, data, watching = false, code) {
     receiptAccess = state.receiptAccess;
     codex = state.codex || {};
     updateAccount();
-    connection.textContent = desktopGit ? "Offline Git review" : "Local workspace";
+    connection.textContent = gitOwner ? "Git review · Codex" : desktopGit ? "Offline Git review" : "Local workspace";
     connection.classList.add("online");
     projectHead = state.project.head;
     $("#project").textContent = state.project.name;
@@ -682,6 +749,7 @@ async function request(url, data, watching = false, code) {
     }
   } catch (error) {
     if (current !== revision) return;
+    if (gitOwner && creating && data.provider === "codex") filePath.value = "";
     showError(error);
   } finally {
     if (current === revision) {
@@ -723,9 +791,9 @@ form.onsubmit = event => {
     $("#title").reportValidity();
     return;
   }
-  if (codexOption.checked && codexOption.disabled) return;
+  if (codexOption.checked && (codexOption.disabled || (gitOwner && !filePath.value))) return;
   const data = { title, description: $("#description").value, provider: form.elements.provider.value };
-  if (codexOption.checked && editing.checked) {
+  if (codexOption.checked && (gitOwner || editing.checked)) {
     if (!filePath.value || filePath.value.trim() !== filePath.value) {
       filePath.setCustomValidity("Enter the exact path without surrounding spaces.");
       filePath.reportValidity();

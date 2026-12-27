@@ -30,7 +30,8 @@ func main() {
 	if len(os.Args) == 2 && os.Args[1] == "-check-personal-backup" {
 		os.Exit(backupStatus(os.Stdin, os.Stdout))
 	}
-	handoff := flag.Bool("desktop-handoff", false, "allow native file handoffs in the offline desktop Git helper")
+	gitCodex := flag.Bool("desktop-git-codex", false, "enable supervised source edits in the Mac Git window")
+	handoff := flag.Bool("desktop-handoff", false, "allow native file handoffs in the desktop Git helper")
 	jobs := flag.Int("local-jobs", 1, "maximum simultaneous built-in offline Git jobs (1 or 2)")
 	repo := flag.String("repo", "", "optional absolute Git checkout path for code review")
 	data := flag.String("data", "", "private data directory outside the checkout (default: user configuration directory per project)")
@@ -54,7 +55,7 @@ func main() {
 			}
 		})
 	}
-	if err := start(*repo, *data, *listen, providers.Codex{Binary: *binary, Home: *profile}, *signIn, *receipts, *desktop, *jobs, *handoff); err != nil {
+	if err := start(*repo, *data, *listen, providers.Codex{Binary: *binary, Home: *profile}, *signIn, *receipts, *desktop, *jobs, *handoff, *gitCodex); err != nil {
 		if *desktop {
 			switch {
 			case errors.Is(err, errMissingGit):
@@ -63,6 +64,8 @@ func main() {
 				fmt.Println("invalid-repo")
 			case errors.Is(err, errDataBusy):
 				fmt.Println("busy")
+			case errors.Is(err, providers.ErrProfileBusy):
+				fmt.Println("profile-busy")
 			case errors.Is(err, errLoginRequired):
 				fmt.Println("login-required")
 			default:
@@ -75,18 +78,18 @@ func main() {
 }
 
 func serve(repo, data, listen string) error {
-	return start(repo, data, listen, providers.Codex{}, false, false, false, 1, false)
+	return start(repo, data, listen, providers.Codex{}, false, false, false, 1, false, false)
 }
 
-func start(repo, data, listen string, cli providers.Codex, signIn, receipts, desktop bool, jobs int, handoff bool) error {
+func start(repo, data, listen string, cli providers.Codex, signIn, receipts, desktop bool, jobs int, handoff, gitCodex bool) error {
 	if jobs < 1 || jobs > 2 || (repo == "" && jobs != 1) {
 		return errors.New("use -local-jobs 1 or 2 with a Git checkout. Two jobs require -repo")
 	}
 	desktopGit := desktop && repo != ""
-	if handoff && !desktopGit {
+	if (handoff && !desktopGit) || (gitCodex && (!handoff || cli.Binary == "" || cli.Home == "")) {
 		return errNativeUnavailable
 	}
-	if desktopGit && (listen != "127.0.0.1:0" || data != "" || signIn || receipts || cli.Binary != "" || cli.Home != "") {
+	if desktopGit && (listen != "127.0.0.1:0" || data != "" || signIn || receipts || !gitCodex && (cli.Binary != "" || cli.Home != "")) {
 		return errNativeUnavailable
 	}
 	host, _, err := net.SplitHostPort(listen)
@@ -97,7 +100,7 @@ func start(repo, data, listen string, cli providers.Codex, signIn, receipts, des
 		return errors.New("GitHub receipts require -repo")
 	}
 	native := desktop && (signIn || cli.Binary != "" || cli.Home != "")
-	if native && (listen != "127.0.0.1:0" || data == "" || cli.Binary == "" || cli.Home == "") {
+	if native && (listen != "127.0.0.1:0" || !desktopGit && data == "" || cli.Binary == "" || cli.Home == "") {
 		return errNativeUnavailable
 	}
 	var app *app
@@ -116,13 +119,22 @@ func start(repo, data, listen string, cli providers.Codex, signIn, receipts, des
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	var owner [32]byte
-	if native || handoff {
+	if gitCodex {
+		keys, keyErr := desktopKeys(ctx, stop, os.Stdin, true)
+		if keyErr != nil {
+			return keyErr
+		}
+		app.handoffKey, owner = keys[0], keys[1]
+		if err = desktopGitProfile(cli.Home); err != nil {
+			return err
+		}
+	} else if native || handoff {
 		owner, err = desktopOwner(ctx, stop, os.Stdin)
 		if err != nil {
 			return err
 		}
 	}
-	if handoff {
+	if handoff && !gitCodex {
 		app.handoffKey = owner
 	}
 	if signIn || cli.Binary != "" || cli.Home != "" {
@@ -133,6 +145,11 @@ func start(repo, data, listen string, cli providers.Codex, signIn, receipts, des
 			return err
 		}
 		if native {
+			lock, err := app.codex.cli.LockDesktop()
+			if err != nil {
+				return err
+			}
+			defer lock.Close()
 			if err := app.connectDesktop(ctx, owner, signIn, desktopBrowser); err != nil {
 				return err
 			}
@@ -217,7 +234,7 @@ func (a *app) handler(authority string) http.Handler {
 	mux.HandleFunc("POST /api/workspace/items/{id}/checklist", a.checklist)
 	mux.HandleFunc("POST /api/workspace/{kind}", a.workspaceChange)
 	mux.HandleFunc("POST /api/workspace/{kind}/{id}", a.workspaceChange)
-	if a.desktop && a.repo != "" {
+	if a.desktop && a.repo != "" && a.codex.cli.Binary == "" {
 		mux.HandleFunc("POST /api/codex/check", http.NotFound)
 	} else {
 		mux.HandleFunc("POST /api/codex/check", a.checkCodex)
@@ -254,6 +271,10 @@ func (a *app) handler(authority string) http.Handler {
 		// host or origin from the incoming request.
 		if r.Host != authority || !sameOrigin(r, authority) {
 			problem(w, http.StatusForbidden, "Open Workngn at its local address.")
+			return
+		}
+		if a.desktop && a.repo != "" && len(r.Header.Values("X-Workngn-Owner")) > 0 && len(r.Header.Values("X-Workngn-Handoff")) > 0 {
+			problem(w, 403, "Use a single Mac window action.")
 			return
 		}
 		if strings.HasPrefix(r.URL.Path, "/api/") && !a.sameFolders() {

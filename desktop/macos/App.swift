@@ -16,6 +16,8 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     private var checkout: Checkout?
     private let pickCheckout: BackupPicker
     private let pickSource: HandoffBridge.Picker?
+    private let pickCodex: (NSWindow) async -> URL?
+    private static let bundledCLI = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
     private var nextLaunch: Launch?
     private var owner: Owner?
     private var prompting = false
@@ -45,7 +47,25 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
 
     init(home: URL, pickBackupFolder: BackupPicker? = nil, pickBackupFile: BackupPicker? = nil,
          pickCheckout: BackupPicker? = nil, pickSource: HandoffBridge.Picker? = nil,
+         pickCodex: ((NSWindow) async -> URL?)? = nil,
          openBrowser: @escaping (URL) -> Bool) {
+        self.pickCodex = pickCodex ?? { window in
+            let offer = NSAlert()
+            offer.messageText = "Choose a trusted Codex CLI"
+            offer.informativeText = "Git review uses only the existing Workngn profile. If you haven’t set it up, cancel and use Codex in your personal workspace first."
+            offer.addButton(withTitle: "Cancel")
+            offer.addButton(withTitle: "Use ChatGPT app CLI")
+            offer.addButton(withTitle: "Choose another…")
+            switch await offer.beginSheetModal(for: window) {
+            case .alertSecondButtonReturn: return URL(fileURLWithPath: App.bundledCLI)
+            case .alertThirdButtonReturn:
+                let picker = NSOpenPanel()
+                picker.message = "Choose a trusted Codex executable."
+                picker.canChooseDirectories = false
+                return await picker.beginSheetModal(for: window) == .OK ? picker.url : nil
+            default: return nil
+            }
+        }
         self.pickSource = pickSource
         self.pickCheckout = pickCheckout ?? { window, done in
             let panel = NSOpenPanel()
@@ -218,6 +238,10 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         guard child === process, input != nil, !quitting else { return }
         guard let origin = Origin(line ?? ""), process.isRunning else {
             stop()
+            if line == "profile-busy" {
+                message("The Workngn Codex profile is in use. Close the other connection. Try again to reopen offline.")
+                return
+            }
             if case .connect(let binary) = mode, line == "login-required" {
                 confirmSignIn(binary)
                 return
@@ -492,6 +516,13 @@ extension App: WKScriptMessageHandlerWithReply {
     @objc private func setup() {
         guard !prompting, window.attachedSheet == nil, let web = window.contentView as? WKWebView,
               child?.isRunning == true, origin?.permits(web.url) == true else { return }
+        if checkout?.usesCodex == true {
+            let notice = NSAlert()
+            notice.messageText = "Codex is connected to Git review"
+            notice.informativeText = "Close the Git review window before using the Workngn profile here."
+            notice.beginSheetModal(for: window)
+            return
+        }
         prompting = true
         web.evaluateJavaScript("window.workngnHasDrafts?.()") { result, _ in
             guard self.window.contentView === web else { self.prompting = false; return }
@@ -522,8 +553,7 @@ extension App: WKScriptMessageHandlerWithReply {
                 self.prompting = false
                 self.launch(.offline)
             } else if response == .alertSecondButtonReturn {
-                let path = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
-                self.confirmCLI(URL(fileURLWithPath: path), web: web)
+                self.confirmCLI(URL(fileURLWithPath: Self.bundledCLI), web: web)
             } else {
                 let picker = NSOpenPanel()
                 picker.message = "Choose a trusted Codex executable."
@@ -611,23 +641,73 @@ extension App: NSWindowDelegate {
             }
             let repo = URL(fileURLWithPath: path, isDirectory: true)
             alert.messageText = "Open this trusted Git checkout?"
-            alert.informativeText = repo.path + "\n\nGit review opens in a separate offline window with this checkout’s saved history. Running a ticket creates a local branch and commits a brief with the ticket text. Your current files stay in place. Acceptance records a decision without merging or pushing. Only this window can prepare and review one-file copies after your approval. No model or personal account is connected."
+            alert.informativeText = repo.path + "\n\nGit review opens separately with this checkout’s saved history. Offline jobs commit a ticket brief to a new local branch. Your working files stay in place. Acceptance never merges or pushes. Codex is off unless you choose to connect below."
             let jobs = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 320, height: 28))
             jobs.addItems(withTitles: ["1 offline job at a time", "2 offline jobs at a time"])
             jobs.setAccessibilityLabel("Maximum offline jobs")
-            alert.accessoryView = jobs
+            let connect = NSButton(checkboxWithTitle: "Connect Codex for this checkout", target: nil, action: nil)
+            connect.state = .off
+            connect.isEnabled = self.owner == nil
+            let hint = NSTextField(wrappingLabelWithString: connect.isEnabled
+                ? "Use the existing Workngn sign-in. Each request needs separate approval."
+                : "Disconnect Codex in your personal workspace to use it here.")
+            hint.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+            hint.textColor = .secondaryLabelColor
+            hint.widthAnchor.constraint(equalToConstant: 320).isActive = true
+            let options = NSStackView(views: [jobs, connect, hint])
+            options.orientation = .vertical
+            options.alignment = .leading
+            options.frame.size = NSSize(width: 320, height: 92)
+            alert.accessoryView = options
             alert.addButton(withTitle: "Cancel")
             alert.addButton(withTitle: "Open Checkout")
             alert.beginSheetModal(for: self.window) { choice in
                 guard choice == .alertSecondButtonReturn, !self.quitting, !self.personalClosed,
                       self.checkout == nil else { return }
-                let review = Checkout { [weak self] in
-                    self?.checkout = nil
-                    self?.finishQuit()
+                let useCodex = connect.isEnabled && connect.state == .on
+                self.prompting = true
+                Task {
+                    defer { self.prompting = false }
+                    let binary = useCodex ? await self.trustGitCLI(repo) : nil
+                    guard !self.quitting, !self.personalClosed, self.checkout == nil,
+                          !useCodex || (binary != nil && self.owner == nil) else { return }
+                    let review = Checkout { [weak self] in
+                        self?.checkout = nil
+                        self?.finishQuit()
+                    }
+                    self.checkout = review
+                    review.start(home: self.home, repo: repo, picker: self.pickSource,
+                                 jobs: jobs.indexOfSelectedItem == 1 ? 2 : 1, codex: binary)
                 }
-                self.checkout = review
-                review.start(home: self.home, repo: repo, picker: self.pickSource, jobs: jobs.indexOfSelectedItem == 1 ? 2 : 1)
             }
         }
+    }
+
+    private func trustGitCLI(_ repo: URL) async -> URL? {
+        guard owner == nil, let candidate = await pickCodex(window), candidate.isFileURL, !quitting else { return nil }
+        let alert = NSAlert()
+        guard let resolved = realpath(candidate.path, nil) else {
+            alert.messageText = "Codex executable unavailable"
+            alert.informativeText = "Check the installation or choose another executable."
+            _ = await alert.beginSheetModal(for: window)
+            return nil
+        }
+        defer { free(resolved) }
+        let path = String(cString: resolved)
+        let binary = URL(fileURLWithPath: path)
+        guard !path.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) || CharacterSet.newlines.contains($0) }),
+              FileManager.default.isExecutableFile(atPath: path),
+              (try? binary.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else {
+            alert.messageText = "Choose a trusted Codex executable."
+            _ = await alert.beginSheetModal(for: window)
+            return nil
+        }
+        let profile = home.appendingPathComponent("Library/Application Support/workngn-next/mac-codex")
+        alert.messageText = "Trust this CLI for Git review?"
+        alert.informativeText = "Checkout\n" + repo.path + "\n\nExecutable\n" + path + "\n\nExisting Workngn profile\n" + profile.path
+            + "\n\nThe CLI runs with your Mac permissions and checks your existing ChatGPT sign-in. No ticket is sent now. Each run requires approval and may incur charges. Close Git review to disconnect."
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Trust and Connect")
+        return await alert.beginSheetModal(for: window) == .alertSecondButtonReturn ? binary : nil
     }
 }

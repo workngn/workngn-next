@@ -19,6 +19,19 @@ The [Mac preview](../desktop/macos/README.md) uses a dedicated Codex CLI profile
 
 If setup fails, **Try again** opens the offline workspace. Check the executable and profile, then start setup again. If the account is wrong, cancel the request and disconnect. Disconnecting keeps the dedicated sign-in, even if you later choose a different executable. Never replace profile files while the app is running or copy credentials into this folder.
 
+## Review one file in the Mac app
+
+The Git window starts offline. This optional workflow uses the Mac profile you set up above. It has been tested with a simulated CLI and a disposable checkout. A live account has not been verified.
+
+1. Save your personal drafts and disconnect Codex in the personal workspace. This leaves the dedicated sign-in on disk. Only one connection can use it at a time.
+2. Choose **File → Open Git Checkout…** and select the root of a trusted regular checkout. Verify the path. Select **Connect Codex for this checkout** and **Open Checkout**. Choose a trusted Codex executable. Check the checkout, executable and existing profile paths before choosing **Trust and Connect**. Connecting checks the account without submitting a ticket. If sign-in is missing, close Git review and set up the personal connection first.
+3. Choose **New ticket**. The local brief writer remains selected by default. Select **Codex** for one file edit, check the plan and account fingerprint, then choose **Choose a tracked file…**. Use a non-sensitive Go, JavaScript, TypeScript, TSX or CSS file up to 32 KiB. Workngn uses the committed version. Uncommitted changes stay local.
+4. Enter the task, choose **Create ticket**, then **Preview request**. Check the full instructions, file, ticket, prompt, path, commit, account, model and CLI version. On a revision the input is the previous proposal and your feedback. Cancel if anything is unexpected.
+5. Choose **Continue to Mac confirmation…** to review the native confirmation. **Go Back** sends nothing. **Send Once** submits the displayed request to OpenAI. It may consume ChatGPT allowance or credits and incur charges. **Stop run** targets that ticket and cannot undo usage already incurred. A stopped or expired request needs a new preview and approval. Check usage before retrying after an interruption.
+6. Inspect the proposed diff and local commit. Choose **Request revision** for another ticket with its own approval, or **Accept result** to record your decision. Workngn does not merge or publish the commit. Close the Git window to disconnect.
+
+Other local browser clients see the edit ticket ID and status. The Git window uses a native connection to see the file and review. Keep the data folder and checkout private because local files and Git history can contain the task and source text.
+
 ## Prepare a dedicated profile
 
 The remaining setup commands are for the browser app.

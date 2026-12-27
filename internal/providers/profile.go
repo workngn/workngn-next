@@ -26,12 +26,37 @@ var (
 	errAccount  = errors.New("sign in with ChatGPT in the dedicated Workngn profile")
 )
 
+var ErrProfileBusy = errors.New("Workngn is already using this Codex profile")
+
+// LockDesktop reserves an existing profile for the lifetime of a native
+// window. Each CLI operation still takes the exclusive directory lock.
+func (c Codex) LockDesktop() (*os.File, error) {
+	home, err := c.profile()
+	if err != nil {
+		return nil, err
+	}
+	markerFile, err := os.OpenFile(filepath.Join(home, marker), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, errProfile
+	}
+	if syscall.Flock(int(markerFile.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+		markerFile.Close()
+		return nil, ErrProfileBusy
+	}
+	return markerFile, nil
+}
+
 const marker = ".workngn-codex"
 const markerText = "Workngn Codex profile v1\n"
 
 // Init creates a new private profile or checks an existing Workngn profile.
 // The parent directory must already exist. Never adopt an existing CLI home.
-func (c Codex) Init(repo string) error {
+func (c Codex) Init(repo string) error { return c.prepareProfile(repo, true) }
+
+// Existing validates a dedicated profile without creating one or signing in.
+func (c Codex) Existing(repo string) error { return c.prepareProfile(repo, false) }
+
+func (c Codex) prepareProfile(repo string, create bool) error {
 	if !filepath.IsAbs(repo) || !filepath.IsAbs(c.Home) || filepath.Clean(c.Home) != c.Home {
 		return errProfile
 	}
@@ -47,12 +72,14 @@ func (c Codex) Init(repo string) error {
 	if contains(root, parent) || contains(home, root) {
 		return errProfile
 	}
-	if err = os.Mkdir(home, 0700); err == nil {
-		if err = os.WriteFile(filepath.Join(home, marker), []byte(markerText), 0600); err != nil {
+	if create {
+		if err = os.Mkdir(home, 0700); err == nil {
+			if err = os.WriteFile(filepath.Join(home, marker), []byte(markerText), 0600); err != nil {
+				return errProfile
+			}
+		} else if !os.IsExist(err) {
 			return errProfile
 		}
-	} else if !os.IsExist(err) {
-		return errProfile
 	}
 	verified, err := c.profile()
 	if err != nil {
@@ -154,7 +181,7 @@ func (c Codex) open(ctx context.Context, timeout time.Duration) (*session, error
 	}
 	if syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
 		lock.Close()
-		return nil, errors.New("Workngn is already using this Codex profile")
+		return nil, ErrProfileBusy
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	s := &session{ctx: ctx, cancel: cancel, home: home, binary: binary, lock: lock}

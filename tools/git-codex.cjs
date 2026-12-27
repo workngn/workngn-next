@@ -1,0 +1,159 @@
+// Optional Mac regression with disposable Git, the simulated Codex CLI and a
+// test-only bridge. Native picker, trust and approval sheets run in Smoke.swift.
+const { chromium, webkit, expect } = require("@playwright/test");
+const assert = require("node:assert/strict");
+const { execFileSync, spawn } = require("node:child_process");
+const { once } = require("node:events");
+const { randomBytes, randomUUID } = require("node:crypto");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { createInterface } = require("node:readline");
+
+async function test(engine, home, binary) {
+  const repo = path.join(home, "checkout");
+  const profile = path.join(home, "Library/Application Support/workngn-next/mac-codex");
+  const mock = path.join(home, "mock");
+  const called = path.join(profile, "called");
+  const mode = name => fs.writeFileSync(path.join(profile, "testcase"), name, { mode: 0o600 });
+  fs.mkdirSync(repo, { mode: 0o700, recursive: true });
+  fs.mkdirSync(profile, { mode: 0o700, recursive: true });
+  fs.writeFileSync(path.join(profile, ".workngn-codex"), "Workngn Codex profile v1\n", { mode: 0o600 });
+  fs.writeFileSync(mock, fs.readFileSync("internal/providers/testdata/codex.sh"), { mode: 0o700 });
+  mode("hang");
+  const env = { HOME: home, TMPDIR: home, PATH: "/usr/bin:/bin", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
+  const git = (...args) => execFileSync("/usr/bin/git", args, { cwd: repo, env, encoding: "utf8" });
+  git("init", "-q", "-b", "main", "--template=");
+  const file = path.join(repo, "layout.css");
+  const source = ".ticket { color: red; }\n";
+  fs.writeFileSync(file, source);
+  git("add", "layout.css");
+  git("-c", "user.name=Test", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "Fixture");
+  const head = git("rev-parse", "HEAD").trim();
+  fs.writeFileSync(file, "unsaved\n");
+  const child = spawn("/bin/sh", ["-c", 'cat | "$@"', "test", binary, "-desktop", "-desktop-handoff",
+    "-desktop-git-codex", "-listen", "127.0.0.1:0", "-repo", repo, "-codex-bin", mock, "-codex-home", profile],
+    { env, stdio: ["pipe", "pipe", "ignore"] });
+  const exited = once(child, "exit");
+  const lines = createInterface({ input: child.stdout });
+  const owner = randomBytes(32).toString("hex");
+  child.stdin.write(randomBytes(32).toString("hex") + "\n" + owner + "\n");
+  let browser;
+  try {
+    const [origin] = await Promise.race([once(lines, "line"), exited]);
+    assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+\/$/);
+    const state = () => fetch(origin + "api/state").then(r => r.json());
+    const { workspaceID } = await state();
+    async function request(route, body) {
+      const headers = { "X-Workngn-Owner": owner, "X-Workspace-ID": workspaceID, "Content-Type": "application/json" };
+      return fetch(origin + route.slice(1), { body, headers, method: body ? "POST" : "GET", redirect: "error" });
+    }
+    browser = await engine.launch();
+    const page = await browser.newPage({ viewport: { width: 1040, height: 740 } });
+    page.setDefaultTimeout(10000);
+    let preview, nonce, requests = 0;
+    const ticket = "/api/tickets/WNG-1/";
+    await page.exposeFunction("fixture", async message => {
+      const { path, body } = message;
+      assert(message.workspaceID === workspaceID || (!message.workspaceID && path === "/api/state"));
+      if (path === "/api/tickets/select") return { status: 200, body: '{"path":"layout.css"}' };
+      assert(["/api/state", "/api/tickets", ticket+"preview", ticket+"run", ticket+"cancel", ticket+"accept"].includes(path));
+      const data = JSON.parse(body);
+      if (path === ticket+"run") {
+        assert(nonce && data.approval === nonce && data.approved === true);
+        data.approval = preview.approval;
+        nonce = null;
+        requests++;
+      }
+      if (path === ticket+"cancel") {
+        const current = await (await request("/api/state")).json();
+        assert(data.runID && data.runID === current.tickets[0].runID);
+      }
+      const r = await request(path, data && JSON.stringify(data));
+      let raw = await r.text();
+      if (r.ok && path === ticket+"preview") {
+        preview = JSON.parse(raw);
+        nonce = randomUUID();
+        raw = JSON.stringify({ ...preview, approval: nonce });
+      }
+      assert(!raw.includes(owner));
+      return { status: r.status, body: raw, createdID: r.headers.get("X-Ticket-ID") };
+    });
+    await page.addInitScript(() => {
+      window.webkit = { messageHandlers: { workngnGitCodex: { postMessage: window.fixture } } };
+    });
+    const button = name => page.getByRole("button", { name, exact: true });
+    const press = async name => {
+      await expect(button(name)).toBeEnabled();
+      await button(name).focus();
+      await page.keyboard.press("Enter");
+    };
+    const approve = () => page.locator("#approve").click();
+    await page.goto(origin);
+    await expect(page.locator("#account")).toContainText("Account fingerprint");
+    await expect(page.locator("[value=demo]")).toBeChecked();
+    await page.locator("#title").fill("Private edit");
+    await page.locator("#description").fill("Fix overflow.");
+    await page.locator("#codex-choice input").check();
+    await expect(page.locator("#submit")).toBeDisabled();
+    await press("Choose a tracked file…");
+    await expect(page.locator("#file-path")).toHaveValue("layout.css");
+    await page.locator("#submit").click();
+    await press("Preview request");
+    await expect(page.locator("#consent-title")).toBeFocused();
+    assert.equal(await page.locator("#source-text").textContent(), source);
+    assert.equal(await page.locator("#instructions").textContent(), preview.instructions);
+    assert.equal(await page.locator("#prompt").textContent(), preview.prompt);
+    await expect(page.locator("#consent")).toContainText("Charges may apply");
+    for (const value of [preview.account, preview.model, preview.version, preview.plan, head]) {
+      await expect(page.locator("#consent dl")).toContainText(value);
+    }
+    assert(!fs.existsSync(called));
+    assert((await request("/api/codex/check", "{}")).ok);
+    await approve();
+    await expect(page.locator("#error")).toContainText("Preview");
+    assert(!fs.existsSync(called));
+    await press("Preview request");
+    await approve();
+    await expect.poll(() => fs.existsSync(called)).toBe(true);
+    await press("Stop run");
+    await expect(page.locator("#ticket .failed")).toBeVisible();
+    await expect(page.locator(".run-log")).toContainText("Stopped");
+    assert.equal(requests, 2);
+    mode("edit");
+    await page.setViewportSize({ width: 480, height: 710 });
+    await press("Preview request");
+    await expect(page.locator("#consent")).toBeVisible();
+    assert(await page.evaluate(() => document.querySelector("#consent").scrollWidth <= document.querySelector("#consent").clientWidth));
+    await approve();
+    await expect(page.locator("#ticket .patch")).toContainText("overflow-wrap: anywhere", { timeout: 12000 });
+    await press("Accept result");
+    await page.locator("#confirm").click();
+    await expect(page.locator("#ticket .accepted")).toBeVisible();
+    const observer = await browser.newPage();
+    await observer.goto(origin);
+    await expect(observer.locator("#ticket")).toContainText("Locked edit");
+    await expect(observer.locator("body")).not.toContainText("Private edit");
+    assert.deepEqual((await state()).tickets, [{ id: "WNG-1", edit: true, status: "accepted" }]);
+    assert.equal(requests, 3);
+    assert.equal(await page.evaluate(() => sessionStorage.length + localStorage.length), 0);
+    assert.equal(git("rev-parse", "HEAD").trim(), head);
+    assert.equal(fs.readFileSync(file, "utf8"), "unsaved\n");
+    console.log(engine.name() + " native Git edit bridge passed");
+  } finally {
+    child.stdin.end();
+    await browser?.close();
+    await exited;
+  }
+}
+
+(async () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "git-codex-")));
+  try {
+    const binary = path.join(root, "workngn");
+    execFileSync("go", ["build", "-o", binary, "."]);
+    for (const engine of [chromium, webkit]) await test(engine, path.join(root, engine.name()), binary);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });

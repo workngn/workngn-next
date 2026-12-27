@@ -12,6 +12,13 @@ struct HandoffRequest {
         return path.utf8.count <= 240 && path.range(of: pattern, options: .regularExpression) != nil
     }
 
+    static func relative(_ file: URL, to repo: URL) -> String? {
+        let prefix = repo.path + "/"
+        let path = String(file.path.dropFirst(prefix.count))
+        guard file.isFileURL, (file.host ?? "").isEmpty, file.path.hasPrefix(prefix), supported(path) else { return nil }
+        return path
+    }
+
     init?(_ value: Any) {
         guard let message = value as? [String: Any], message.count == 3,
               let id = message["workspaceID"] as? String, !id.isEmpty, id.utf8.count <= 128,
@@ -50,7 +57,7 @@ final class HandoffBridge: NSObject, WKScriptMessageHandlerWithReply {
     typealias Picker = (NSWindow, URL) async -> URL?
     private let owner: Owner
     private let repo: URL
-    private let picker: Picker
+    let picker: Picker
     private weak var window: NSWindow?
     private var selected: (ticket: String, path: String)?
     private var latest: [String: String] = [:]
@@ -114,10 +121,7 @@ final class HandoffBridge: NSObject, WKScriptMessageHandlerWithReply {
             selected = nil
             latest = [:]
             guard let file = await picker(window, repo) else { return cancelled }
-            let prefix = repo.path + "/"
-            let path = String(file.path.dropFirst(prefix.count))
-            guard file.isFileURL, (file.host ?? "").isEmpty, file.path.hasPrefix(prefix),
-                  HandoffRequest.supported(path) else {
+            guard let path = HandoffRequest.relative(file, to: repo) else {
                 return ["status": 400, "body": #"{"error":"Choose one supported source file inside this checkout."}"#]
             }
             selected = (ticket, path)
@@ -186,20 +190,25 @@ final class HandoffBridge: NSObject, WKScriptMessageHandlerWithReply {
             button = "Cancel Handoff"
         default: throw Failure.unavailable
         }
-        let box = NSScrollView(frame: NSRect(x: 0, y: 0, width: 490, height: 250))
-        box.hasVerticalScroller = true
-        let text = NSTextView(frame: box.contentView.bounds)
-        text.isEditable = false
-        text.isRichText = false
-        text.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-        text.isVerticallyResizable = true
-        text.autoresizingMask = [.width]
-        text.textContainer?.widthTracksTextView = true
-        text.string = details
-        box.documentView = text
-        alert.accessoryView = box
+        alert.accessoryView = disclosureView(details)
         alert.addButton(withTitle: "Go Back")
         alert.addButton(withTitle: button)
         return await alert.beginSheetModal(for: window) == .alertSecondButtonReturn
     }
+}
+
+@MainActor
+func disclosureView(_ details: String) -> NSScrollView {
+    let box = NSScrollView(frame: NSRect(x: 0, y: 0, width: 490, height: 250))
+    box.hasVerticalScroller = true
+    let text = NSTextView(frame: box.contentView.bounds)
+    text.isEditable = false
+    text.isRichText = false
+    text.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+    text.isVerticallyResizable = true
+    text.autoresizingMask = [.width]
+    text.textContainer?.widthTracksTextView = true
+    text.string = details
+    box.documentView = text
+    return box
 }

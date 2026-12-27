@@ -38,11 +38,16 @@ func startNative(t *testing.T, binary, data string, cli providers.Codex, owner s
 
 func startPrivateHelper(t *testing.T, binary, owner string, args ...string) *nativeHelper {
 	t.Helper()
+	return startPrivateAt(t, t.TempDir(), binary, owner, args...)
+}
+
+func startPrivateAt(t *testing.T, home, binary, owner string, args ...string) *nativeHelper {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	t.Cleanup(cancel)
 	cmd := exec.CommandContext(ctx, binary, args...)
 	cmd.Dir = t.TempDir()
-	cmd.Env = []string{"HOME=" + cmd.Dir, "PATH=/usr/bin:/bin"}
+	cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin"}
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
