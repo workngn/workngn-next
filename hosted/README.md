@@ -1,4 +1,4 @@
-# Hosted ticket storage
+# Hosted workspace storage
 
 This staging module exercises the [workspace policy](../internal/hosted/access.go) against PostgreSQL. The [staging HTTPS adapter](HTTP.md) runs only in an explicitly configured server. The local app still builds with the root Go module alone.
 
@@ -19,7 +19,7 @@ Run these checks separately from the root module. Missing tools fail the test. N
 
 ## Database roles and migration
 
-The disposable cluster gives a non-superuser migration owner a new database. The owner applies [001](migrations/001_tickets.sql), [002](migrations/002_runtime.sql) and [003](migrations/003_invitations.sql) together. The second migration invalidates legacy sessions. The cluster administrator creates the following two separate group roles before migration. Both are non-login roles with no administrative powers.
+The disposable cluster gives a non-superuser migration owner a new database. The owner applies [001](migrations/001_tickets.sql), [002](migrations/002_runtime.sql), [003](migrations/003_invitations.sql) and [004](migrations/004_channels.sql) together. The second migration invalidates legacy sessions. The cluster administrator creates the following two separate group roles before migration. Both are non-login roles with no administrative powers.
 
 - `workngn_identity` can issue a session after trusted verification. Its login has no ticket access.
 - `workngn_runtime` can read and create tickets and update their body, subject to PostgreSQL row policies. It can resolve the current session, check membership, create a workspace for that session and revoke the session. It cannot list sessions, change membership directly, alter a ticket's workspace or issue sessions.
@@ -41,6 +41,14 @@ Owners can invite an exact identity provider issuer and subject pair, including 
 Invitations grant viewer or member access. An owner can promote a member separately, change a role or remove access. Membership changes serialize per workspace. The database checks the owner again after waiting for the workspace and refuses to remove or demote the last owner. Removing or demoting an owner revokes pending invitations they issued. A removed member needs a fresh invitation to rejoin.
 
 This is a staging adapter. The caller needs a trusted way to identify recipients, deliver invitations privately and show the intended workspace and role before acceptance. The adapter sends no messages and exposes no public directory.
+
+## Channels and replies
+
+Migration 004 adds workspace channels and one level of replies. Apply it once as the migration owner to a version 3 staging database, inside a transaction, before enabling [channel requests](HTTP.md#requests). The empty database fixture runs all four migrations together. To roll back, disable channel requests and use the earlier application with a separate pre-migration backup. Preserve the newer data for recovery.
+
+Every active workspace role can read the full channel history. Owners create channels. Members and owners can post or reply. There are no private channels or direct messages. The runtime role reads rows under membership policies. It has no direct write grant on either table. Restricted functions assign author IDs from the session and check membership before writes. Posts in one channel serialize through commit so a later page cannot skip an earlier pending post.
+
+From this directory run `go test -race -count=1 -run 'TestTeamChannel|TestChannelDatabasePolicy' .` with the disposable fixture prerequisites above. These tests cover two independent sign-ins, cross-workspace and cross-channel rejection, direct database permissions, a role change while writing, 20 simultaneous replies and pagination. They restore channels and messages to a fresh database without restoring sessions, invitations or memberships. Access stays closed until a fresh sign-in and independent membership reconciliation. A removed member stays locked out.
 
 ## Recovery rehearsal and limits
 

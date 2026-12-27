@@ -31,11 +31,19 @@ Success returns HTTP 200. A dash in the response column means an empty object.
 | `/api/invites/revoke` | `workspaceID`, `inviteID` | — |
 | `/api/invites/accept` | `workspaceID`, `inviteID` | — |
 | `/api/members/remove` | `workspaceID`, `recipientIssuer`, `recipientID` | — |
+| `/api/channels/create` | `workspaceID`, `name` | `channel` |
+| `/api/channels/list` | `workspaceID`, `after`, `limit` | `channels` |
+| `/api/messages/create` | `workspaceID`, `channelID`, `parentID`, `body` | `message` |
+| `/api/messages/list` | `workspaceID`, `channelID`, `after`, `limit` | `messages` |
 | `/api/tickets/create` | `workspaceID`, `ticketID`, `body` | — |
 | `/api/tickets/read` | `workspaceID`, `ticketID` | `body` |
 | `/api/tickets/edit` | `workspaceID`, `ticketID`, `body` | — |
 
 Invitation roles are `member` and `viewer`. The recipient fields identify the intended invitee or member. An invitation ID alone grants no access. Only the intended identity can accept it while it remains active. Ticket IDs are scoped to their workspace. Bodies accept 1 to 32,768 UTF-8 bytes. Concurrent ticket edits use the last committed value.
+
+Owners create channels with unique names of 1 to 60 characters without surrounding whitespace. Channel objects include `id` and `name`. Members and owners can post plain text of 1 to 16,000 characters. Use an empty `parentID` for a new message or a top-level message ID from this channel for a reply. Message objects include `id`, `parentID`, `authorID`, `body` and `createdAt`. Render names and messages as untrusted text.
+
+All active workspace roles can list channels and messages. Pages are oldest first, with replies in the same stream. Start with an empty `after` and set `limit` to a decimal string from `"1"` through `"100"`. Pass the last returned ID as `after` on the next request to the same list. An empty array means there are no more records yet. Read both lists with the same session and check the workspace before displaying a response.
 
 Errors return one `error` string. HTTP 400 indicates malformed input or an unknown operation. HTTP 403 covers invalid evidence, missing or stale credentials, unavailable records and denied access. HTTP 503 indicates an unavailable service or an uncertain write. Check the current state before retrying a write.
 

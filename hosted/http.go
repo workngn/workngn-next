@@ -8,6 +8,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -181,6 +182,35 @@ func (a API) execute(ctx context.Context, session Session, path string, in map[s
 			return nil, errMalformed
 		}
 		return nil, a.Store.RemoveMember(ctx, session, workspace, recipient)
+	case "/api/channels/create":
+		if !fields(in, "workspaceID", "name") {
+			return nil, errMalformed
+		}
+		channel, err := a.Store.CreateChannel(ctx, session, workspace, in["name"])
+		return map[string]any{"channel": channel}, err
+	case "/api/messages/create":
+		if !fields(in, "workspaceID", "channelID", "parentID", "body") {
+			return nil, errMalformed
+		}
+		message, err := a.Store.PostMessage(ctx, session, workspace, in["channelID"], in["parentID"], in["body"])
+		return map[string]any{"message": message}, err
+	case "/api/channels/list", "/api/messages/list":
+		limit, err := strconv.Atoi(in["limit"])
+		if err != nil || strconv.Itoa(limit) != in["limit"] || limit < 1 || limit > 100 {
+			return nil, errMalformed
+		}
+		if path == "/api/channels/list" {
+			if !fields(in, "workspaceID", "after", "limit") {
+				return nil, errMalformed
+			}
+			channels, err := a.Store.Channels(ctx, session, workspace, in["after"], limit)
+			return map[string]any{"channels": channels}, err
+		}
+		if !fields(in, "workspaceID", "channelID", "after", "limit") {
+			return nil, errMalformed
+		}
+		messages, err := a.Store.Messages(ctx, session, workspace, in["channelID"], in["after"], limit)
+		return map[string]any{"messages": messages}, err
 	case "/api/tickets/create", "/api/tickets/edit":
 		if !fields(in, "workspaceID", "ticketID", "body") || len(in["body"]) < 1 || len(in["body"]) > 32768 {
 			return nil, errMalformed
