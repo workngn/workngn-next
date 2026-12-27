@@ -275,6 +275,58 @@ function newChannel() {
   sidebar();
 }
 
+function usagePanel() {
+  const panel = node("div", undefined, "usage");
+  const summary = node("div");
+  summary.id = "usage-summary";
+  summary.hidden = true;
+  const toggle = button("View usage", () => summary.hidden ? load() : hide());
+  toggle.setAttribute("aria-controls", summary.id);
+  toggle.setAttribute("aria-expanded", "false");
+  panel.append(toggle, summary);
+
+  function hide() {
+    summary.hidden = true;
+    summary.replaceChildren();
+    toggle.textContent = "View usage";
+    toggle.setAttribute("aria-expanded", "false");
+  }
+
+  async function load() {
+    const refreshing = !summary.hidden;
+    const stamp = generation;
+    let data;
+    try {
+      data = await post("workspaces/usage", { workspaceID: space });
+    } catch (error) {
+      hide();
+      if (stamp === generation && error === 403) await choose();
+      throw error;
+    }
+    const { activeSeats, seatLimit } = data;
+    const full = seatLimit !== null && activeSeats >= seatLimit;
+    const plan = seatLimit === null ? "No plan configured" : data.plan + " · Staging plan";
+    const seats = seatLimit === null ? String(activeSeats) : activeSeats + " of " + seatLimit;
+    const seatLabel = (seatLimit ?? activeSeats) === 1 ? " seat in use" : " seats in use";
+    const counts = node("dl");
+    for (const [field, name] of [["channels", "Channels"], ["messages", "Messages"], ["replies", "Replies"], ["tickets", "Tickets"]]) {
+      const stat = node("div");
+      stat.append(node("dt", name), node("dd", String(data[field])));
+      counts.append(stat);
+    }
+    const update = button("Refresh usage", load);
+    summary.replaceChildren(node("h3", plan), node("strong", seats + seatLabel),
+      node("p", "Owners, members and viewers each use one seat. Pending invitations do not reserve seats."));
+    if (full) summary.append(node("p", "New members cannot join until a seat opens. They can retry a pending invitation before it expires.", "capacity"));
+    summary.append(counts, node("small", "Stored records only. Provider usage and charges are separate."), update);
+    summary.hidden = false;
+    toggle.textContent = "Hide usage";
+    toggle.setAttribute("aria-expanded", "true");
+    if (refreshing) update.focus();
+  }
+  return panel;
+}
+
 function people() {
   const recipient = () => [field("recipientIssuer", "Identity issuer"), field("recipientID", "Recipient ID")];
   const role = node("label", "Access");
@@ -285,7 +337,7 @@ function people() {
   role.append(select);
   const panel = screen("People", node("h2", "Manage access"),
     node("p", "Only owners can invite or remove people. Verify the recipient’s identity with your provider first."),
-    node("small", "Workspace ID · " + space),
+    node("small", "Workspace ID · " + space), usagePanel(),
     form([...recipient(), role], "Create invitation", async data => {
       const invitation = await post("invites/create", { workspaceID: space, ...data });
       screen("Invitation created", node("h2", "Send both IDs privately"),

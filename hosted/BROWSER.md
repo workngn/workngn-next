@@ -16,6 +16,12 @@ An empty module disables sign-in. The operator supplies a reviewed JavaScript mo
 
 The client keeps drafts, workspace data and the CSRF value in memory. Reloading requires signing in again. The API also sets a secure HTTP-only cookie for up to one hour. Sign out before leaving a shared device. Each protected operation checks permission on the server. The active view refreshes about every four seconds and when returning to a tab. It clears the workspace if access cannot be verified. Removal cannot retract content already seen or copied.
 
+## Check workspace usage
+
+As an owner, open **People → View usage**. Use **Refresh usage** to get a new snapshot without clearing your invitation draft. Only owners see this summary. It counts active seats and current records in this workspace. Messages and replies are counted separately.
+
+The [staging plan](README.md#workspace-usage-and-seats) is optional. Without a configured plan, the summary shows the active count alone. If the workspace is full, a pending invitation can be reviewed and accepted again when a seat opens, provided it has not expired or been revoked. No price, checkout or provider charges are included.
+
 ## Try two people locally
 
 Use a disposable worker with the [PostgreSQL prerequisites](README.md), Node.js, a resolvable `@playwright/test` package, and its Chromium and WebKit browsers. If the browser cache is under your home directory, set `PLAYWRIGHT_BROWSERS_PATH` to its absolute location first because the database test isolates the home directory. From the repository root run
@@ -25,7 +31,7 @@ cd hosted
 go test -race -tags teamsmoke -count=1 -run '^TestTeamBrowserWalkthrough$' .
 ```
 
-The test creates a temporary PostgreSQL cluster and a loopback TLS server. Its synthetic identity adapter exists only in the test build. Two independent browser profiles use the real session and authorization paths. No public staging service or real accounts are involved.
+The walkthrough configures a two-seat example plan only in its test database. The test creates a temporary PostgreSQL cluster and a loopback TLS server. Its synthetic identity adapter exists only in the test build. Two independent browser profiles use the real session and authorization paths. No public staging service or real accounts are involved.
 
 1. A keyboard user signs in on desktop Chromium, creates a workspace and posts in a channel.
 2. The owner creates a member invitation. Pass both IDs privately to the intended recipient. They review the name and role in a 390-pixel WebKit window before accepting.

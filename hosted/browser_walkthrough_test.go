@@ -10,7 +10,10 @@ import (
 )
 
 func TestTeamBrowserWalkthrough(t *testing.T) {
-	dir, _, _, runtime := stagingDB(t)
+	dir, _, config, runtime := stagingDB(t)
+	// Synthetic plan for this disposable walkthrough only.
+	executeSQL(t, config, `ALTER TABLE hosted.workspaces
+ ALTER COLUMN plan_name SET DEFAULT 'Example', ALTER COLUMN seat_limit SET DEFAULT 2`)
 	s := httptest.NewUnstartedServer(nil)
 	host := s.Listener.Addr().String()
 	mux := http.NewServeMux()

@@ -28,7 +28,7 @@ Neither login may own the schema, inherit the other role or bypass row security.
 
 ### Initialize or upgrade
 
-For an empty database, `Migrate` applies all eight migrations in one transaction. It runs once during setup. Never call it at request time or against an existing schema.
+For an empty database, `Migrate` applies all nine migrations in one transaction. It runs once during setup. Never call it at request time or against an existing schema.
 
 1. [001](migrations/001_tickets.sql) creates the workspace and ticket tables.
 2. [002](migrations/002_runtime.sql) separates runtime and identity access and invalidates legacy sessions.
@@ -38,6 +38,7 @@ For an empty database, `Migrate` applies all eight migrations in one transaction
 6. [006](migrations/006_ticket_sources.sql) links tickets to messages and orders existing tickets.
 7. [007](migrations/007_workspace_directory.sql) lists a signed-in user’s current workspaces.
 8. [008](migrations/008_ticket_versions.sql) assigns a version to every ticket.
+9. [009](migrations/009_workspace_usage.sql) adds an owner usage summary and optional staging seat limits.
 
 For an existing staging database, pause writes and take a protected backup. Check the full history in `hosted.schema_version` against the sequence above. Stop and investigate any gaps or unexpected versions. As the migration owner, apply only the remaining scripts once in numerical order, each in a transaction. Allow for locks and a table rewrite in 008. Verify the history and test access, ticket links and conflict handling before reopening writes with matching service and browser builds.
 
@@ -82,6 +83,20 @@ Run `go test -race -count=1 -run 'TestTicketFromMessage|TestUpgradeTicketSources
 [Migration 008](migrations/008_ticket_versions.sql) adds an opaque version to existing and new tickets. Older clients that omit the version cannot save.
 
 The store checks current membership and locks the ticket before checking its version. A conflict reveals no body, version or editor identity. Fetch the latest text through a separate authorized read. The [HTTPS protocol](HTTP.md#requests) describes how to compare and resubmit drafts. Backups preserve the version with the corresponding text. Reconcile current access and start fresh sessions before reopening restored data.
+
+## Workspace usage and seats
+
+Current owners can read the [usage summary](HTTP.md#requests). It counts active owners, members and viewers as one seat each. Pending invitations reserve no seats. The channel, top-level message, reply and ticket counts describe stored records. These counts exclude model usage and provider charges. There is no checkout or billing integration.
+
+Migration 009 leaves plan and limit unset. For an isolated staging fixture, the migration owner can set both fields with a parameterized update. Bind the workspace ID, an illustrative label and a positive integer. The runtime cannot set these fields.
+
+```sql
+UPDATE hosted.workspaces SET plan_name = $2, seat_limit = $3 WHERE id = $1;
+```
+
+Acceptance checks the cap while holding the same workspace lock as membership and plan changes. Reducing a limit keeps current access and blocks joins until a seat is available. A refused invitation can be reviewed and accepted again while it is still pending and unexpired. The recipient receives the usual denial without plan details.
+
+After recovery, compare restored limits with current operator configuration before accepting invitations. Usage is recalculated from restored content and reconciled memberships. Keep joins paused when reverting to a schema without the seat check. Run `go test -race -count=1 -run 'Usage|IndependentClusterRecovery' .` for the isolated admission and recovery tests.
 
 ## Recovery rehearsal and limits
 
