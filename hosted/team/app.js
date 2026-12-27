@@ -225,6 +225,7 @@ async function choose() {
             }
           }, "primary"), button("Back", choose));
       }),
+    button("Request an invitation", requestInvitation),
     form([node("h3", "Start a team"), field("name", "New workspace name", 120)],
       "Create workspace", async data => {
         const result = await post("workspaces/create", data);
@@ -488,35 +489,96 @@ function exportPanel() {
   return section;
 }
 
-async function people() {
-  const panel = screen("People", node("h2", membership.name), ...profile(await roster()), exportPanel());
-  sidebar();
-  if (membership.role !== "owner") return;
-  const recipient = () => [field("recipientIssuer", "Identity issuer"), field("recipientID", "Recipient ID")];
+function requestInvitation() {
+  screen("Request an invitation", form([
+    node("h2", "Ask a workspace owner"),
+    node("p", "Ask the owner for the workspace ID. A new request replaces your previous request, including one for a different workspace."),
+    field("workspaceID", "Workspace ID", 36),
+    node("small", "You’ll still review and accept the invitation before joining.")
+  ], "Create request", async ({workspaceID}) => {
+    const request = await post("invite-requests/create", {workspaceID});
+    screen("Invitation request", node("h2", "Share this code privately"),
+      node("small", "Workspace ID · " + workspaceID),
+      node("p", "Send only the request code to the owner. The code expires by " +
+        new Date(request.expiresAt).toLocaleString() + " or when you sign out."),
+      node("strong", "Request code"), node("code", request.code, "request-code"),
+      node("h3", "Confirm separately"),
+      node("p", "Compare this reference with the owner through a different trusted channel. Keep it separate from the code."),
+      node("strong", "Confirmation reference"), node("code", request.confirmation, "confirmation"),
+      node("small", "Leaving this page hides the code. Create a new request to replace it."),
+      button("Back to workspaces", choose),
+      button("Revoke request", async () => {
+        await post("invite-requests/revoke", {workspaceID, code:request.code});
+        await choose();
+        notice("Request revoked.");
+      }, "danger"));
+  }), button("Cancel", choose));
+}
+
+function invitationRole() {
   const role = node("label", "Access");
   const select = node("select");
   select.name = "role";
   select.add(new Option("Viewer · Read", "viewer"));
   select.add(new Option("Member · Read and contribute", "member"));
   role.append(select);
+  return role;
+}
+
+async function reviewRequest({code}) {
+  const request = await post("invite-requests/read", {workspaceID:space, code});
+  const checked = node("input");
+  checked.type = "checkbox";
+  checked.required = true;
+  const compare = node("label", undefined, "compare-reference");
+  compare.append(checked, "I compared the reference with the requester through a separate trusted channel.");
+  screen("Review request", node("h2", membership.name), node("small", "Workspace ID · " + space),
+    node("p", "This reference identifies the signed-in account for this request. It does not verify a person’s name."),
+    node("strong", "Confirmation reference"), node("code", request.confirmation, "confirmation"),
+    node("small", "Request expires by " + new Date(request.expiresAt).toLocaleString()),
+    form([compare, invitationRole()], "Confirm invitation", async ({role}) => {
+      const stamp = generation;
+      screen("Review request", node("p", "Creating invitation…"));
+      try {
+        showInvitation(await post("invite-requests/confirm", {
+          workspaceID:space, code, confirmation:request.confirmation, role
+        }));
+      } catch (error) {
+        if (stamp === generation) await people();
+        throw error;
+      }
+    }), button("Cancel", people));
+}
+
+function showInvitation(invitation) {
+  screen("Invitation created", node("h2", "Send both IDs privately"),
+    node("p", "Only the intended recipient can use this invitation. It expires in seven days."),
+    node("strong", "Workspace ID"), node("code", space), node("strong", "Invitation ID"), node("code", invitation.inviteID),
+    button("Revoke invitation", async () => {
+      try {
+        await post("invites/revoke", { workspaceID: space, inviteID: invitation.inviteID });
+      } catch (error) {
+        if (error === 403) await people();
+        throw error;
+      }
+      await people();
+      notice("Invitation revoked.");
+    }, "danger"), button("Back to people", people));
+}
+
+async function people() {
+  const panel = screen("People", node("h2", membership.name), ...profile(await roster()), exportPanel());
+  sidebar();
+  if (membership.role !== "owner") return;
+  const recipient = () => [field("recipientIssuer", "Identity issuer"), field("recipientID", "Recipient ID")];
   panel.append(node("h3", "Manage access"),
-    node("p", "Only owners can invite or remove people. Verify the recipient’s identity with your provider first."),
-    node("small", "Workspace ID · " + space), usagePanel(),
-    form([...recipient(), role], "Create invitation", async data => {
-      const invitation = await post("invites/create", { workspaceID: space, ...data });
-      screen("Invitation created", node("h2", "Send both IDs privately"),
-        node("p", "Only the intended recipient can use this invitation. It expires in seven days."),
-        node("strong", "Workspace ID"), node("code", space), node("strong", "Invitation ID"), node("code", invitation.inviteID),
-        button("Revoke invitation", async () => {
-          try {
-            await post("invites/revoke", { workspaceID: space, inviteID: invitation.inviteID });
-          } catch (error) {
-            if (error === 403) await people();
-            throw error;
-          }
-          await people();
-          notice("Invitation revoked.");
-        }, "danger"), button("Back to people", people));
+    node("p", "Share this workspace ID privately. A teammate can use it to request an invitation from Workspaces."),
+    node("small", "Workspace ID · " + space, "workspace-reference"), usagePanel(),
+    form([field("code", "Request code", 43)], "Review request", reviewRequest),
+    form([node("h3", "Invite by identity provider"),
+      node("small", "Use this option if you already verified the exact provider and recipient IDs."),
+      ...recipient(), invitationRole()], "Create invitation", async data => {
+      showInvitation(await post("invites/create", { workspaceID: space, ...data }));
     }));
   panel.append(form([node("h3", "Remove a member"), ...recipient()], "Review removal", data => {
     screen("Remove access", node("h2", "Remove this person?"),

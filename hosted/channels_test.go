@@ -100,7 +100,7 @@ func TestTeamChannels(t *testing.T) {
 	}
 	alternate := otherIssuerSession(t, identity)
 	dump := filepath.Join(dir, "messages.dump")
-	tool(t, "pg_dump", "-h", dir, "-U", "fixture", "-Fc", "--exclude-table-data=hosted.sessions", "--exclude-table-data=hosted.memberships", "--exclude-table-data=hosted.invitations", "-f", dump, "staging")
+	tool(t, "pg_dump", "-h", dir, "-U", "fixture", "-Fc", "--exclude-table-data=hosted.sessions", "--exclude-table-data=hosted.memberships", "--exclude-table-data=hosted.invitations", "--exclude-table-data=hosted.invite_requests", "-f", dump, "staging")
 	checkOutcome(t, s.RemoveMember(ctx, owner, a, guest), nil)
 	_, err = s.Messages(ctx, second, a, c.ID, "", 100)
 	checkOutcome(t, err, hosted.ErrDenied)

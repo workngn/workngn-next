@@ -28,7 +28,7 @@ Neither login may own the schema, inherit the other role or bypass row security.
 
 ### Initialize or upgrade
 
-For an empty database, `Migrate` applies all twelve migrations in one transaction. It runs once during setup. Never call it at request time or against an existing schema.
+For an empty database, `Migrate` applies all thirteen migrations in one transaction. It runs once during setup. Never call it at request time or against an existing schema.
 
 1. [001](migrations/001_tickets.sql) creates the workspace and ticket tables.
 2. [002](migrations/002_runtime.sql) separates runtime and identity access and invalidates legacy sessions.
@@ -42,6 +42,7 @@ For an empty database, `Migrate` applies all twelve migrations in one transactio
 10. [010](migrations/010_ticket_activity.sql) adds triage fields, workspace-specific assignment references and ticket activity. Existing tickets start unassigned with normal priority in the backlog. No earlier history is inferred.
 11. [011](migrations/011_member_names.sql) adds voluntary names and replaces existing message author IDs with workspace-specific references.
 12. [012](migrations/012_contributions.sql) adds an author index and a lookup restricted to the current member. Allow time for indexing message history before reopening writes.
+13. [013](migrations/013_invite_requests.sql) adds temporary workspace-specific invitation requests. Exclude `hosted.invite_requests` data from recovery exports along with sessions, memberships and invitations.
 
 For an existing staging database, pause writes and take a protected backup. Check the full history in `hosted.schema_version` against the sequence above. Stop and investigate any gaps or unexpected versions. As the migration owner, apply only the remaining scripts once in numerical order, each in a transaction. Allow for locks, ticket rewrites in 008 and message updates in 011. Verify old message and linked ticket authors against the new directory. Verify the history and test access, ticket links and conflict handling before reopening writes with matching service and browser builds.
 
@@ -59,6 +60,8 @@ There are no reverse migrations. A failed transaction leaves earlier committed m
 6. On sign-out call `Store.SignOut` to revoke the session before expiring both browser cookies. A failed sign-out may leave the session usable until its original deadline.
 
 ## Joining a workspace
+
+The [invitation request flow](BROWSER.md#request-an-invitation) lets an owner invite a signed-in person without exchanging sign-in subjects. The server stores a digest of the random code, its confirmation reference, workspace scope, expiry and private session and user references. A request lasts at most 15 minutes. One row per account is replaced on the next request, including expired rows. The runtime cannot list or edit this table directly. Keep request data out of diagnostics, backups and restored grants.
 
 Owners can invite an exact identity provider issuer and subject pair, including before first sign-in. A new invitation replaces the previous pending invitation for that identity in this workspace. The returned invitation ID locates the record. Acceptance requires a live session for the exact identity and the matching workspace. The invitation expires after seven days, can be revoked and works only once. The database assigns the invited role. An existing active member cannot use an invitation to change roles.
 
@@ -127,7 +130,7 @@ cd hosted
 go test -race -count=1 -v -run '^TestIndependentClusterRecovery$' .
 ```
 
-1. The test creates a private, socket-only PostgreSQL cluster. It backs up a channel, message, reply and linked ticket with `pg_dump`, excluding session, membership and invitation rows. It then removes one member, demotes another to viewer and revokes a pending invitation.
+1. The test creates a private, socket-only PostgreSQL cluster. It backs up a channel, message, reply and linked ticket with `pg_dump`, excluding session, membership, invitation and invitation request rows. It then removes one member, demotes another to viewer and revokes a pending invitation.
 2. The test shuts down and removes the source cluster. It initializes a second cluster with a different system identifier and fresh database roles, then uses `pg_restore` in a single transaction. The archive includes the schema, so this step skips `Migrate`.
 3. It checks role restrictions and verifies that old sessions fail and new sign-ins have no workspace access. An unresolved identity or a missing owner must roll back the whole roster import.
 4. The test applies a separate synthetic roster by exact issuer and subject. It verifies that the owner can edit, the viewer can only read, and the removed member and a second issuer’s user with the same subject stay locked out. The old invitation must fail. It compares the restored conversation, ticket version and source link with the originals and rejects a stale edit.

@@ -105,7 +105,7 @@ func TestTicketFromMessage(t *testing.T) {
 	}
 	alternate := otherIssuerSession(t, identity)
 	dump := filepath.Join(dir, "tickets.dump")
-	tool(t, "pg_dump", "-h", dir, "-U", "fixture", "-Fc", "--exclude-table-data=hosted.sessions", "--exclude-table-data=hosted.memberships", "--exclude-table-data=hosted.invitations", "-f", dump, "staging")
+	tool(t, "pg_dump", "-h", dir, "-U", "fixture", "-Fc", "--exclude-table-data=hosted.sessions", "--exclude-table-data=hosted.memberships", "--exclude-table-data=hosted.invitations", "--exclude-table-data=hosted.invite_requests", "-f", dump, "staging")
 	checkOutcome(t, s.RemoveMember(ctx, owner, a, guest), nil)
 	_, err = s.TicketSource(ctx, second, target)
 	checkOutcome(t, err, hosted.ErrDenied)
@@ -164,7 +164,7 @@ func TestUpgradeTicketSources(t *testing.T) {
  INSERT INTO hosted.tickets VALUES ('a','old2','second'),('a','old1','first'),('b','old1','private');
  INSERT INTO hosted.channels (workspace_id,id,name,position) VALUES ('a','same','General',1),('b','same','General',1);
  INSERT INTO hosted.messages (workspace_id,channel_id,id,position,author_id,body) VALUES ('a','same','one',1,'writer','visible'),('b','same','two',1,'writer','private');`)
-	for _, sql := range []string{invitationPreviewMigration, sourceMigration, directoryMigration, versionMigration, usageMigration, activityMigration, nameMigration, contributionMigration} {
+	for _, sql := range []string{invitationPreviewMigration, sourceMigration, directoryMigration, versionMigration, usageMigration, activityMigration, nameMigration, contributionMigration, inviteRequestMigration} {
 		executeSQL(t, legacy, sql)
 	}
 	runtime := pool(t, dir, "legacy", "app")

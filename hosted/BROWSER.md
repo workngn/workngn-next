@@ -22,6 +22,16 @@ Use **Check session** after an outage or when another tab changes the account. T
 
 The client keeps drafts, workspace data and the CSRF value in memory. Each protected operation checks permission on the server. The active view refreshes about every four seconds and when returning to a tab. It clears the workspace if access cannot be verified. Removal cannot retract content already seen or copied.
 
+## Request an invitation
+
+1. The owner opens **People → Manage access** and shares the workspace ID privately with the prospective teammate.
+2. The teammate signs in, opens **Workspaces → Request an invitation**, enters that workspace ID and chooses **Create request**. Send only the request code to the owner. Keep this page open to compare the reference or revoke the request.
+3. In **People**, the owner enters the code and selects **Review request**. Compare the entire confirmation reference directly with the requester through a separate trusted channel. A reference ties the request to a signed-in account. It cannot verify someone's name. If anything differs, cancel.
+4. The owner confirms the comparison, chooses **Viewer** or **Member** and selects **Confirm invitation**. Send both invitation IDs privately. Workngn sends nothing automatically.
+5. The teammate returns to **Workspaces**, enters both IDs under **Have an invitation?** and checks the workspace and role. Only **Accept invitation** joins the workspace.
+
+Requests expire after at most 15 minutes and end on sign-out. A new request replaces the previous one across all workspaces for that account. Once the owner creates an invitation, the request is spent. The invitation is separate and the owner can revoke it. If you already know the exact verified provider and recipient IDs, **Invite by identity provider** remains available.
+
 ## Choose a display name
 
 Open **People** in the shared workspace. Everyone, including a viewer, can choose their own name for this workspace. Enter up to 60 characters and choose **Save name**. Save an empty field to clear the name. If another tab saved a change first, compare the saved name with your draft before trying again.

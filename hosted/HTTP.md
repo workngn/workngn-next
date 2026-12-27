@@ -35,6 +35,10 @@ Success returns HTTP 200. A dash in the response column means an empty object.
 | `/api/workspaces/usage` | `workspaceID` | `plan`, `seatLimit`, `activeSeats`, `channels`, `messages`, `replies`, `tickets` |
 | `/api/workspaces/list` | Empty object | `workspaces` |
 | `/api/workspaces/create` | `name` | `workspaceID` |
+| `/api/invite-requests/create` | `workspaceID` | `code`, `confirmation`, `expiresAt` |
+| `/api/invite-requests/read` | `workspaceID`, `code` | `confirmation`, `expiresAt` |
+| `/api/invite-requests/revoke` | `workspaceID`, `code` | — |
+| `/api/invite-requests/confirm` | `workspaceID`, `code`, `confirmation`, `role` | `inviteID` |
 | `/api/invites/create` | `workspaceID`, `recipientIssuer`, `recipientID`, `role` | `inviteID` |
 | `/api/invites/read` | `workspaceID`, `inviteID` | `name`, `role` |
 | `/api/invites/revoke` | `workspaceID`, `inviteID` | — |
@@ -69,6 +73,14 @@ All active workspace roles can list channels and messages. Pages are oldest firs
 Owners and members can turn a message or reply into a ticket. Send the reviewed ticket text as `body` (1 to 32,768 UTF-8 bytes, excluding blank inputs). A source can have only one ticket. If another writer created it first or a request ended without confirmation, refresh the ticket list before retrying. The service never replaces that writer’s text during creation.
 
 Any active member, including a viewer, can list tickets using the same pagination fields as channels. Ticket objects contain `id`, `body`, `version`, `status`, `priority`, `assigneeID`, `channelID` and `messageID`. The last two are empty for independent tickets. Use `/api/tickets/source` with a linked ticket ID to read the channel, original message and top-level thread message. For a top-level source, `message` and `root` are identical. Edits keep the original link.
+
+### Invitation requests
+
+The current session supplies the requester identity. Provide only a workspace UUID at creation. A valid UUID is accepted without disclosing which workspaces exist. The response contains a single-use random code, a separate confirmation reference and an expiration timestamp. Keep both values out of logs, URLs and persistent client storage. The requester can revoke the request before use. Creating another request replaces the previous one for this account. Sign-out or session expiry invalidates a pending code.
+
+Only a current owner of the requested workspace may read the reference. [Compare the reference separately](BROWSER.md#request-an-invitation) before confirming with the exact code, reference and selected role. Confirmation atomically consumes the request and creates an ordinary invitation for that signed-in identity. Duplicate confirmation is denied. If the result was uncertain, ask for a new request. A replacement invitation supersedes the previous pending invitation in that workspace.
+
+The existing invitation preview, revocation and explicit acceptance endpoints apply. The code and reference grant no membership and cannot substitute for an invitation ID. A valid invitation still requires the intended identity, current owner authority and an available seat.
 
 ### Export your contributions
 
