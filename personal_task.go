@@ -144,6 +144,22 @@ func (a *app) personalTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch in.Action {
+	case "discard":
+		// A stale window may only revoke its own exact preview. This operation
+		// never acquires the CLI profile or cancels an active request.
+		a.mu.Lock()
+		pending := a.codex.tasks[id]
+		matched := pending != nil && pending.workspace == a.workspaceID && pending.owner == ownerKey(r) && pending.id == in.Approval
+		if matched {
+			delete(a.codex.tasks, id)
+		}
+		a.mu.Unlock()
+		if !matched {
+			problem(w, 409, "This preview was already cleared or replaced. No other preview was discarded.")
+			return
+		}
+		a.workspaceState(w, r)
+		return
 	case "accept", "share":
 		// Local decisions take the workspace lock, not the provider's profile.
 		a.decideTask(w, r, id, in)

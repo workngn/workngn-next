@@ -103,13 +103,17 @@ This command starts a personal workspace on a free local port. For Git code revi
 
 ### Supervise several tickets
 
-Choose **Keep preview** to leave a request open while preparing another ticket. In **Agents**, open **Codex activity** to find the ticket, then choose **Review preview** to check the details before approving. Each ticket has its own five-minute deadline and review history. Keeping a preview starts no work.
+While one ticket runs, open a second ticket assigned to a Codex agent. Choose **Prepare local draft** to select messages or write revision feedback. Choose **Keep draft** to save those choices in this window. This step does not contact the CLI or queue a run. Once the profile is idle, choose **Open draft**, then **Preview request**. Check the full disclosure before approving.
 
-With a Mac request limit, sending one request clears earlier approvals. In **Codex activity**, look for **Needs new preview**. Choose **Open draft** to recover the selected messages and revision feedback from a kept preview. Review the inputs, choose **Preview request** and approve the new request separately. While another task runs or no requests remain, the draft is read-only.
+Choose **Keep preview** to leave a request open while preparing another ticket. In **Agents**, open **Codex activity** to find the ticket, then choose **Review preview** to check the details before approving. Each ticket has its own five-minute deadline and review history. Keeping a preview starts no work. **Discard preview** revokes that exact preview on the server. A newer preview on the same ticket remains valid.
+
+With a Mac request limit, sending one request clears earlier approvals. In **Codex activity**, look for **Needs new preview**. Choose **Open draft** to recover the selected messages and revision feedback from a kept preview. Review the inputs, choose **Preview request** and approve the new request separately. When a kept preview expires, its message choices and feedback also become a draft. With no requests remaining, you can still open a draft to copy feedback.
 
 Drafts stay in memory in the current window. Checking the connection, disconnecting or reloading clears them. Changes to the ticket, agent or prior result also discard the draft. Copy feedback you need before leaving.
 
 The dedicated CLI profile handles one operation at a time, including previews and connection checks. There is no queue. If you try to approve another ticket while the profile is busy, wait for the active request to finish, then preview and approve that ticket again.
+
+After an interruption, check usage first. If the stopped request included messages or revision feedback, **Recover stopped request** opens those choices from its saved history, even after a restart. This requires an unlocked connection, the same assigned agent and a matching previous result. Check the current ticket and agent details before creating a new preview. No approval is restored.
 
 While a request runs, you can review, accept or share a saved result on another ticket. **Stop run** targets the specific running request. It leaves other tickets and their unexpired previews alone. Workngn records interrupted requests as failed and never restarts them automatically. Parallel runs would require separate isolated profiles and are not available in this version.
 

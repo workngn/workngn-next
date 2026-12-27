@@ -160,3 +160,61 @@ test("a recovered draft is discarded when its owner or input changes", () => {
     assert.equal(session.drafts.size, 0);
   }
 });
+
+test("prepare another local draft while busy without a second approval or prompt", () => {
+  const { monitor } = require("../workspace/task-monitor.js");
+  const state = snapshot();
+  const [one, two] = state.items;
+  state.taskResults = [{id:"R-1",itemID:one.id,status:"running"}];
+  assert.match(String(taskPanel(state,two)), /data-task="compose"/);
+  assert.doesNotMatch(String(taskPanel(state,one)), /data-task="compose"/);
+  try {
+    monitor.saveDraft(state,two,{messageIDs:[],feedback:"",approval:"obsolete",prompt:"private"});
+    assert.deepEqual(monitor.draft(state,two),{messageIDs:[],feedback:""});
+    assert.match(String(taskActivity(state)), /Needs new preview/);
+    assert.equal(monitor.held.size,0);
+    state.taskResults[0].status="failed";
+    monitor.reconcile(state);
+    assert.match(String(taskPanel(state,two)),/data-task="draft"/);
+    assert.deepEqual(monitor.draft(state,two),{messageIDs:[],feedback:""});
+    state.codex.unlocked=false;
+    monitor.reconcile(state);
+    assert.equal(monitor.drafts.size,0);
+  } finally { monitor.clear(); }
+});
+
+test("expired previews retain choices without retaining an approval", () => {
+  const session = new TaskMonitor();
+  const state=snapshot(), [item]=state.items;
+  item.messageID="M-1";
+  state.messages=[{id:"M-1",body:"not retained"}];
+  const choices={messageIDs:["M-1"],feedback:"Include the room."};
+  session.keep(state,item,{expiresAt:"2000-01-01",approval:"old"},choices);
+  session.reconcile(state);
+  assert.equal(session.held.size,0);
+  assert.deepEqual(session.draft(state,item),choices);
+  assert.doesNotMatch(JSON.stringify([...session.drafts]),/not retained|old/);
+});
+
+test("stopped revision recovery checks the owner, current agent and prior result", () => {
+  const state=snapshot(), [item]=state.items;
+  const prior={id:"R-1",itemID:item.id,status:"review",text:"result"};
+  const failed={id:"R-2",itemID:item.id,previousID:prior.id,agentID:item.assigneeID,status:"failed",feedback:"Keep concise"};
+  state.taskResults=[prior,failed];
+  assert.match(String(taskPanel(state,item)),/data-task="recover"/);
+  for(const change of [
+    ()=>failed.agentID="A-9",
+    ()=>failed.previousID="R-8",
+    ()=>prior.status="accepted",
+    ()=>state.codex.unlocked=false,
+    ()=>state.reviewAvailable=true,
+  ]){
+   change();
+   assert.doesNotMatch(String(taskPanel(state,item)),/data-task="recover"/);
+   state.reviewAvailable=false;
+   state.codex.unlocked=true;
+   prior.status="review";
+   failed.agentID=item.assigneeID;
+   failed.previousID=prior.id;
+  }
+});

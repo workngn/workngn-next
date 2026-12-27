@@ -43,9 +43,26 @@ export class TaskMonitor {
     const saved = { preview, selection, context: this.context(state, item) };
     this.held.set(id, saved);
     if (onExpire) saved.timer = setTimeout(() => {
-      this.discard(id);
+      if (this.held.get(id) !== saved) return;
+      this.toDraft(id, saved);
       onExpire();
     }, Date.parse(preview.expiresAt) - Date.now());
+  }
+
+  // Only message references and the owner's feedback survive a timeout.
+  // A new preview must rebuild the actual request from current state.
+  toDraft(id, { selection, context, preview }) {
+    this.discard(id);
+    if (selection) this.drafts.set(id, {
+      selection: { messageIDs: [...selection.messageIDs], feedback: selection.feedback },
+      context, limit: preview.requestLimit,
+    });
+  }
+
+  saveDraft(state, item, selection) {
+    if (!state.codex?.unlocked || !state.codex.ready || state.reviewAvailable || !validCount(state.codex)) return;
+    this.toDraft(item.id, { selection, context: this.context(state, item), preview: state.codex });
+    return this.draft(state, item);
   }
 
   get(state, item) {
@@ -53,16 +70,17 @@ export class TaskMonitor {
     if (!codex?.unlocked || !codex.ready || state.reviewAvailable) this.clear();
     const saved = this.held.get(item.id);
     if (!saved) return;
-    const { preview, selection, context } = saved;
-    const current = Date.parse(preview.expiresAt) > Date.now() && context === this.context(state, item);
-    if (current && matchesCount(codex, preview)) return preview;
-    this.discard(item.id);
-    // A dispatch invalidates approval for every held preview in a capped session.
-    // Preserve the user's choices separately, without the prompt or approval.
-    if (current && selection && validCount(codex) && validCount(preview) &&
-        codex.requestLimit === preview.requestLimit && codex.remainingRequests < preview.remainingRequests) {
-      this.drafts.set(item.id, { selection, context, limit: codex.requestLimit });
+    const { preview, context } = saved;
+    const expires = Date.parse(preview.expiresAt);
+    if (context === this.context(state, item) && validCount(codex) && validCount(preview) &&
+        codex.requestLimit === preview.requestLimit && Number.isFinite(expires)) {
+      if (expires > Date.now() && matchesCount(codex, preview)) return preview;
+      if (expires <= Date.now() || codex.remainingRequests < preview.remainingRequests) {
+        this.toDraft(item.id, saved);
+        return;
+      }
     }
+    this.discard(item.id);
   }
 
   draft(state, item) {
@@ -112,7 +130,7 @@ export function taskActivity(state) {
   return html`<section class="task-activity" aria-label="Codex activity">
     <h3>Codex activity · ${active.size} of ${limit} active</h3>
     <p class="agent-muted">One request at a time. Nothing is queued or retried automatically.</p>
-    ${monitor.held.size ? html`<p class="agent-muted">Previews stay in this window until they expire. Checking or disconnecting the profile clears them.</p>` : ""}
+    ${monitor.held.size || monitor.drafts.size ? html`<p class="agent-muted">Drafts stay in this window. Checking or disconnecting the profile clears drafts and previews.</p>` : ""}
     ${rows}
   </section>`;
 }
