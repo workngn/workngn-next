@@ -202,11 +202,50 @@ esac
       const workspace = () => fetch(origin + "api/workspace").then(r => r.json());
       await seed("projects", { name: "Dashboard" });
       await seed("messages", { channelID: "C-1", body: "Support mobile." });
-      await seed("items", { projectID: "P-1", messageID: "M-1", title: "Wrap titles", description: "Fix overflow." });
+      await seed("agents", { name:"Morgan", role:"Editor", provider:"codex", instructions:"Private profile instructions" });
+      await seed("items", { projectID: "P-1", messageID: "M-1", title: "Wrap titles", description: "Fix overflow.", assigneeID:"A-1" });
       const observer = await browser.newPage({ viewport: { width: 390, height: 740 } });
       await observer.goto(origin + "workspace/#item/WNG-1");
+      const guide = observer.locator(".checkout-guide");
+      const check = observer.locator("#check-checkout");
+      const shot = async label => {
+        const panel = observer.locator("[data-review]");
+        assert(await panel.evaluate(el => el.scrollWidth <= el.clientWidth));
+        if (process.env.WORKNGN_EDIT_SHOTS) await panel.screenshot({
+          path:path.join(process.env.WORKNGN_EDIT_SHOTS, label + "-" + engine.name() + ".png")
+        });
+      };
+      await expect(guide).toContainText("Create the Git review");
+      await observer.route("**/api/workspace?checkout", route => route.fulfill({
+        status:503,json:{error:"Cannot read the Git checkout."}
+      }), {times:1});
+      await check.press("Enter");
+      await expect(guide).toContainText("Open Git Checkout");
+      await check.press("Enter");
+      await expect(guide).toContainText("Checkout readable");
+      await expect(check).toBeFocused();
+      assert.equal((await state()).tickets.length,0);
       await observer.locator("#review-create").click();
       await expect(observer.locator("#review-open")).toHaveAttribute("href", "/#WNG-1");
+      await seed("items/WNG-1", {title:"Updated scope"});
+      await check.press("Enter");
+      await expect(guide).toContainText("Compare");
+      await shot("changed");
+      await guide.getByRole("button",{name:"Edit project ticket"}).press("Enter");
+      await observer.locator('dialog[open] [name="title"]').fill("Wrap titles");
+      await observer.getByRole("button",{name:"Save changes"}).press("Enter");
+      await expect(guide).toContainText("Choose files next");
+      await expect(guide).not.toContainText("Private profile instructions");
+      const offlineSnapshot = {...await workspace(), checkout:"offline"};
+      await observer.route("**/api/workspace?checkout", route => route.fulfill({json:offlineSnapshot}), {times:1});
+      await check.press("Enter");
+      await expect(guide).toContainText("Connect Codex for this checkout");
+      await check.press("Enter");
+      await expect(guide).toContainText("Choose files next");
+      await observer.setViewportSize({width:1100,height:790});
+      await shot("matched");
+      assert.equal(requests,0);
+      assert(!fs.existsSync(called));
       // Offline Mac windows expose only the file handoff bridge. The guide
       // should allow reconnecting later without reserving the brief now.
       const offline = await browser.newPage({ viewport: { width: 390, height: 740 } });
@@ -235,6 +274,9 @@ esac
       await page.locator("#review-edit").press("Enter");
       await expect(page.locator("#ticket")).toContainText(multi ? "Coordinated edit · 2 files" : "Single-file edit");
       assert(!fs.existsSync(called));
+      await check.press("Enter");
+      await expect(guide).toContainText("Files selected");
+      await expect(guide).not.toContainText("layout.css");
       mode(multi ? "coordinated" : "edit");
       await press("Preview request");
       if (multi) {

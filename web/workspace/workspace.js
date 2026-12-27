@@ -108,7 +108,7 @@ setupGoalJobs({ view, modal, context, exchange, error });
 setupChecklists({ view, modal, context, request, error });
 setupTicketHistory(view, context);
 setupProgress({ view, modal, context, request, navigate, error, blocked: () => busy });
-setupReviews({ view, agents, modal, context, error, drafts });
+setupReviews({ view, agents, modal, context, error, drafts, request, render });
 setupHandoff({ view, modal, context, request, error, blocked: () => busy });
 const observeTask = setupTasks({ view, agents, navigate, modal, context, request, exchange, error, render, blocked: () => busy });
 

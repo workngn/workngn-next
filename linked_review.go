@@ -135,15 +135,27 @@ func (a *app) validateReviewLinks() error {
 	return nil
 }
 
-func (a *app) workspaceReviews(data workspaceData) ([]linkedReview, int) {
+func (a *app) workspaceReviews(data workspaceData) ([]linkedReview, int, string) {
 	if a.repo == "" {
-		return nil, 0
+		return nil, 0, ""
 	}
 	idx := data.reviewIndex()
 	reviews := []linkedReview{}
 	a.mu.RLock()
 	defer a.mu.RUnlock()
+	// Only disclose what the locked Git view already shows. Never copy
+	// owner readiness, request counts or private ticket content here.
+	checkout := ""
+	if a.desktop {
+		checkout = "offline"
+		if a.codex.status.Enabled {
+			checkout = "enabled"
+		}
+	}
 	for _, t := range a.tickets {
+		if a.desktop && t.Status == "running" {
+			checkout = "busy"
+		}
 		if v := idx.view(t); v != nil {
 			if t.Provider == "demo" && t.Handoff == nil && !t.Edit {
 				v.Worker, v.RunID = t.AgentID, t.LocalRunID
@@ -160,7 +172,7 @@ func (a *app) workspaceReviews(data workspaceData) ([]linkedReview, int) {
 			active++
 		}
 	}
-	return reviews, active
+	return reviews, active, checkout
 }
 
 func (a *app) projectReview(w http.ResponseWriter, r *http.Request) {

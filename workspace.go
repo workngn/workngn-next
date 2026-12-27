@@ -155,6 +155,14 @@ func (a *app) openWorkspace() error {
 }
 
 func (a *app) workspaceState(w http.ResponseWriter, r *http.Request) {
+	// Only the explicit ticket check needs to read Git. Routine workspace
+	// refreshes and revision probes stay independent of the checkout history.
+	if r.Method == http.MethodGet && a.desktop && a.repo != "" && r.URL.Query().Has("checkout") {
+		if _, err := describe(r.Context(), a.repo); err != nil {
+			problem(w, http.StatusServiceUnavailable, "Cannot read the Git checkout.")
+			return
+		}
+	}
 	a.workspace.mu.Lock()
 	data, revision := a.workspace.data, a.workspace.revision
 	a.workspace.mu.Unlock()
@@ -188,7 +196,7 @@ func (a *app) writeWorkspace(w http.ResponseWriter, r *http.Request, data worksp
 		}
 		data.TaskResults = redacted
 	}
-	reviews, active := a.workspaceReviews(data)
+	reviews, active, checkout := a.workspaceReviews(data)
 	limit := 0
 	if a.repo != "" {
 		limit = a.localJobLimit
@@ -200,6 +208,7 @@ func (a *app) writeWorkspace(w http.ResponseWriter, r *http.Request, data worksp
 		sprintRevisions = data.sprintRevisions()
 	}
 	writeJSON(w, 200, struct {
+		Checkout            string            `json:"checkout,omitempty"`
 		SprintRevisions     map[string]string `json:"sprintRevisions,omitempty"`
 		LocalJobLimit       int               `json:"localJobLimit,omitempty"`
 		LocalJobsActive     int               `json:"localJobsActive"`
@@ -213,7 +222,7 @@ func (a *app) writeWorkspace(w http.ResponseWriter, r *http.Request, data worksp
 		User                map[string]string `json:"user"`
 		Handoffs            []personalAnswer  `json:"handoffs"`
 		workspaceData
-	}{sprintRevisions, limit, active, data.standaloneRevisions(agents), data.planRevisions(agents), agents, reviews, codex, a.workspaceID, a.repo != "", map[string]string{"id": "me", "name": "You"}, data.Handoffs, data})
+	}{checkout, sprintRevisions, limit, active, data.standaloneRevisions(agents), data.planRevisions(agents), agents, reviews, codex, a.workspaceID, a.repo != "", map[string]string{"id": "me", "name": "You"}, data.Handoffs, data})
 }
 
 func validField(s string, n int, multiline bool) bool {

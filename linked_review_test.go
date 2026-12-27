@@ -216,3 +216,35 @@ func TestLinkedReviewBoundaries(t *testing.T) {
 		t.Fatal("wrote link after workspace replacement")
 	}
 }
+
+func TestCheckoutGuide(t *testing.T) {
+	a := fileFixture(t)
+	check := func(want string) {
+		t.Helper()
+		snapshot := workspaceRequest(t, a, "?checkout", "", 200)
+		if snapshot["checkout"] != want {
+			t.Fatalf("expected %s checkout", want)
+		}
+		info := snapshot["codex"].(map[string]any)
+		if len(info) != 2 || info["enabled"] != false || info["desktop"] != true {
+			t.Fatal("disclosed Git owner state")
+		}
+	}
+	check("offline")
+	a.codex.status = readiness{Enabled: true, Ready: true, Unlocked: true}
+	check("enabled")
+	a.tickets[0].Status = "running"
+	check("busy")
+	a.tickets[0].Status = "backlog"
+	// Temporarily make HEAD unreadable in the disposable test checkout.
+	head := filepath.Join(a.repo, ".git", "HEAD")
+	if err := os.Rename(head, head+".old"); err != nil {
+		t.Fatal(err)
+	}
+	workspaceRequest(t, a, "?checkout", "", 503)
+	workspaceRequest(t, a, "", "", 200)
+	if err := os.Rename(head+".old", head); err != nil {
+		t.Fatal(err)
+	}
+	check("enabled")
+}
