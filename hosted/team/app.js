@@ -187,8 +187,17 @@ async function choose() {
         screen("Invitation", node("h2", invite.name), node("p", "Your role will be " + invite.role + "."),
           node("small", "Workspace ID · " + data.workspaceID),
           button("Accept invitation", async () => {
-            await post("invites/accept", data);
-            await enterSpace(data.workspaceID);
+            // Consume the preview before sending. Even an uncertain response
+            // requires a fresh review and must not leave invitation details up.
+            const stamp = generation;
+            screen("Workspaces", node("p", "Checking invitation…"));
+            try {
+              await post("invites/accept", data);
+              await enterSpace(data.workspaceID);
+            } catch (error) {
+              if (stamp === generation) await choose();
+              throw error;
+            }
           }, "primary"), button("Back", choose));
       }),
     form([node("h3", "Start a team"), field("name", "New workspace name", 120)],
@@ -283,7 +292,12 @@ function people() {
         node("p", "Only the intended recipient can use this invitation. It expires in seven days."),
         node("strong", "Workspace ID"), node("code", space), node("strong", "Invitation ID"), node("code", invitation.inviteID),
         button("Revoke invitation", async () => {
-          await post("invites/revoke", { workspaceID: space, inviteID: invitation.inviteID });
+          try {
+            await post("invites/revoke", { workspaceID: space, inviteID: invitation.inviteID });
+          } catch (error) {
+            if (error === 403) people();
+            throw error;
+          }
           people();
           notice("Invitation revoked.");
         }, "danger"), button("Back to people", people));
@@ -293,8 +307,8 @@ function people() {
       node("p", data.recipientIssuer + " · " + data.recipientID),
       node("p", "They will lose access to this workspace. Any copies they already have remain with them."),
       button("Remove member", async () => {
-        await post("members/remove", { workspaceID: space, ...data });
         people();
+        await post("members/remove", { workspaceID: space, ...data });
         notice("Member removed.");
       }, "danger"), button("Cancel", people));
   }));

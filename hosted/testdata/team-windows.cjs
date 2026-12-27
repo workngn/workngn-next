@@ -32,15 +32,29 @@ async function walkthrough(owner, member) {
   await by(owner,"Reply").waitFor();
   await click(owner,"People");
   const recipient = {recipientIssuer:"test.provider",recipientID:"second"};
-  await fill(owner,"Create invitation",recipient);
-  await owner.locator("select[name=role]").selectOption("member");
-  await click(owner,"Create invitation");
-  await expect(owner.locator("code")).toHaveCount(2);
-  const [workspaceID,inviteID] = await owner.locator("code").allTextContents();
-  await fill(member,"Review invitation",{workspaceID,inviteID});
-  await click(member,"Review invitation");
-  await expect(member.locator("h2")).toHaveText("Design studio");
-  await expect(member.locator(".panel")).toContainText("member");
+  async function reviewMemberInvite() {
+    await fill(owner,"Create invitation",recipient);
+    await owner.locator("select[name=role]").selectOption("member");
+    await click(owner,"Create invitation");
+    await expect(owner.locator("code")).toHaveCount(2);
+    const [workspaceID,inviteID] = await owner.locator("code").allTextContents();
+    await fill(member,"Review invitation",{workspaceID,inviteID});
+    await click(member,"Review invitation");
+    await expect(member.locator("h2")).toHaveText("Design studio");
+    await expect(member.locator(".panel")).toContainText("Your role will be member.");
+    return workspaceID;
+  }
+  await reviewMemberInvite();
+  await click(owner,"Revoke invitation");
+  await expect(owner.locator("#status")).toHaveText("Invitation revoked.");
+  await click(member,"Accept invitation");
+  await expect(member.locator("#error")).toContainText("Access denied");
+  await expect(by(member,"Accept invitation")).toHaveCount(0);
+  await expect(member.locator("body")).not.toContainText("Design studio");
+  await expect(member.locator("body")).not.toContainText("Your role will be");
+  await expect(member.locator("input[name=workspaceID]")).toHaveValue("");
+  await expect(member.locator("input[name=inviteID]")).toHaveValue("");
+  const workspaceID = await reviewMemberInvite();
   await click(member,"Accept invitation");
   await fill(member,"Send",{body:"Draft"});
   await click(member,"Reply");
@@ -48,6 +62,10 @@ async function walkthrough(owner, member) {
   await click(member,"Send reply");
   await expect(member.locator(".reply p")).toHaveText("Yes, after review.");
   await expect(member.locator("#composer textarea")).toHaveValue("Draft");
+  await click(owner,"Revoke invitation");
+  await expect(owner.locator("#error")).toContainText("Access denied");
+  await expect(owner.locator("code")).toHaveCount(0);
+  await expect(by(owner,"Revoke invitation")).toHaveCount(0);
   await click(owner,"# planning");
   await expect(owner.locator(".reply p")).toHaveText("Yes, after review.");
   for (const p of [owner,member]) {
@@ -105,6 +123,12 @@ async function walkthrough(owner, member) {
   await click(owner,"Review removal");
   await click(owner,"Remove member");
   await expect(owner.locator("#status")).toHaveText("Member removed.");
+  await fill(owner,"Review removal",recipient);
+  await click(owner,"Review removal");
+  await click(owner,"Remove member");
+  await expect(owner.locator("#error")).toContainText("Access denied");
+  await expect(by(owner,"Remove member")).toHaveCount(0);
+  await expect(owner.locator("body")).not.toContainText("test.provider");
   await expect(member.locator("#error")).toContainText("access could not be verified",{timeout:9500});
   await expect(member.locator("body")).not.toContainText("Approved");
   await expect(member.locator("#choices")).toContainText("No active memberships");
