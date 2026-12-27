@@ -1,6 +1,30 @@
 # Workngn Next local preview
 
-Use only a build you made or trust. These test archives have no release signature or notarization. Keep your system protections enabled. You need Git, a browser and a disposable Git checkout with at least one commit. The demo runs without Go, provider tools or sign-in.
+Use only a build you made or trust. These test archives have no release signature or notarization. Keep your system protections enabled.
+
+## Open your own workspace
+
+On a trusted computer, open a terminal in the extracted folder. You need a browser. This path works offline without Git, Go, an account or provider software.
+
+```sh
+./workngn-next
+```
+
+Open the printed address. If the default port is busy, run `./workngn-next -listen 127.0.0.1:0` and open the address it prints.
+
+Create a project and post “Choose a venue” in **#general**. Reply in the thread, then create a ticket from the message. Set its priority and assign it to yourself. Try saving an agent and assigning the ticket to it. Assignment records a plan only. It cannot start a provider or spend money.
+
+Use invented data. The browser connects over IPv4 loopback. Other processes and users on this computer can reach the workspace. Data is unencrypted. Keep credentials out of messages and instructions.
+
+### Restart, back up and restore
+
+Press Ctrl+C to stop. Run the same command to resume. After your first change, `personal.json` lives under `workngn-next/personal` in your user configuration folder. On macOS this starts at `~/Library/Application Support`. On Linux it starts at `$XDG_CONFIG_HOME` or `~/.config`. You can choose a separate private folder with `-data "/absolute/path/to/private-folder"`. Use the same folder each time.
+
+Stop the app before backing up the folder or changing versions. Keep the backup and your previous installation. Extract the verified replacement into a new directory. Restore a private copy of the backup with owner-only permissions, run the new binary with `-data` pointing to the copy and verify the saved ticket, thread and assignment.
+
+## Optional code review
+
+Stop the personal server first. This workflow needs Git and a disposable Git checkout with at least one commit. Its root page is the review screen. The `/workspace/` page has its own checkout-specific data, separate from the personal workspace. Workspace assignments do not start reviews.
 
 From the extracted folder, substitute absolute paths for your own checkout and a new private data folder outside it. Keep the data folder outside this installation as well.
 

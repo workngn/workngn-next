@@ -6,11 +6,40 @@ We’re building an open-source desktop and web app where a conversation can bec
 
 Workngn Next is a new implementation. The [original project](https://github.com/workngn/workngn) remains available separately.
 
-**Early development.** There is no release yet. Use a disposable checkout for development. Keep your existing project data and credentials separate.
+**Early development.** There is no public release yet. Use sample data on a trusted computer. Keep credentials and sensitive work out of this preview.
+
+## Start a personal workspace
+
+On macOS or Linux, install Go 1.27 and open a terminal in a copy of the source. A source ZIP is enough. No Git checkout, account or subscription is required.
+
+```sh
+go build -o workngn-next .
+./workngn-next
+```
+
+Open the address printed in the terminal, usually `http://127.0.0.1:8787/`. If that port is busy, run `./workngn-next -listen 127.0.0.1:0` and open the new address. Keep the terminal open.
+
+1. Create a project called **Book club**. Its first channel is **#general**.
+2. Send “Choose a meeting place” and reply in the thread with “Check wheelchair access.”
+3. Create a ticket from the message. Set the priority to **High**, assign it to yourself and find it on the project board. Follow its link back to the conversation.
+4. In **Agents**, add a planner with a role and instructions. Assign the ticket to the planner and restart the app to check the assignment.
+
+An agent here is a saved profile. Assignment records who should handle the work. It cannot start a model, send messages, read files or incur charges. The separate [code review workflow](#try-a-local-review) supports explicitly approved Codex runs.
+
+### Personal data and recovery
+
+Use a trusted single-user computer. Workngn listens on IPv4 loopback and checks the browser origin. Other local processes and users on the same machine can reach the workspace. There is no local sign-in. Files are stored as unencrypted JSON. Never put passwords or provider credentials in messages or agent instructions.
+
+Press Ctrl+C to stop. After the first change, the default data file is `personal.json` inside the following folder.
+
+- macOS uses `~/Library/Application Support/workngn-next/personal/`.
+- Linux uses `$XDG_CONFIG_HOME/workngn-next/personal/` or `~/.config/workngn-next/personal/` when that variable is unset.
+
+Use `-data "/absolute/path/to/private-folder"` to choose a different folder. Keep it outside the application and any repository. Stop the app before copying the whole folder to a private backup. To test a restore, copy the backup into a fresh private folder, preserve owner-only file permissions and launch with `-data` pointing to the copy. Check the project, conversation, ticket link and agent assignment before replacing existing data. Never combine two workspace files. If the app detects an outside change, stop and inspect both copies before continuing.
 
 ## Try a local review
 
-Use macOS or Linux with Go 1.27 and Git. Start from a fresh copy.
+For a coding project, stop the personal server and use macOS or Linux with Go 1.27 and Git. Start from a fresh disposable checkout.
 
 ```sh
 git clone https://github.com/workngn/workngn-next.git
@@ -26,7 +55,9 @@ The demo adds a Markdown task brief to a new local branch based on the current c
 
 Stop with Ctrl+C. Restart with the same checkout to reopen its ticket history. Workngn saves it outside the checkout in the user configuration directory under `workngn-next`. To choose another location, pass `-data` with a private folder outside the checkout.
 
-Keep the generated branches. Back up the checkout with its Git history and the matching `state.json` together while the server is stopped. Workngn checks saved reviews against their Git commits on startup. If a commit is missing, restore the matching Git history before reopening the project.
+With `-repo`, the root address opens review. The same address followed by `/workspace/` opens a separate workspace for this checkout. It saves conversations, tickets and agent profiles in `workspace.json` beside the review history. Personal data stays separate. Assigning a workspace ticket does not create or run a review ticket.
+
+Keep the generated branches. Back up the checkout with its Git history and the entire matching data folder, including `state.json` and any `workspace.json`, together while the server is stopped. Workngn checks saved reviews against their Git commits on startup. If a commit is missing, restore the matching Git history before reopening the project.
 
 Use a trusted computer and a regular, non-bare checkout with at least one commit. The server listens on IPv4 loopback. Local processes can access the demo and brief tickets. Codex operations and file edit details require an unlocked owner session.
 

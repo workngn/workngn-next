@@ -1,6 +1,6 @@
 # Workngn Next roadmap
 
-[Track progress on GitHub](https://github.com/workngn/workngn-next/milestones) or [try the local example](../README.md#try-a-local-review). The milestones describe what we plan to prove. They are not release dates.
+[Track progress on GitHub](https://github.com/workngn/workngn-next/milestones), [start a personal workspace](../README.md#start-a-personal-workspace) or [try the local example](../README.md#try-a-local-review). The milestones describe what we plan to prove. They are not release dates.
 
 ## The all-in-one workspace for people and agents.
 
@@ -18,7 +18,9 @@ An individual should be able to restart offline and find their work intact. Shar
 
 ## What you can try today
 
-The local app turns ticket text into a Markdown brief on a separate Git branch. You can review the diff, accept the exact commit and reopen the ticket after restarting. The demo uses no model. The default indicators check installation only. [Optional Codex setup](codex.md) lets you approve one request for a brief or an edit to a single tracked file. Review the complete committed file before sharing it with OpenAI. Acceptance stays local. There is no hosted signup or published binary yet.
+[Start locally](../README.md#start-a-personal-workspace) without Git or sign-in. Create a project, post messages and replies, link a conversation to a ticket, set priority and status, and assign the ticket to yourself or a saved agent. Restart offline to reopen your work. This workspace is for one person. Agent profiles store instructions and assignments only. Supervised runs from a conversation and automatic replies remain planned.
+
+With [a Git checkout](../README.md#try-a-local-review), the separate review screen turns ticket text into a Markdown brief on a separate Git branch. You can review the diff, accept the exact commit and reopen the ticket after restarting. The demo uses no model. The default indicators check installation only. [Optional Codex setup](codex.md) lets you approve one request for a brief or an edit to a single tracked file. Review the complete committed file before sharing it with OpenAI. Acceptance stays local. There is no hosted signup or published binary yet.
 
 ## 1. [Build Workngn with Workngn](https://github.com/workngn/workngn-next/milestone/1)
 
@@ -32,7 +34,7 @@ We will link the actual pull request and document which steps still required man
 
 ## 2. [Fresh setup and public website](https://github.com/workngn/workngn-next/milestone/2)
 
-Start on a clean computer. Follow the [website guide](https://github.com/workngn/workngn-next/issues/9), [verify the download](https://github.com/workngn/workngn-next/issues/11), open a checkout and complete the first review. Repeat the update and recovery process on each supported platform. Check the published instructions against the version people can actually obtain.
+Start on a clean computer. Follow the [website guide](https://github.com/workngn/workngn-next/issues/9), [verify the download](https://github.com/workngn/workngn-next/issues/11), start offline and recover a personal ticket after restart. Then open a checkout and complete the first review. Repeat the update and recovery process on each supported platform. Check the published instructions against the version people can actually obtain.
 
 ## 3. [Parallel agents and team workflows](https://github.com/workngn/workngn-next/milestone/3)
 

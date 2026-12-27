@@ -26,7 +26,17 @@ The default builds all four targets. Add e.g. `-target darwin/arm64` for just on
 
 In the output folder check the entire set before extracting. On macOS run `shasum -a 256 -c SHA256SUMS`. On Linux run `sha256sum -c SHA256SUMS`. Compare the application commit in `manifest.json` to the expected revision. Checksums help detect corruption. They cannot authenticate the publisher.
 
-Extract the matching archive in an empty folder using `tar -xzf /path/to/archive.tar.gz`. Follow [QUICKSTART.md](QUICKSTART.md) inside its versioned directory. Do not add anything to a system folder. Check the following on each native platform using a disposable checkout and private sample data.
+Extract the matching archive in an empty folder using `tar -xzf /path/to/archive.tar.gz`. Follow [QUICKSTART.md](QUICKSTART.md) inside its versioned directory. Do not add anything to a system folder. Use a trusted computer and invented data. Other local users and processes can reach the loopback app.
+
+### Personal workspace check
+
+1. Run `./workngn-next` in a clean test account without Git, Go or provider software. Open the printed address. If the port is busy, add `-listen 127.0.0.1:0`.
+2. Create a project, post to **#general**, reply and create a linked ticket. Assign it to a saved agent. Confirm no provider starts.
+3. Restart offline and verify the thread and assignment. Stop the app and copy the private data folder. Open the copy with `-data` in a fresh installation. Check the same links and confirm the original data is untouched.
+
+### Optional checkout check
+
+Use a disposable Git checkout and a separate data folder for these steps. With `-repo`, check that `/workspace/` has no personal messages and the root opens review.
 
 1. Use a shell where `command -v go` returns no path and Git is available. Confirm the project name, current branch and revision on launch.
 2. Create, run, review and accept a demo ticket. Verify existing staged and unstaged changes are intact and the new branch contains the brief.
