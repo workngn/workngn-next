@@ -84,6 +84,7 @@ async function pair(page,account) {
     return;
   }
   await button(page,"Create workspace").waitFor();
+  check(await button(page,"Review account closure").count()===0);
   check(await page.evaluate(()=>!localStorage.length&&!sessionStorage.length&&!document.cookie));
 }
 async function exercise(){

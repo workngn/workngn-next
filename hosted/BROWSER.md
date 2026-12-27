@@ -120,6 +120,7 @@ The Search walkthrough uses two accounts, two workspaces and a separate direct c
 
 ## Close a team account
 
+Use the team browser. The Mac exercise excludes export and closure.
 Export your channel contributions from **People** in each workspace
 first. From **Workspaces**, select **Review account closure**. The
 review lists any workspace where you are the last active owner. Ask

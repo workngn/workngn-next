@@ -325,7 +325,8 @@ async function choose() {
         const result = await post("workspaces/create", data);
         await enterSpace(result.workspaceID);
       }),
-    close);
+    // The local Mac transport deliberately excludes account operations.
+    ...(window.webkit?.messageHandlers?.workngnLocalTeam ? [] : [close]));
   showChoices(choices, await directory());
   close.disabled = false;
 }
