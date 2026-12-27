@@ -24,13 +24,15 @@ Open the address printed in the terminal, usually `http://127.0.0.1:8787/`. If t
 
 1. Create a project called **Book club**. Its first channel is **#general**.
 2. Send “Choose a meeting place” and reply in the thread with “Check wheelchair access.”
-3. Create a ticket from the message. Set the priority to **High**, assign it to yourself and find it on the project board. Follow its link back to the conversation.
-4. In **Agents**, add a planner with a role and instructions. Assign the ticket to the planner and restart the app to check the assignment.
+3. Create a ticket from the message. Set the priority to **High**, leave the ticket unassigned and find it on the project board.
+4. On the saved ticket, choose **Create and assign an agent…**. Name your planner, enter a role and choose **Local demo** for assignment only. If you already have profiles, choose one in **Edit ticket**. Check **Activity** on the ticket for changes to assignment, status and priority.
 5. Open the project and choose **Search project messages** or press Command-K on Mac or Ctrl-K elsewhere. Search for “wheelchair” and open the matching reply. Use the arrow keys and Enter to navigate results. Search covers posted messages in this project and keeps the query in this tab.
 
 Assignment records who should handle the work. It never starts a provider or incurs a charge.
 
 **Try an offline checklist.** On the linked ticket, choose **Choose messages** under **Local checklist**. Select lines to turn into tasks and open questions. Preview the selection, approve creation and review the result. You can revise the selection or add a planning note before accepting. **Share in original thread** posts a reply from you with a link to the ticket. This is a fixed formatting tool. It runs without a model or network access.
+
+**Follow work across projects.** Open **Inbox** for reviews, stopped tasks and accepted results awaiting a reply. Running tasks appear separately. Choose the result to open the relevant part of its ticket or **Thread** to see the original message. Accepting and sharing still happen on the ticket. To open a private Git review, use **Project workspace** in the Mac Git window for that checkout.
 
 **Use your own tool.** On an open personal ticket, choose **Prepare handoff** to review and copy a prompt. Paste an answer yourself, revise it and decide whether to share it in the original thread. Anyone with local workspace access can read saved prompts and answers before you share them. See [manual handoff](docs/manual-handoff.md).
 
