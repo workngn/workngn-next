@@ -7,6 +7,7 @@
   <title>Workngn workspace</title>
   <link rel="stylesheet" href="/workspace/workspace.css">
   <link rel="stylesheet" href="/workspace/onboarding.css">
+  <link rel="stylesheet" href="/workspace/first-steps.css">
   <link rel="stylesheet" href="/workspace/agents.css">
   <link rel="stylesheet" href="/workspace/inbox.css">
   <link rel="stylesheet" href="/workspace/ticket-history.css">
@@ -29,13 +30,16 @@
     <button id="jump" aria-haspopup="dialog" aria-keyshortcuts="Meta+Shift+K Control+Shift+K" hidden></button>
     <nav id="nav" aria-label="Main"></nav>
     <button id="team-entry" type="button" aria-haspopup="dialog" hidden></button>
-    <div class="profile"><span class="avatar">Y</span><div><strong id="user">You</strong><span>Local workspace</span></div></div>
+    <div class="profile"><span class="avatar">Y</span><div><strong id="user">You</strong><span>Local workspace</span></div>
+      <button id="guide-reopen" aria-label="First steps" title="First steps" aria-haspopup="dialog" hidden></button>
+    </div>
   </aside>
   <div id="shade" hidden></div>
   <main id="content" tabindex="-1">
     <header id="top">
       <button class="icon-button" id="menu" aria-label="Open navigation" aria-expanded="false" aria-controls="rail"></button>
       <h1 id="heading" tabindex="-1">Opening workspace…</h1>
+      <button id="guide-progress" aria-haspopup="dialog" hidden></button>
       <a class="icon-button" id="open-search" aria-label="Search project messages" title="Search project messages (⌘ K or Ctrl K)" aria-keyshortcuts="Meta+k Control+k" hidden></a>
       <button id="refresh" class="icon-button" aria-label="Refresh workspace" title="Refresh workspace"></button>
     </header>

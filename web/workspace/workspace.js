@@ -1,3 +1,4 @@
+import { setupGuide } from "./first-steps.js";
 import { setupGoalRouting } from "./goal-routing.js";
 import { setupSwitcher } from "./switcher.js";
 import { setupSprints } from "./sprints.js";
@@ -95,6 +96,7 @@ const context = {
   },
 };
 
+const guide = setupGuide({ context, navigate, drawer, busy: () => busy });
 const closeSwitcher = setupSwitcher({ context, navigate, agents, busy: () => busy });
 const messageSearch = setupMessageSearch(view, context);
 const filters = setupTriage(view, context, ticketResults);
@@ -135,6 +137,7 @@ function render(live = false, entering = false) {
   const current = state.projects.find(p => p.id === (page === "project" || page === "search" ? id : item?.projectID || channel?.projectID));
   project = current || state.projects.find(p => p.id === project?.id) || state.projects[0];
 
+  guide.update();
   $("#jump").hidden = state.reviewAvailable;
   $("#open-search").hidden = !current || page === "search";
   if (current) $("#open-search").href = "#search/" + current.id;
@@ -346,6 +349,7 @@ function navigate(hash) {
 }
 
 function routeChanged() {
+  guide.close();
   closeSwitcher();
   drawer(false);
   modal.close();
