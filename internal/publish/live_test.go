@@ -82,3 +82,51 @@ func TestWhileOpenStale(t *testing.T) {
 		})
 	}
 }
+
+// Two GitHub lookups can span two byte-identical atomic app saves. An
+// unpinned inode can be reused on the second save. Exercise the pin itself
+// so this test also covers filesystems that rarely recycle inode numbers.
+func TestSnapshotPinsFirstState(t *testing.T) {
+	_, o := ownerFixture(t)
+	view, err := o.snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		pin := view.stateFile
+		view.close()
+		if pin != nil {
+			if _, err := pin.Stat(); err == nil {
+				t.Error("snapshot retained descriptor after close")
+			}
+		}
+	}()
+	if err := view.verify(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+	pin := view.stateFile
+	if pin == nil {
+		t.Fatal("verified state file was released")
+	}
+	path := filepath.Join(o.Data, "state.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		write(t, path+".next", string(raw))
+		if err = os.Chtimes(path+".next", view.state.ModTime(), view.state.ModTime()); err != nil {
+			t.Fatal(err)
+		}
+		if err = os.Rename(path+".next", path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	info, err := pin.Stat()
+	if err != nil || !os.SameFile(info, view.state) || info.Sys().(*syscall.Stat_t).Nlink != 0 {
+		t.Fatal("original unlinked state file was not held")
+	}
+	if err = view.verify(t.Context(), true); err == nil {
+		t.Fatal("replacement accepted")
+	}
+}
