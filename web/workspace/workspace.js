@@ -1,3 +1,4 @@
+import { setupSprints } from "./sprints.js";
 import { setupProgress } from "./ticket-progress.js";
 import { setupFirstProject } from "./onboarding.js";
 import { setupProjectViews } from "./project-views.js";
@@ -91,6 +92,7 @@ const context = {
 
 const messageSearch = setupMessageSearch(view, context);
 const filters = setupTriage(view, context, ticketResults);
+setupSprints({ view, modal, context, error, blocked: () => busy });
 setupProjectViews({ view, modal, context, filters, request, render, navigate, error });
 setupPlans({ view, modal, context, error });
 setupReadPosition({ view, request, render, error });
