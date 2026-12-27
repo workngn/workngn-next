@@ -106,17 +106,17 @@
               <input type="radio" name="provider" value="codex" disabled>
               <span>
                 <strong>Codex</strong> <span class="demo">ChatGPT</span>
-                <span class="hint">Draft a brief or propose one file change. Sending text to OpenAI requires approval. Charges may apply.</span>
+                <span class="hint">Draft a brief or propose changes to tracked files. Sending text to OpenAI requires approval. Charges may apply.</span>
                 <span class="account"></span>
               </span>
             </label>
             <div id="edit-options" hidden>
-              <label class="edit-toggle"><input id="edit" type="checkbox" autocomplete="off">Edit one tracked file instead of writing a brief</label>
+              <label class="edit-toggle"><input id="edit" type="checkbox" autocomplete="off">Edit tracked files instead of writing a brief</label>
               <div id="file-fields" hidden>
-                <button class="small" type="button" id="pick-file" hidden>Choose a tracked file…</button>
-                <label for="file-path">Path from the repository root</label>
-                <input id="file-path" placeholder="src/message.js" autocomplete="off" spellcheck="false" autocapitalize="none" maxlength="240" aria-describedby="file-guidance">
-                <p id="file-guidance">Choose a non-sensitive .go, .js, .ts, .tsx or .css file up to 32 KiB. You’ll review the full committed file before sharing it. Staged and unsaved changes stay local.</p>
+                <button class="small" type="button" id="pick-file" hidden>Choose tracked files…</button>
+                <label for="file-path">Repository paths, one per line</label>
+                <textarea id="file-path" rows="3" placeholder="src/message.js&#10;src/message.css" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="file-guidance"></textarea>
+                <p id="file-guidance">Choose 1–4 non-sensitive .go, .js, .ts, .tsx or .css files, up to 32 KiB combined. Review the full committed text before sharing. Staged and unsaved changes stay local.</p>
               </div>
             </div>
             <button class="small check" type="button" hidden>Check Codex</button>
@@ -160,8 +160,7 @@
     <section id="edit-disclosure" hidden>
       <h3>Ticket</h3>
       <pre id="ticket-text" tabindex="0" aria-label="Ticket"></pre>
-      <h3 id="source-heading"></h3>
-      <pre id="source-text" tabindex="0" aria-labelledby="source-heading"></pre>
+      <div id="source-files"></div>
     </section>
     <details id="payload">
       <summary>Exact request text sent to OpenAI</summary>

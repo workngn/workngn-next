@@ -58,7 +58,7 @@ function updateFileChoice() {
     $(".edit-toggle").hidden = true;
     pickFile.hidden = false;
     filePath.readOnly = true;
-    filePath.placeholder = "Choose a file in this checkout";
+    filePath.placeholder = "Choose files in this checkout";
   }
   $("#file-fields").hidden = !enabled;
   filePath.required = enabled;
@@ -81,7 +81,7 @@ function updateAccount() {
   $("#account").textContent = $(".account").textContent = accountStatus();
   $("#codex-choice").hidden = !codex.enabled || (desktopGit && !gitOwner);
   if (gitOwner) {
-    $("#codex-choice .hint").textContent = "Propose one file edit. Review the committed file and confirm before sending it to OpenAI. Charges may apply.";
+    $("#codex-choice .hint").textContent = "Propose an edit to 1–4 files. Review the committed text and confirm before sending it to OpenAI. Charges may apply.";
     $("#approve").textContent = "Continue to Mac confirmation…";
   }
   codexOption.disabled = !codex.ready || !codex.unlocked || !hasRequests();
@@ -92,20 +92,36 @@ function updateAccount() {
   }
 }
 
+function scopeList(paths, changed) {
+  const list = element("ul", "edit-files");
+  list.setAttribute("aria-label", "Selected files");
+  for (const path of paths) {
+    const item = element("li", "", element("code", "", path));
+    if (changed) item.append(element("span", changed.has(path) ? "modified" : "",
+      changed.has(path) ? "Changed" : "Unchanged"));
+    list.append(item);
+  }
+  return list;
+}
+
 function codexActions(t) {
+  const paths = coordinatedPaths(t);
   if (t.status === "running") {
     const section = element("section", "section", element("h2", "", t.edit ? "Proposing an edit" : "Writing the brief"),
       element("p", "explain", "Codex is running. Stopping cannot undo any usage or charges."));
+    if (paths) section.append(scopeList(paths));
     if (t.runID && codex.unlocked) {
       section.append(action("Stop run", () => request("/api/tickets/" + t.id + "/cancel", { runID: t.runID })));
     } else if (!codex.unlocked) section.append(element("p", "explain", accountStatus()));
     return section;
   }
   if (pendingRun === t.id) return element("p", "explain", "Checking run status…");
-  const section = element("section", "section", element("h2", "", t.edit ? "Single-file edit" : "Codex brief writer"),
+  const section = element("section", "section", element("h2", "", paths ? "Coordinated edit · " + paths.length + " files" : t.edit ? "Single-file edit" : "Codex brief writer"),
     element("p", "explain", accountStatus()));
   if (t.edit) {
-    section.append(element("p", "explain", "File ", element("code", "", t.path), " at ", element("code", "", t.base)));
+    if (paths) {
+      section.append(scopeList(paths), element("p", "explain", "Base ", element("code", "", t.base)));
+    } else section.append(element("p", "explain", "File ", element("code", "", t.path), " at ", element("code", "", t.base)));
     if (t.base !== projectHead) {
       section.append(element("p", "explain", "The project revision changed. Create a new ticket for the current revision."));
       return section;
@@ -116,7 +132,7 @@ function codexActions(t) {
   } else if (codex.ready && codex.unlocked && hasRequests()) {
     section.append(element("p", "explain", t.edit ?
       t.revisionOf ? "Preview the previous proposal and your feedback. Sending them to OpenAI requires new approval. Charges may apply." :
-      "Preview the committed file locally. After approval, OpenAI receives the entire file and ticket to propose a replacement. Charges may apply." :
+      "Preview locally. After approval, OpenAI receives the ticket and full text of every selected file. Charges may apply." :
       "Preview checks the model without submitting ticket text. After approval, Codex writes a Markdown brief. ChatGPT usage limits or charges may apply."),
       action("Preview request", () => request("/api/tickets/" + t.id + "/preview", {})));
   } else if (codex.unlocked) {
@@ -138,17 +154,34 @@ function previewRequest(preview) {
     throw new Error("The session request count changed. Refresh and preview again.");
   }
   if ((gitOwner && !t.edit) || !matchingRequest(t, preview)) {
-    throw new Error("The request does not match the selected file or ticket. Refresh and check the project.");
+    throw new Error("The request does not match the selected files or ticket. Refresh and check the project.");
   }
   $("#edit-disclosure").hidden = !t.edit;
   $("#payload").open = !!gitOwner || !t.edit;
   if (t.edit) {
+    const sources = preview.sources || [preview.source];
+    const scope = sources.length === 1 ? "one full file" : "all " + sources.length + " full files";
     $("#scope").textContent = t.revisionOf ?
-      t.id + " · Send the ticket, feedback and full proposed file from " + t.revisionOf + " to OpenAI. The final diff compares against the original base." :
-      t.id + " · Send this ticket, instructions and the full committed file to OpenAI. " +
+      t.id + " · Send the ticket, instructions, feedback and " + scope + " from " + t.revisionOf +
+      " to OpenAI. The final diff compares against the original base." :
+      t.id + " · Send this ticket, instructions and " + scope + " from the committed version to OpenAI. " +
       "Review for secrets first. Workngn records the proposed edit on a separate local branch.";
-    $("#source-heading").textContent = t.revisionOf ? t.path + " · Previous proposal" : t.path;
-    $("#source-text").textContent = preview.source.content;
+    $("#source-files").replaceChildren(...sources.map((file, index) => {
+      const suffix = index ? "-" + (index + 1) : "";
+      const heading = element("h3", "", file.path, t.revisionOf ? " · Previous proposal" : "");
+      heading.id = "source-heading" + suffix;
+      const text = element("pre", "", file.content);
+      text.id = "source-text" + suffix;
+      text.tabIndex = 0;
+      text.setAttribute("aria-labelledby", heading.id);
+      const block = element("section", "", heading);
+      if (sources.length > 1) {
+        block.append(element("p", "explain", "File " + (index + 1) + " of " + sources.length +
+          " · " + new TextEncoder().encode(file.content).length + " bytes · Blob " + file.blob));
+      }
+      block.append(text);
+      return block;
+    }));
     $("#ticket-text").textContent = t.title + "\n" + t.description + (t.revisionOf ? "\n\nFeedback\n" + t.feedback : "");
   } else {
     $("#scope").textContent = t.id + " · Send only the ticket and instructions below to OpenAI for a text brief. " +
@@ -161,7 +194,7 @@ function previewRequest(preview) {
   };
   if (limits?.remaining(preview)) fields["Session requests"] = limits.remaining(preview) + ". " + limits.countHelp;
   if (t.revisionOf) fields["Previous commit"] = t.previousCommit;
-  if (t.edit) fields.Blob = preview.source.blob;
+  if (preview.source) fields.Blob = preview.source.blob;
   $("#consent dl").replaceChildren(...Object.entries(fields).flatMap(([key, value]) =>
     [element("dt", "", key), element("dd", "", value)]));
   $("#instructions").textContent = preview.instructions;
@@ -181,7 +214,7 @@ function previewRequest(preview) {
     clearTimeout(timer);
     approve.onclick = null;
     approve.disabled = true;
-    for (const field of consent.querySelectorAll("pre, dl, #scope, #source-heading")) field.replaceChildren();
+    for (const field of consent.querySelectorAll("pre, dl, #scope, #source-files")) field.replaceChildren();
   };
   approve.onclick = () => {
     if (!consent.open || !valid() || pendingRun || restarted || selected() !== t ||
@@ -261,6 +294,18 @@ async function nativeRequest(path, data) {
   return { state, createdID: reply.createdID };
 }
 
+function pickedPaths(selection) {
+  const paths = selection.paths === undefined ? [selection.path] : selection.paths;
+  if (!validSelection(paths) || (selection.paths !== undefined && (paths.length < 2 || selection.path !== undefined))) {
+    throw new Error("Choose 1–4 distinct tracked files in this checkout.");
+  }
+  return paths;
+}
+
+function fileFields(paths) {
+  return paths.length === 1 ? { path: paths[0] } : { paths };
+}
+
 pickFile.onclick = async () => {
   if (!gitOwner || busy || restarted || !codexOption.checked) return;
   const page = navigation;
@@ -270,7 +315,7 @@ pickFile.onclick = async () => {
   try {
     const result = await nativeRequest("/api/tickets/select", {});
     if (!result || page !== navigation || !codexOption.checked) return;
-    filePath.value = result.state.path;
+    filePath.value = pickedPaths(result.state).join("\n");
     $("#error").hidden = true;
     filePath.focus();
   } catch (error) {
@@ -540,7 +585,16 @@ function review(ticket, path) {
       "Check the local brief before accepting. Your checkout stays unchanged."),
     element("p", "explain", "Base ", element("code", "", ticket.base.slice(0, 8)),
       " → Commit ", element("code", "", ticket.commit.slice(0, 8))));
-  if (accepted && (!ticket.edit || codex.unlocked)) section.append(publication(ticket));
+  const paths = coordinatedPaths(ticket);
+  const changed = paths && changedFiles(paths, ticket.patch);
+  if (paths) {
+    if (!changed) {
+      section.append(element("p", "explain", "The diff does not match the selected files. Refresh before continuing."));
+      return section;
+    }
+    section.append(scopeList(paths, changed));
+    if (accepted) section.append(element("p", "explain", "GitHub publishing is unavailable for coordinated edits."));
+  } else if (accepted && (!ticket.edit || codex.unlocked)) section.append(publication(ticket));
   section.append(element("div", "patch", element("code", "path", path), diff));
   if (!accepted && ticket.provider === "codex" && !codex.unlocked) {
     section.append(element("p", "explain", accountStatus()));
@@ -555,6 +609,11 @@ function review(ticket, path) {
     $("#confirm-text").textContent = "Mark " + ticket.id +
       " as accepted locally. This won’t merge or push the commit.";
     $("#confirm-text").append(element("code", "", ticket.commit));
+    if (paths) {
+      for (const name of paths) {
+        $("#confirm-text").append(element("code", "", name, changed.has(name) ? " · Changed" : " · Unchanged"));
+      }
+    }
     $("#confirm").onclick = () => {
       dialog.close();
       accept(ticket).catch(() => showError(new Error("Could not verify the diff. Refresh before accepting.")));
@@ -604,7 +663,8 @@ async function selectLinkedFile(ticket) {
   setBusy(true);
   let selection;
   try {
-    selection = await nativeRequest(path + "/select", {});
+    const result = await nativeRequest(path + "/select", {});
+    if (result) selection = pickedPaths(result.state);
   } catch (error) {
     showError(error);
   } finally {
@@ -612,7 +672,7 @@ async function selectLinkedFile(ticket) {
     observeRun();
   }
   if (selection && navigation === page && selected() === ticket) {
-    await request(path + "/edit", { path: selection.state.path });
+    await request(path + "/edit", fileFields(selection));
   }
 }
 
@@ -620,10 +680,10 @@ function linkedEdit(ticket) {
   const link = ticket.review;
   if (!link || link.ticketID !== ticket.id || link.stale || link.handoff || link.edit ||
       !desktopGit || !gitOwner || !codex.unlocked || !codex.ready || !hasRequests()) return "";
-  const choose = action("Switch to Codex and choose a file…", () => selectLinkedFile(ticket));
+  const choose = action("Switch to Codex and choose files…", () => selectLinkedFile(ticket));
   choose.firstChild.id = "review-edit";
   return element("section", "section", element("h2", "", "Supervised edit"),
-    element("p", "explain", "Choosing a tracked file reserves this Git ticket for Codex. You cannot switch back to a demo or handoff. Preview the committed file and ticket before approving a request to OpenAI. Charges may apply."),
+    element("p", "explain", "Choosing 1–4 tracked files reserves this Git ticket for Codex. You cannot switch back to a demo or handoff. Preview all committed files and the ticket before approving a request to OpenAI. Charges may apply."),
     choose);
 }
 
@@ -643,7 +703,8 @@ function projectLinks(ticket) {
   }
   if (review.stale) box.append(element("p", "", "The project ticket changed. This review uses the earlier text."));
   else if (review.edit && review.summary && !review.replyID && ticket.status === "accepted" &&
-           ticket.edit && ticket.commit && ticket.patch && desktopGit && gitOwner && codex.unlocked) {
+           ticket.edit && ticket.commit && ticket.patch && desktopGit && gitOwner && codex.unlocked &&
+           (!ticket.files || changedFiles(coordinatedPaths(ticket), ticket.patch))) {
     const share = action("Share in thread…", async () => {
       try {
         const data = await reviewData(ticket);
@@ -674,7 +735,12 @@ function renderTicket(t) {
       element("h1", "", "Locked edit"), element("p", "explain", accountStatus()));
     return;
   }
-  const path = t.edit ? t.path : "docs/tasks/" + t.id + ".md";
+  const paths = coordinatedPaths(t);
+  if (t.files !== undefined && !paths) {
+    article.replaceChildren(element("p", "explain", "The file selection could not be verified. Refresh before continuing."));
+    return;
+  }
+  const path = t.edit ? (paths ? paths.length + " selected files" : t.path) : "docs/tasks/" + t.id + ".md";
   article.replaceChildren(element("div", "ticket-meta", element("code", "", t.id), badge(t),
     element("span", "demo", t.provider === "codex" ? "Codex" : "Offline demo")), element("h1", "", t.title));
   if (t.review) article.append(projectLinks(t));
@@ -879,12 +945,13 @@ form.onsubmit = event => {
   if (codexOption.checked && (codexOption.disabled || (gitOwner && !filePath.value))) return;
   const data = { title, description: $("#description").value, provider: form.elements.provider.value };
   if (codexOption.checked && (gitOwner || editing.checked)) {
-    if (!filePath.value || filePath.value.trim() !== filePath.value) {
-      filePath.setCustomValidity("Enter the exact path without surrounding spaces.");
+    const paths = filePath.value.split("\n");
+    if (!validSelection(paths)) {
+      filePath.setCustomValidity("Enter 1–4 distinct source paths, one per line, without spaces or blank lines.");
       filePath.reportValidity();
       return;
     }
-    data.path = filePath.value;
+    Object.assign(data, fileFields(paths));
   }
   request("/api/tickets", data);
 };

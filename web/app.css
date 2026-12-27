@@ -183,12 +183,12 @@ aside { overflow-y: auto }
 #file-fields { margin: 12px 0 0 27px }
 #pick-file { margin-bottom: 12px }
 #pick-file:not([hidden]) + label { display: block }
-#file-path { margin: 5px 0; font-family: ui-monospace, monospace }
+#file-path { min-height: 0; height: auto; margin: 5px 0; font-family: ui-monospace, monospace }
 #file-guidance { font-size: 13px; color: var(--muted) }
 #consent:has(#edit-disclosure:not([hidden])) { width: 760px }
 #payload { margin-top: 10px }
 #payload summary { font-size: 14px }
-#consent #source-text { max-height: 33dvh; color: #263448; background: #f0f5fb }
+#consent #source-files pre { max-height: 33dvh; color: #263448; background: #f0f5fb }
 #consent #ticket-text { max-height: 14dvh }
 #consent pre, .patch pre { unicode-bidi: plaintext }
 
@@ -229,3 +229,11 @@ aside { overflow-y: auto }
 .file-handoff p { margin: 8px 0 }
 .file-handoff pre { unicode-bidi: plaintext; background: #f7f8f9; padding: 12px; border-radius: 8px; margin-top: 6px; color: #282a30; font-size: 13px }
 .file-handoff button { margin: 12px 10px 0 0; white-space: normal }
+.edit-files { padding: 0; list-style: none; margin: 14px 0; border: 1px solid var(--border); border-radius: 10px }
+.edit-files li { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between; padding: 10px 14px; font-size: 14px }
+.edit-files li + li { border-top: 1px solid var(--border) }
+.edit-files code { overflow-wrap: anywhere }
+.edit-files span { color: var(--muted); font-size: 13px }
+.edit-files .modified { color: #137251; font-weight: 600 }
+#source-files section + section { margin-top: 20px; padding-top: 4px; border-top: 1px solid var(--border) }
+#source-files .explain { font-size: 13px }
