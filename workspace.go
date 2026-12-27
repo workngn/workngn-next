@@ -29,6 +29,7 @@ type workspaceStore struct {
 }
 
 type workspaceData struct {
+	Plans          []ticketPlan             `json:"plans,omitempty"`
 	TicketActivity map[string][]ticketEvent `json:"ticketActivity,omitempty"`
 	ReviewShares   []reviewShare            `json:"reviewShares,omitempty"`
 	Handoffs       []personalAnswer         `json:"handoffs,omitempty"`
@@ -172,6 +173,7 @@ func (a *app) writeWorkspace(w http.ResponseWriter, r *http.Request, data worksp
 	reviews := a.workspaceReviews(data)
 	data.ReviewShares = nil
 	writeJSON(w, 200, struct {
+		AgentRevisions  map[string]string `json:"agentRevisions"`
 		Reviews         []linkedReview    `json:"reviews"`
 		Codex           map[string]any    `json:"codex"`
 		WorkspaceID     string            `json:"workspaceID"`
@@ -179,7 +181,7 @@ func (a *app) writeWorkspace(w http.ResponseWriter, r *http.Request, data worksp
 		User            map[string]string `json:"user"`
 		Handoffs        []personalAnswer  `json:"handoffs"`
 		workspaceData
-	}{reviews, codex, a.workspaceID, a.repo != "", map[string]string{"id": "me", "name": "You"}, data.Handoffs, data})
+	}{data.agentRevisions(), reviews, codex, a.workspaceID, a.repo != "", map[string]string{"id": "me", "name": "You"}, data.Handoffs, data})
 }
 
 func validField(s string, n int, multiline bool) bool {
@@ -239,7 +241,11 @@ func (w workspaceData) validate() error {
 		names[key] = true
 		assigned[a.ID] = true
 	}
-	linked := map[string]bool{}
+	parents, err := w.planParents()
+	if err != nil {
+		return err
+	}
+	linked := map[string]string{}
 	for i, t := range w.Items {
 		if t.ID != ticketID(i) || !projects[t.ProjectID] || !label(t.Title, 200) || !validField(t.Description, 16000, true) {
 			return errors.New("Choose a project, a title of up to 200 characters and a description of up to 16,000 characters.")
@@ -251,10 +257,15 @@ func (w workspaceData) validate() error {
 			if channels[messages[t.MessageID].ChannelID] != t.ProjectID {
 				return errors.New("Choose a message in this project.")
 			}
-			if linked[t.MessageID] {
+			// Only a validated plan may reuse the original ticket’s source.
+			// Keep the first link so a normal create cannot claim it again.
+			if parent := parents[t.ID]; parent != "" && linked[t.MessageID] == parent {
+				continue
+			}
+			if linked[t.MessageID] != "" {
 				return errors.New("This message is already linked to a work item.")
 			}
-			linked[t.MessageID] = true
+			linked[t.MessageID] = t.ID
 		}
 	}
 	if err := w.validateTicketActivity(assigned); err != nil {
