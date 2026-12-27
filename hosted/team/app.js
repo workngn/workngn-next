@@ -70,6 +70,8 @@ function button(text, fn, style = "") {
 // The same small set of line icons as the personal workspace. This staging
 // client runs on its own origin and never loads an external asset.
 const symbols = {
+  board: "M3 4h4v16H3zM10 4h4v10h-4zM17 4h4v13h-4z",
+  list: "M4 6h1m3 0h12M4 12h1m3 0h12M4 18h1m3 0h12",
   plus: "M5 12h14M12 5v14",
   refresh: "M20 11a8 8 0 1 0-2 6m2-13v7h-7",
   hash: "M5 8h16M3 16h16M10 3 6 21M18 3l-4 18",
@@ -147,6 +149,7 @@ function screen(title, ...children) {
 }
 
 function clear() {
+  ticketView = undefined;
   direct = null;
   privateDrafts.clear();
   drafts.clear();
@@ -695,31 +698,85 @@ function ticketSelect(name, caption, choices, value, all = false) {
   return label;
 }
 
-async function tickets() {
+// Retain controls and an unfinished creation only inside this workspace.
+// Never infer the version to save from a card. Opening it reads fresh details.
+let ticketView;
+
+function ticketCard(ticket, people, board) {
+  const card = button(undefined, () => readTicket(ticket), "choice ticket-card");
+  card.dataset.ticket = ticket.id;
+  const origin = channels.find(entry => entry.id === ticket.channelID);
+  const reference = node("small", ticket.messageID && origin ?
+    "#" + origin.name + " · " + ticket.id.slice(0,8) : ticketReference(ticket));
+  if (ticket.messageID) reference.prepend(icon("thread"));
+  const priority = node("small", priorities.get(ticket.priority), "priority " + ticket.priority);
+  const person = assignee(people, ticket.assigneeID);
+  const label = node("span", person, "card-assignee");
+  label.prepend(ticket.assigneeID ? avatar(person,ticket.assigneeID) : icon("person"));
+  const excerpt = Array.from(ticket.body.slice(0,240));
+  card.append(reference, node("strong", excerpt.slice(0,120).join("") + (excerpt.length > 120 ? "…" : "")));
+  if (!board) card.append(node("small", statuses.get(ticket.status), "card-status " + ticket.status));
+  card.append(priority, label);
+  return card;
+}
+
+function drawBoard(collection, visible, people, status) {
+  for (const [id,name] of statuses) {
+    if (status !== "*" && status !== id) continue;
+    const tickets = visible.filter(ticket => ticket.status === id);
+    const lane = node("section", undefined, "lane " + id);
+    lane.dataset.status = id;
+    const title = node("h3", name);
+    title.append(node("span", String(tickets.length)));
+    lane.append(title);
+    for (const ticket of tickets) lane.append(ticketCard(ticket, people, true));
+    if (!tickets.length) lane.append(node("p", "No tickets", "lane-empty"));
+    collection.append(lane);
+  }
+}
+
+async function ticketSnapshot() {
   const items = (await list("tickets", space)).reverse();
   const people = await assignable();
   for (const { assigneeID } of items) people.set(assigneeID, assignee(people, assigneeID));
-  const collection = node("section");
+  return { items, people };
+}
+
+async function tickets(focusID) {
+  let { items, people } = await ticketSnapshot();
+  const state = ticketView ?? { mode:"List", selections:{}, draft:{} };
+  const collection = node("div");
   const filters = node("div", undefined, "ticket-filters");
-  filters.append(ticketSelect("status", "Status", statuses, undefined, true),
-    ticketSelect("priority", "Priority", priorities, undefined, true),
-    ticketSelect("assigneeID", "Assigned to", people, undefined, true));
+  filters.append(ticketSelect("status", "Status", statuses, state.selections.status, true),
+    ticketSelect("priority", "Priority", priorities, state.selections.priority, true),
+    ticketSelect("assigneeID", "Assigned to", people, state.selections.assigneeID, true));
   const controls = [...filters.querySelectorAll("select")];
   const total = node("span");
   total.setAttribute("role", "status");
+  const modes = node("div", undefined, "ticket-modes");
+  modes.setAttribute("role", "group");
+  modes.setAttribute("aria-label", "Ticket view");
+  for (const mode of ["List","Board"]) {
+    const toggle = button(mode, () => { state.mode = mode; draw(); });
+    toggle.prepend(icon(mode.toLowerCase()));
+    modes.append(toggle);
+  }
   function draw() {
+    const board = state.mode === "Board";
+    for (const toggle of modes.children) toggle.setAttribute("aria-pressed", String(toggle.textContent === state.mode));
+    state.selections = Object.fromEntries(controls.map(s => [s.name,s.value]));
     const visible = items.filter(t => controls.every(s => s.value === "*" || t[s.name] === s.value));
     total.textContent = visible.length + " of " + items.length + " tickets";
+    collection.className = board ? "ticket-board" : "ticket-list";
     collection.replaceChildren();
-    for (const ticket of visible) {
-      const option = button(undefined, () => readTicket(ticket), "choice");
-      option.append(node("strong", ticket.body.slice(0, 120)),
-        node("small", ticketReference(ticket)),
-        node("small", [statuses.get(ticket.status), priorities.get(ticket.priority),
-          assignee(people, ticket.assigneeID)].join(" · ")));
-      collection.append(option);
-    }
     if (!visible.length) collection.append(node("p", items.length ? "No matching tickets." : "No tickets yet."));
+    else if (board) drawBoard(collection, visible, people, state.selections.status);
+    else for (const ticket of visible) collection.append(ticketCard(ticket,people,false));
+  }
+  function focusCard(id) {
+    const card = [...collection.querySelectorAll("button")].find(item => item.dataset.ticket === id);
+    (card || controls[0]).focus();
+    card?.scrollIntoView({ block:"nearest" });
   }
   filters.onchange = draw;
   const summary = node("div", undefined, "filter-summary");
@@ -728,15 +785,64 @@ async function tickets() {
     draw();
     controls[0].focus();
   }));
-  draw();
-  const panel = screen("Tickets", node("h2", "Shared tickets"), filters, summary, collection);
-  if (membership.role !== "viewer") panel.append(
-    form([node("h3", "Create a ticket"), field("ticketID", "Unique ticket ID", 120),
-      field("body", "Ticket text", 32768)], "Create ticket", async data => {
+  const toolbar = node("div", undefined, "ticket-toolbar");
+  toolbar.append(modes);
+  const panel = screen("Tickets", toolbar, filters, summary, collection);
+  panel.classList.add("ticket-index");
+  if (membership.role !== "viewer") {
+    const editor = form([node("h3", "Create a ticket"), field("ticketID", "Unique ticket ID", 120, state.draft.ticketID),
+      field("body", "Ticket text", 32768, state.draft.body)], "Create ticket", async data => {
       await post("tickets/create", { workspaceID: space, ...data });
+      state.draft = {};
+      editor.reset();
       await readTicket({ id: data.ticketID });
-    }));
+    });
+    const hide = button("Hide form", () => {
+      editor.hidden = true;
+      if (state.draft.ticketID || state.draft.body) create.textContent = "Resume draft";
+      create.setAttribute("aria-expanded","false");
+      create.focus();
+    });
+    editor.append(hide);
+    editor.oninput = () => { state.draft = Object.fromEntries(new FormData(editor)); };
+    const create = button("New ticket", () => {
+      create.textContent = "New ticket";
+      editor.hidden = false;
+      create.setAttribute("aria-expanded","true");
+      editor.elements.ticketID.focus();
+    }, "primary");
+    editor.id = "create-ticket";
+    editor.hidden = !(state.draft.ticketID || state.draft.body);
+    create.setAttribute("aria-controls",editor.id);
+    create.setAttribute("aria-expanded",String(!editor.hidden));
+    toolbar.append(create);
+    panel.append(editor);
+  }
+  state.panel = panel;
+  state.update = async () => {
+    const next = await ticketSnapshot();
+    if (!panel.isConnected) return;
+    const namesChanged = people.size !== next.people.size || [...people].some(([id,name]) => next.people.get(id) !== name);
+    if (!namesChanged && items.length === next.items.length &&
+        items.every((item,i) => item.id === next.items[i].id && item.version === next.items[i].version)) return;
+    const focused = collection.contains(document.activeElement) ? document.activeElement.dataset.ticket : null;
+    items = next.items;
+    people = next.people;
+    if (namesChanged) {
+      const picker = controls.find(s => s.name === "assigneeID");
+      const selected = picker.value;
+      picker.replaceChildren(new Option("All","*"));
+      for (const [id,label] of people) picker.add(new Option(label,id));
+      if (people.has(selected)) picker.value = selected;
+    }
+    draw();
+    if (focused) focusCard(focused);
+  };
+  ticketView = state;
+  draw();
+  $("refresh").hidden = false;
   sidebar();
+  if (focusID) focusCard(focusID);
 }
 
 async function activityPanel(target, current, people) {
@@ -878,7 +984,7 @@ async function readTicket(ticket) {
       }
     }
   });
-  panel.append(activity, reload, button("All tickets", tickets));
+  panel.append(activity, reload, button("All tickets", () => tickets(ticket.id)));
   sidebar();
 }
 
@@ -1237,6 +1343,7 @@ async function refresh() {
     }
     const added = await list("channels", space, undefined, channels.at(-1)?.id);
     if (direct) await refreshDirect(direct);
+    if (ticketView?.panel.isConnected) await ticketView.update();
     const received = channel ? await list("messages", space, channel.id, messages.at(-1)?.id) : [];
     const active = channel || $("roster") ? await roster() : null;
     if (stamp !== generation) return;

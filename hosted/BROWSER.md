@@ -38,7 +38,7 @@ Open **People** in the shared workspace. Everyone, including a viewer, can choos
 
 These names are voluntary and unverified. Leave out email addresses and private details. Only the operator’s identity provider can verify an identity. A name does not change someone’s role. Owners manage invitations and access separately.
 
-The directory and conversations update when names change. Open **Tickets** or reload a ticket to refresh names in assignments and history. Matching names include a short reference. People without names have a role and reference. Removed members leave the directory and their old messages show **Former member**.
+The directory and conversations update when names change. The open board and list refresh assignments automatically. Reload an individual ticket to refresh its history. Matching names include a short reference. People without names have a role and reference. Removed members leave the directory and their old messages show **Former member**.
 
 ## Send a direct message
 
@@ -66,7 +66,11 @@ The [staging plan](README.md#workspace-usage-and-seats) is optional. Without a c
 
 ## Triage shared tickets
 
-In **Tickets**, filter by status, priority and assignee. Filters apply together to the loaded workspace. Choose **Clear filters** to see all tickets. Reopen **Tickets** to refresh the list.
+Open **Tickets** and choose **List** or **Board**. The board groups cards by status, with each column stacked on a phone. Filter by status, priority and assignee together. Both views share the same filters. **Clear filters** shows all tickets. The active tab checks for changes every four seconds. **Refresh** checks immediately.
+
+Open a card with Enter. To move it, choose **Update details**, select a new status and save. **All tickets** returns to the selected view and focuses the card if it still matches the filters. For a linked ticket, **Open conversation** returns to its source message or reply.
+
+Owners and members can start a standalone ticket with **New ticket**. **Hide form** keeps unsent text available under **Resume draft**. The draft and filters stay in memory in this workspace. Reloading the page, switching workspaces or losing access clears them.
 
 Owners and members can open a ticket and choose **Update details**. Assign it to an active owner or member or leave it unassigned. Check the person in **People** before assigning work. Your own assignment is labeled **You**. Member references work only in their workspace. An inactive assignment can be kept or cleared. Viewers can inspect tickets and activity.
 
@@ -90,9 +94,9 @@ The channel walkthrough configures a two-seat example plan only in its test data
 3. The member replies while keeping a channel draft. Returning members choose an active workspace by name and role. Matching names include a workspace ID to distinguish them.
 4. Both people choose **Make ticket** on the same reply and review the proposed text. The first save creates one ticket. The other person keeps their draft and can open the existing ticket. **Tickets** lists both linked and standalone tickets. **Open conversation** returns to the exact source in the thread.
 5. Both edit the same standalone ticket. Each save requires the version originally read. If a teammate saved first, the editor displays the latest saved text beside the unsaved draft. Compare and adjust the draft before choosing **Save reviewed changes**. The same check applies again on every save.
-6. Both people change the same ticket’s details and review a conflict. They combine filters and inspect activity.
+6. Both people change the same ticket’s details and review a conflict. They combine filters, inspect activity and switch between list and board. One teammate moves a card and adds tickets while the other keeps an unsent draft. They check all four columns, keyboard focus, a narrow screen and a return to the exact source reply.
 7. Save your contributions and inspect the JSON. Check that a viewer can export only their own contributions. Cancel a download during its second batch and retry after an interrupted request.
-8. The owner confirms removal while another member window is preparing a download. No file is offered. The member loses the open view and the workspace disappears from the directory. A new invitation as a viewer restores read access only. They check that a second workspace can reuse the same ticket ID with independent details and history. Both people sign out.
+8. The owner confirms removal while another member window is preparing a download. No file is offered. The member loses the open board and editor, and the workspace disappears from the directory. A new invitation as a viewer restores read access only. They check that a second workspace can reuse the same ticket ID with independent details and history. Both people sign out.
 
 Choose **Channels** on narrow screens to switch channels. The workspace name at the top opens the workspace chooser. Enter sends a message and Shift+Enter adds a line break. Workspace changes, sign-out and reload discard unsaved text.
 

@@ -68,7 +68,12 @@ async function interruptDownload(page) {
 // A fully fetched page alone must never be enough to download the file.
 async function removeDuringExport(owner, member) {
   const other = await open(member.context().browser(), "second", 390);
+  const board = await open(member.context().browser(), "second", 390);
   try {
+    await board.getByRole("button", {name:/Design studio.*member/}).click();
+    await click(board, "Tickets");
+    await by(board, "Board").press("Enter");
+    await expect(board.locator(".ticket-board")).toContainText("Approved after review");
     await other.getByRole("button", {name:/Design studio.*member/}).click();
     await click(other, "People");
     let downloaded = false;
@@ -82,7 +87,10 @@ async function removeDuringExport(owner, member) {
     await click(other, "Download my contributions");
     await expect(other.locator("#choices")).toContainText("No active memberships");
     expect(downloaded).toBe(false);
-  } finally { await other.close(); }
+    await expect(board.locator("#choices")).toContainText("No active memberships",{timeout:9500});
+    await expect(board.locator("body")).not.toContainText("Approved after review");
+    await expect(board.locator(".ticket-board")).toHaveCount(0);
+  } finally { await other.close(); await board.close(); }
 }
 
 async function usage(page, seats, counts) {
@@ -154,6 +162,88 @@ async function displayNames(owner, member) {
   }
 }
 
+async function sharedBoard(owner, member, teammate) {
+  const filter = (p, key) => p.locator(".ticket-filters select[name=" + key + "]");
+  const lane = (p, key) => p.locator('.ticket-board [data-status="' + key + '"]');
+  for (const p of [owner, member]) {
+    await filter(p,"assigneeID").selectOption(teammate);
+    await by(p,"Board").press("Enter");
+    await expect(by(p,"Board")).toHaveAttribute("aria-pressed","true");
+    await expect(p.locator(".ticket-board .choice")).toHaveCount(1);
+    await expect(lane(p,"in_progress")).toContainText("Urgent");
+    await expect(lane(p,"in_progress")).toContainText(p === member ? "You" : "Sam");
+    await filter(p,"priority").selectOption("low");
+    await expect(p.locator(".ticket-board .choice")).toHaveCount(0);
+    await by(p,"List").press("Enter");
+    await expect(filter(p,"priority")).toHaveValue("low");
+    await expect(p.locator(".choice")).toHaveCount(0);
+    await by(p,"Clear filters").press("Enter");
+    await by(p,"Board").press("Enter");
+    await expect(p.locator(".ticket-board .choice")).toHaveCount(2);
+    await expect(p.locator(".ticket-board h3")).toHaveCount(4);
+  }
+  const linked = p => p.getByRole("button",{name:/Review release timing/});
+  await linked(owner).press("Enter");
+  await click(owner,"Update details");
+  await owner.locator(".triage select[name=status]").selectOption("review");
+  await owner.locator(".triage select[name=priority]").selectOption("high");
+  await by(member,"New ticket").press("Enter");
+  await expect(form(member,"Create ticket").locator("input")).toBeFocused();
+  await fill(member,"Create ticket",{ticketID:"DRAFT",body:"Keep this draft"});
+  const draft = form(member,"Create ticket").locator("textarea");
+  await click(owner,"Save details");
+  await expect(lane(member,"review")).toContainText("Review release timing",{timeout:9500});
+  await expect(draft).toHaveValue("Keep this draft");
+  await expect(draft).toBeFocused();
+  await click(owner,"All tickets");
+  await expect(linked(owner)).toBeFocused();
+  await filter(member,"priority").selectOption("high");
+  await linked(member).press("Enter");
+  await expect(member.locator(".ticket-activity")).toContainText("Normal → High");
+  await click(member,"All tickets");
+  await expect(filter(member,"priority")).toHaveValue("high");
+  await expect(linked(member)).toBeFocused();
+  await expect(draft).toHaveValue("Keep this draft");
+  await click(member,"Clear filters");
+  await draft.focus();
+  for (const [ticketID,body] of [["WNG-2","Draft the announcement"],["WNG-3","Check the release notes on a phone"]]) {
+    await click(owner,"New ticket");
+    await fill(owner,"Create ticket",{ticketID,body});
+    await click(owner,"Create ticket");
+    if (ticketID === "WNG-3") {
+      await click(owner,"Update details");
+      await owner.locator(".triage select[name=status]").selectOption("done");
+      await owner.locator(".triage select[name=priority]").selectOption("low");
+      await owner.locator(".triage select[name=assigneeID]").selectOption(teammate);
+      await click(owner,"Save details");
+    }
+    await click(owner,"All tickets");
+    await expect(owner.locator(".ticket-card:focus")).toContainText(ticketID);
+  }
+  await expect(lane(member,"done")).toContainText("WNG-3",{timeout:9500});
+  await expect(draft).toBeFocused();
+  await by(member,"Hide form").press("Enter");
+  await expect(draft).toBeHidden();
+  await expect(by(member,"Resume draft")).toBeFocused();
+  for (const p of [owner,member]) {
+    await expect(p.locator(".ticket-board h3 span")).toHaveText(["1","1","1","1"]);
+    await by(p,"Board").focus();
+    await p.locator("#view").evaluate(el => el.scrollTop = 0);
+    expect(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth && document.getElementById("view").scrollWidth<=document.getElementById("view").clientWidth)).toBeTruthy();
+    if (process.env.TEAM_SCREENSHOTS) await p.screenshot({path:process.env.TEAM_SCREENSHOTS + "/board-" + p.viewportSize().width + ".png"});
+  }
+  await member.setViewportSize({width:320,height:600});
+  expect(await member.locator("#view").evaluate(el => el.scrollWidth <= el.clientWidth)).toBeTruthy();
+  await by(member,"Resume draft").press("Enter");
+  await expect(draft).toHaveValue("Keep this draft");
+  await member.setViewportSize({width:390,height:780});
+  await linked(member).press("Enter");
+  await click(member,"Open conversation");
+  await expect(member.locator(".reply")).toBeFocused();
+  await click(member,"Tickets");
+  await expect(member.locator(".ticket-board .choice")).toHaveCount(4);
+}
+
 async function triage(owner, member) {
   const pick = (p, field, value) => p.locator(".triage select[name=" + field + "]").selectOption(value);
   await member.route("**/api/tickets/read", route => route.abort(), { times:1 });
@@ -216,6 +306,7 @@ async function triage(owner, member) {
     if (process.env.TEAM_SCREENSHOTS) await p.screenshot({path:process.env.TEAM_SCREENSHOTS + "/triage-" + p.viewportSize().width + ".png"});
     expect(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth && document.getElementById("view").scrollWidth<=document.getElementById("view").clientWidth)).toBeTruthy();
   }
+  await sharedBoard(owner, member, teammate);
   await owner.getByRole("button",{name:/WNG-1/}).click();
   for (let i = 0; i < 8; i++) {
     await click(owner, "Update details");
@@ -368,6 +459,7 @@ async function walkthrough(owner, member) {
   await expect(owner.locator(".reply")).toBeFocused();
   await click(owner,"Tickets");
   const ticketID="WNG-1", body="Review <img src=x> before release.";
+  await click(owner,"New ticket");
   await fill(owner,"Create ticket",{ticketID,body});
   await click(owner,"Create ticket");
   await expect(owner.locator(".text")).toHaveText(body);
@@ -390,7 +482,7 @@ async function walkthrough(owner, member) {
   await expect(owner.locator(".text")).toHaveText("Approved after review");
   await triage(owner, member);
   await click(owner,"People");
-  await usage(owner,"2 of 2",[1,1,1,2]);
+  await usage(owner,"2 of 2",[1,1,1,4]);
   await fill(owner,"Review removal",recipient);
   await click(owner,"Review removal");
   await removeDuringExport(owner, member);
@@ -427,6 +519,11 @@ async function walkthrough(owner, member) {
   await member.getByLabel("Switch channel").selectOption({label:"# planning"});
   for (const control of ["Reply","Make ticket","Send"]) await expect(by(member,control)).toHaveCount(0);
   await click(member,"Tickets");
+  await expect(by(member,"New ticket")).toHaveCount(0);
+  await expect(by(member,"Create ticket")).toHaveCount(0);
+  await by(member,"Board").press("Enter");
+  await expect(member.locator(".ticket-board .choice")).toHaveCount(4);
+  await expect(by(member,"New ticket")).toHaveCount(0);
   await expect(by(member,"Create ticket")).toHaveCount(0);
   await member.getByRole("button",{name:/Review release timing/}).click();
   await expect(member.locator("blockquote")).toHaveText("Yes, after review.");
@@ -471,6 +568,8 @@ async function walkthrough(owner, member) {
   await expect(owner.locator("#roster")).not.toContainText("Private teammate");
   await click(member,"Tickets");
   await expect(member.locator(".choice")).toHaveCount(0);
+  await click(member,"New ticket");
+  await expect(form(member,"Create ticket").locator("textarea")).toHaveValue("");
   await fill(member,"Create ticket",{ticketID,body:"Private review"});
   await click(member,"Create ticket");
   await expect(member.locator(".ticket-facts")).toContainText("Backlog");
