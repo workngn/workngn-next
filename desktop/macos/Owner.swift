@@ -16,7 +16,7 @@ struct OwnerRequest {
         } else {
             let fixed = ["/api/codex/check", "/api/workspace/projects", "/api/workspace/channels",
                          "/api/workspace/messages", "/api/workspace/items", "/api/workspace/agents"]
-            let record = #"\A/api/workspace/(agents/A-[1-9][0-9]*|items/WNG-[1-9][0-9]*(/(checklist|codex|handoff|plan))?)\z"#
+            let record = #"\A/api/workspace/(channels/C-[1-9][0-9]*/read|agents/A-[1-9][0-9]*|items/WNG-[1-9][0-9]*(/(checklist|codex|handoff|plan))?)\z"#
             guard !id.isEmpty, path.utf8.count < 100,
                   fixed.contains(path) || path.range(of: record, options: .regularExpression) != nil,
                   let text = fields["body"] as? String, text.utf8.count <= 256 * 1024,

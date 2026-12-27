@@ -1,6 +1,6 @@
 // Optional two-window browser smoke. From a trusted checkout with
 // @playwright/test and its browsers available, run node tools/workspace-windows.cjs.
-const { chromium, webkit } = require("@playwright/test");
+const { chromium, webkit, expect } = require("@playwright/test");
 const assert = require("node:assert/strict");
 const { execFileSync, spawn } = require("node:child_process");
 const { once } = require("node:events");
@@ -169,9 +169,59 @@ async function firstAgent(a, b, stale) {
   assert.equal(await create.count(), 0);
 }
 
+async function channelRead(a, b, engine, reopening) {
+  const count = page => page.locator('#nav [href="#channel/C-1"] .channel-count');
+  const activity = page => page.locator(".channel-read");
+  const mark = page => page.locator("[data-mark-channel]");
+  const send = async text => {
+    await a.locator(".composer textarea").fill(text);
+    await a.locator(".composer textarea").press("Enter");
+    await a.getByText(text, { exact:true }).waitFor();
+  };
+  if (reopening) {
+    await expect(count(b)).toHaveText("1 new");
+    await activity(b).getByText("First new", {exact:true}).press("Enter");
+    await expect(b.locator("#message-M-4")).toBeFocused();
+    await mark(b).press("Enter");
+    await expect(activity(a)).toHaveCount(0);
+    await expect(count(b)).toHaveCount(0);
+    return;
+  }
+  await send("First topic");
+  await send("Second topic");
+  const editor = b.locator(".composer textarea");
+  await editor.fill("Unsent note");
+  await a.locator('[href="#thread/M-1"]').press("Enter");
+  await send("A reply");
+  await expect(count(b)).toHaveText("3 new");
+  await expect(activity(b)).toContainText("1 reply");
+  await expect(editor).toBeFocused();
+  await activity(b).getByText("First new", {exact:true}).press("Enter");
+  await expect(b.locator("#message-M-1")).toBeFocused();
+  await activity(b).getByText("Next new reply").press("Enter");
+  await expect(b.locator("#message-M-3")).toBeFocused();
+  await expect(b.locator(".conversation > .back")).toContainText("Back to #general");
+  await expect(count(b)).toHaveText("3 new");
+  assert(await b.locator("#view").evaluate(el => el.scrollWidth <= el.clientWidth));
+  if (process.env.WORKNGN_READ_SHOTS) await b.screenshot({path:path.join(process.env.WORKNGN_READ_SHOTS,"reply-"+engine.name()+".png")});
+  await b.locator(".conversation > .back").press("Enter");
+  await expect(editor).toHaveValue("Unsent note");
+  // A new reply arrives after the user commits to the displayed count.
+  await b.route("**/api/workspace/channels/C-1/read", async route => {
+    assert.equal(route.request().postDataJSON().through,"M-3");
+    await send("A later reply");
+    await route.continue();
+  }, {times:1});
+  await mark(b).press("Enter");
+  await expect(count(b)).toHaveText("1 new");
+  await expect(count(a)).toHaveText("1 new");
+  await expect(editor).toHaveValue("Unsent note");
+  await expect(b.locator(".history")).toBeFocused();
+}
+
 async function check(engine, width, tmp, binary, scenario = "windows") {
   const browser = await engine.launch();
-  const proc = spawn(binary, ["-desktop", "-listen", "127.0.0.1:0", "-data", path.join(tmp, engine.name() + "-" + scenario)],
+  const proc = spawn(binary, ["-desktop", "-listen", "127.0.0.1:0", "-data", path.join(tmp, engine.name() + "-" + (scenario === "reopen" ? "read" : scenario))],
     { cwd: tmp, env: { HOME: tmp, PATH: tmp }, timeout: 60000 });
   const stopped = once(proc, "exit");
   try {
@@ -185,12 +235,24 @@ async function check(engine, width, tmp, binary, scenario = "windows") {
       p.setDefaultTimeout(8000);
       p.on("pageerror", err => errors.push(err.message));
       await p.goto(url);
-      await p.locator(".welcome input").waitFor();
+      await p.locator(scenario === "reopen" ? ".history" : ".welcome input").waitFor();
+    }
+    if (scenario === "reopen") {
+      await channelRead(a, b, engine, true);
+      assert.deepEqual(errors, []);
+      console.log(engine.name(), "read position after restart passed");
+      return;
     }
     await a.locator(".welcome input").fill("Team notes");
     await a.locator(".welcome input").press("Enter");
     const editor = b.locator(".composer textarea");
     await editor.waitFor();
+    if (scenario === "read") {
+      await channelRead(a, b, engine, false);
+      assert.deepEqual(errors, []);
+      console.log(engine.name(), "channel read across windows passed");
+      return;
+    }
     if (scenario !== "windows") {
       await firstAgent(a, b, scenario === "stale");
       assert.deepEqual(errors, []);
@@ -267,7 +329,7 @@ async function main() {
   try {
     const binary = path.join(tmp, "server");
     execFileSync("go", ["build", "-o", binary, "."]);
-    for (const scenario of ["first", "stale", "windows"]) {
+    for (const scenario of ["read", "reopen", "first", "stale", "windows"]) {
       await check(chromium, 1280, tmp, binary, scenario);
       await check(webkit, 390, tmp, binary, scenario);
     }

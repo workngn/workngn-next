@@ -1,3 +1,4 @@
+import { newMessages, readBar } from "./channel-read.js";
 import { goals } from "./goals.js";
 import { taskIndex, taskLinks } from "./readiness.js";
 import { planPanel } from "./plans.js";
@@ -17,8 +18,9 @@ const agentName = (state, id) => {
 };
 
 export function sidebar(state, project, channel, page, inboxCount) {
-  const link = (href, symbol, name, active) => html`<a href="${href}" ${active ? 'aria-current=page' : ''}>
-    ${icon(symbol)}<span>${name}</span></a>`;
+  const activity = newMessages(state);
+  const link = (href, symbol, name, active, count = 0) => html`<a href="${href}" ${active ? 'aria-current=page' : ''}>
+    ${icon(symbol)}<span>${name}</span>${count ? html`<span class="channel-count">${count} new</span>` : ""}</a>`;
   const section = (name, action, label) => html`<div class="group-title">${name}
     <button class="icon-button" aria-label="${label}" title="${label}" data-action="${action}">${icon("plus")}</button></div>`;
   return html`
@@ -38,7 +40,7 @@ export function sidebar(state, project, channel, page, inboxCount) {
       <p class="group-name">${project.name}</p>
       ${link("#search/" + project.id, "search", "Search messages", page === "search")}
       ${state.channels.filter(c => c.projectID === project.id)
-        .map(c => link("#channel/" + c.id, "hash", c.name, c === channel))}`}
+        .map(c => link("#channel/" + c.id, "hash", c.name, c === channel, activity.get(c.id)?.length))}`}
   `;
 }
 
@@ -94,6 +96,7 @@ export function conversation(state, channel, root, draft, target, fromReview = f
   return html`<div class="conversation">
     ${target && !fromReview ? html`<a href="#search/${channel.projectID}" class="back">${icon("back")}Back to results</a>` :
       root ? html`<a href="#channel/${channel.id}" class="back">${icon("back")}Back to #${channel.name}</a>` : ""}
+    ${readBar(state, channel, target)}
     <div class="history" role="region" tabindex="0" aria-label="Messages">
       ${root ? html`${messageRow(state, root, true, target)}<h2 class="divider">${messages.length} ${messages.length === 1 ? "reply" : "replies"}</h2>` :
         html`<div class="channel-intro">

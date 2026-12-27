@@ -30,6 +30,10 @@ Open the address printed in the terminal, usually `http://127.0.0.1:8787/`. If t
 
 Assignment records who should handle the work. It never starts a provider or incurs a charge.
 
+**Catch up on a personal channel.** The channel count includes all posts and replies since you last marked it read, including your own posts from any window. Choose **First new** to jump to the first message or follow the reply link to a specific thread. **Mark channel read** covers the whole channel through the latest message in the displayed count. A newer post stays new. Opening a channel or thread never clears the count.
+
+The personal workspace remembers one message ID per channel across windows and restarts. When opening older data, Workngn starts with existing messages read and saves that starting point on the next workspace change. Back up your data before upgrading. Earlier builds may reject a workspace saved with read positions.
+
 **Try an offline checklist.** On the linked ticket, choose **Choose messages** under **Local checklist**. Select lines to turn into tasks and open questions. Preview the selection, approve creation and review the result. You can revise the selection or add a planning note before accepting. **Share in original thread** posts a reply from you with a link to the ticket. This is a fixed formatting tool. It runs without a model or network access.
 
 **Split the work.** Under **Plan subtasks**, choose **From accepted checklist** or **Start blank plan**. For the book club, assign “Choose a meeting place” to yourself and make “Check wheelchair access” depend on it. Questions stay separate. Review the titles, assignments and dependencies, then choose **Create subtasks** once. Cancel discards the draft.

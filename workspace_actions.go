@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -188,5 +189,9 @@ func (w *workspaceData) apply(kind, id string, in map[string]string) (string, bo
 func (w *workspaceData) addChannel(projectID, name string) string {
 	c := channel{fmt.Sprintf("C-%d", len(w.Channels)+1), projectID, name}
 	w.Channels = append(slices.Clip(w.Channels), c)
+	if w.ReadThrough != nil {
+		w.ReadThrough = maps.Clone(w.ReadThrough)
+		w.ReadThrough[c.ID] = ""
+	}
 	return c.ID
 }

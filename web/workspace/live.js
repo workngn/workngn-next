@@ -87,6 +87,11 @@ export function updateHistory(view, body) {
   if (next?.dataset.id !== composer.dataset.id) return false;
   const history = view.querySelector(".history");
   const incoming = template.content.querySelector(".history");
+  const previous = view.querySelector(".channel-read");
+  const bar = template.content.querySelector(".channel-read");
+  if (!bar) previous?.remove();
+  else if (!previous) history.before(bar);
+  else if (!previous.isEqualNode(bar)) previous.replaceWith(bar);
   if (!history.isEqualNode(incoming)) history.replaceChildren(...incoming.childNodes);
   return true;
 }
