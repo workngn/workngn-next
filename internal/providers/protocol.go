@@ -43,6 +43,10 @@ func (r *rpc) next() (message, error) {
 }
 
 func (r *rpc) call(method string, params, result any) error {
+	return r.callWithDispatch(method, params, result, nil)
+}
+
+func (r *rpc) callWithDispatch(method string, params, result any, onDispatch func()) error {
 	request := object{"method": method, "params": params}
 	if result != nil {
 		r.seq++
@@ -50,6 +54,9 @@ func (r *rpc) call(method string, params, result any) error {
 	}
 	if json.NewEncoder(r.in).Encode(request) != nil {
 		return errProtocol
+	}
+	if onDispatch != nil {
+		onDispatch()
 	}
 	if result == nil {
 		return nil

@@ -23,11 +23,13 @@ type codexTest struct {
 }
 
 type response struct {
-	TaskResults []taskResult
-	Messages    []message
-	Source      struct{ Path, Base, Blob, Content string }
-	WorkspaceID string
-	Codex       struct {
+	RequestLimit      int
+	RemainingRequests *int
+	TaskResults       []taskResult
+	Messages          []message
+	Source            struct{ Path, Base, Blob, Content string }
+	WorkspaceID       string
+	Codex             struct {
 		readiness
 		TaskLimit int
 	}

@@ -1,3 +1,4 @@
+import { canRequest as hasRequests, remaining, matchesCount, sessionNote, countHelp } from "./request-limit.js";
 import { monitor } from "./task-monitor.js";
 import { desktopHandlers } from "./desktop.js";
 import { digest, validatePreview } from "./task-request.js";
@@ -38,7 +39,7 @@ export function taskPanel(state, item, source) {
   const { agent, entries, latest, result } = task(state, item);
   if (state.reviewAvailable || (!agent && !latest)) return "";
   const owner = state.codex?.unlocked;
-  const ready = owner && state.codex.ready;
+  const ready = owner && state.codex.ready && hasRequests(state.codex);
   const active = latest?.status === "running";
   const earlier = entries.filter(r => r.text && r !== result);
   const canRequest = agent && item.status !== "done" && !["accepted", "shared"].includes(result?.status);
@@ -51,7 +52,8 @@ export function taskPanel(state, item, source) {
         <small>${latest ? labels[latest.status] : "Assigned to " + agent.name}</small>
       </div>
     </header>
-    ${!owner || (canRequest && !running && !other) ? html`<p>${account(state.codex)}</p>` : ""}
+    ${owner && sessionNote(state.codex) ? html`<p>${sessionNote(state.codex)}</p>` : ""}
+    ${!owner || (canRequest && !running && !other && hasRequests(state.codex)) ? html`<p>${account(state.codex)}</p>` : ""}
     ${!owner ? "" : html`
       ${running ? html`<p role="status">Waiting for Codex. Stopping cannot undo usage or charges.</p>` : ""}
       ${other ? html`<p>This profile is busy on <a class="back" href="#item/${encodeURIComponent(other)}">${other}</a>. Nothing is queued. Return here after it stops.</p>` : ""}
@@ -62,7 +64,7 @@ export function taskPanel(state, item, source) {
         ${earlier.map(resultText)}</details>` : ""}
       ${!running && result?.status === "review" ? html`<small>Accepting saves this result locally. Sharing is a separate step.</small>` : ""}
       ${result?.status === "accepted" && source ? html`<small>Sharing posts the full result as a reply from you. Anyone with local workspace access can read it.</small>` : ""}
-      ${!result && canRequest && !running ? html`<small>Preview the ticket, agent instructions and optional messages before sending anything to OpenAI.</small>` : ""}
+      ${!result && canRequest && !running && ready ? html`<small>Preview the ticket, agent instructions and optional messages before sending anything to OpenAI.</small>` : ""}
       <div class="check-actions">
         ${active ? html`<button data-task="cancel" data-result="${latest.id}">Stop run</button>` : ""}
         ${!running && result?.status === "review" ? html`<button class="primary" data-task="accept">Accept result</button>` : ""}
@@ -105,6 +107,7 @@ function disclosure(preview, input) {
     <p>OpenAI will receive the instructions and text below. No files or tools are included.</p>
     <div>Codex CLI ${preview.version} · ${preview.model}<br>
       ChatGPT ${preview.plan} · Account fingerprint ${preview.account}</div>
+    ${remaining(preview) ? html`<p>Session requests · ${remaining(preview)}. ${countHelp}</p>` : ""}
     ${field("Task instructions", preview.instructions)}
     ${field(input.TicketID + " · Title", input.Title)}
     ${input.Description ? field("Description", input.Description) : ""}
@@ -181,6 +184,10 @@ export function setupTasks({ view, modal, context, request, exchange, error, ren
   }
 
   function review(item, path, preview, input) {
+    if (!matchesCount(context.state.codex, preview)) {
+      error("The session request count changed. Refresh and preview again.");
+      return;
+    }
     modal.innerHTML = disclosure(preview, input);
     if (!modal.open) modal.showModal();
     modal.querySelector("h2").focus();
@@ -193,6 +200,10 @@ export function setupTasks({ view, modal, context, request, exchange, error, ren
     }
     function current() {
       if (!modal.open || !consent.isConnected) return false;
+      if (!matchesCount(context.state.codex, preview)) {
+        error("The session request count changed. Cancel and preview again.");
+        return false;
+      }
       if (!(Date.parse(preview.expiresAt) > Date.now())) {
         error("This request expired. Cancel and preview again.");
         return false;

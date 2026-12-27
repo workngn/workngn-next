@@ -57,3 +57,42 @@ test("one running task blocks other approvals without blocking local decisions",
   state.codex.unlocked = false;
   assert.equal(taskActivity(state),"");
 });
+
+test("only the owner sees remaining requests and saved work is usable at zero", () => {
+  const state = snapshot();
+  const [item] = state.items;
+  Object.assign(state.codex, { requestLimit: 2, remainingRequests: 2 });
+  const session = new TaskMonitor();
+  session.keep(state, item, { requestLimit: 2, remainingRequests: 2, expiresAt: "2099-01-01" });
+  assert(session.get(state, item));
+  assert.match(String(taskPanel(state, item)), /Session requests · 2 of 2 remaining/);
+  state.codex.remainingRequests = 1;
+  session.reconcile(state);
+  assert.equal(session.held.size, 0);
+  state.codex.remainingRequests = 0;
+  state.taskResults = [{ itemID: item.id, status: "review", text: "Draft" }];
+  const panel = String(taskPanel(state, item));
+  assert.match(panel, /0 of 2 remaining/);
+  assert.match(panel, /data-task="accept"/);
+  assert.doesNotMatch(panel, /data-task="select"/);
+  state.taskResults[0].status = "accepted";
+  assert.match(String(taskPanel(state, item, true)), /data-task="share"/);
+  state.codex.unlocked = false;
+  assert.doesNotMatch(String(taskPanel(state, item)), /Session requests|remaining/);
+});
+
+test("session disclosures reject stale, exhausted or partially reported counts", () => {
+  const { canRequest, matchesCount, sessionNote } = require("../workspace/request-limit.js");
+  assert(matchesCount({}, {}));
+  assert.equal(sessionNote({ unlocked: true }), "");
+  const count = { requestLimit: 2, remainingRequests: 1 };
+  assert(matchesCount(count, count));
+  assert(!matchesCount({}, count));
+  assert(!matchesCount(count, {}));
+  assert(!matchesCount(count, { ...count, remainingRequests: 2 }));
+  for (const invalid of [{ requestLimit: 1 }, { remainingRequests: 1 }, { requestLimit: 10000, remainingRequests: 3 },
+    ...[-1, 0, 1.5, 3, "1", null].map(remainingRequests => ({ requestLimit: 2, remainingRequests }))]) {
+    assert(!canRequest(invalid));
+    assert(!matchesCount(invalid, invalid));
+  }
+});

@@ -168,6 +168,9 @@ func (a *app) personalTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer a.worker.Unlock()
+	if !a.allowRequest(w) {
+		return
+	}
 	if in.Action == "preview" {
 		a.previewTask(w, r, id, in)
 	} else {
@@ -205,7 +208,9 @@ func (a *app) previewTask(w http.ResponseWriter, r *http.Request, id string, in 
 	}
 	a.codex.tasks[id] = pending
 	a.mu.Unlock()
-	writeJSON(w, 200, map[string]any{"workspaceID": a.workspaceID, "approval": pending.id, "expiresAt": pending.expires, "prompt": p.Prompt, "instructions": p.Instructions, "version": p.Version, "model": p.Model, "account": p.Account, "plan": p.Plan})
+	out := map[string]any{"workspaceID": a.workspaceID, "approval": pending.id, "expiresAt": pending.expires, "prompt": p.Prompt, "instructions": p.Instructions, "version": p.Version, "model": p.Model, "account": p.Account, "plan": p.Plan}
+	a.codex.requests.disclose(out)
+	writeJSON(w, 200, out)
 }
 
 func (a *app) runTask(w http.ResponseWriter, r *http.Request, id string, in taskAction, p *taskApproval) {
@@ -237,7 +242,7 @@ func (a *app) runTask(w http.ResponseWriter, r *http.Request, id string, in task
 	ws.mu.Unlock()
 	var text string
 	if err == nil && ctx.Err() == nil && time.Now().Before(p.expires) {
-		text, err = a.codex.cli.GenerateTask(ctx, task, providers.Consent{Scope: p.scope, Approved: true})
+		text, err = a.codex.cli.GenerateTask(ctx, task, a.requestConsent(p.scope, p.expires))
 	}
 	a.mu.Lock()
 	a.codex.active = nil

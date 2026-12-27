@@ -30,6 +30,7 @@ func main() {
 	if len(os.Args) == 2 && os.Args[1] == "-check-personal-backup" {
 		os.Exit(backupStatus(os.Stdin, os.Stdout))
 	}
+	limit := flag.Int("desktop-request-limit", 0, "maximum dispatched Codex requests for this desktop session (1 to 9999, 0 disables the limit)")
 	gitCodex := flag.Bool("desktop-git-codex", false, "enable supervised source edits in the Mac Git window")
 	handoff := flag.Bool("desktop-handoff", false, "allow native file handoffs in the desktop Git helper")
 	jobs := flag.Int("local-jobs", 1, "maximum simultaneous built-in offline Git jobs (1 or 2)")
@@ -55,7 +56,7 @@ func main() {
 			}
 		})
 	}
-	if err := start(*repo, *data, *listen, providers.Codex{Binary: *binary, Home: *profile}, *signIn, *receipts, *desktop, *jobs, *handoff, *gitCodex); err != nil {
+	if err := start(*repo, *data, *listen, providers.Codex{Binary: *binary, Home: *profile}, *signIn, *receipts, *desktop, *jobs, *handoff, *gitCodex, *limit); err != nil {
 		if *desktop {
 			switch {
 			case errors.Is(err, errMissingGit):
@@ -78,10 +79,10 @@ func main() {
 }
 
 func serve(repo, data, listen string) error {
-	return start(repo, data, listen, providers.Codex{}, false, false, false, 1, false, false)
+	return start(repo, data, listen, providers.Codex{}, false, false, false, 1, false, false, 0)
 }
 
-func start(repo, data, listen string, cli providers.Codex, signIn, receipts, desktop bool, jobs int, handoff, gitCodex bool) error {
+func start(repo, data, listen string, cli providers.Codex, signIn, receipts, desktop bool, jobs int, handoff, gitCodex bool, limit int) error {
 	if jobs < 1 || jobs > 2 || (repo == "" && jobs != 1) {
 		return errors.New("use -local-jobs 1 or 2 with a Git checkout. Two jobs require -repo")
 	}
@@ -100,6 +101,9 @@ func start(repo, data, listen string, cli providers.Codex, signIn, receipts, des
 		return errors.New("GitHub receipts require -repo")
 	}
 	native := desktop && (signIn || cli.Binary != "" || cli.Home != "")
+	if limit < 0 || limit > 9999 || (limit > 0 && !native) {
+		return errors.New("use -desktop-request-limit from 1 to 9999 with a desktop Codex connection")
+	}
 	if native && (listen != "127.0.0.1:0" || !desktopGit && data == "" || cli.Binary == "" || cli.Home == "") {
 		return errNativeUnavailable
 	}
@@ -115,6 +119,7 @@ func start(repo, data, listen string, cli providers.Codex, signIn, receipts, des
 	defer app.close()
 	app.receiptsOnly = receipts
 	app.desktop = desktop
+	app.codex.requests.Limit = limit
 	app.localJobLimit = jobs
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

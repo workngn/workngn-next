@@ -76,9 +76,13 @@ footer { padding-block: 32px }
 #changes dt a { font-weight: 640 }
 #status dt span { flex-shrink: 0 }
 p code { overflow-wrap: anywhere }
-.team-story { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6%; margin: 24px 0 36px }
+.story { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6%; margin: 24px 0 36px }
 .team-screens { display: grid; grid-template-columns: 132fr 39fr; gap: 2.5%; background: linear-gradient(120deg, #fff3ea, #ffdcc7); padding: 3%; border-radius: 22px }
 .team-screens img { width: 100%; height: auto; border-radius: 12px; box-shadow: 0 5px 14px #692b0c15 }
+#review figure { margin: 40px auto 0; text-align: center }
+#review picture { background: linear-gradient(120deg, #fff3ea, #ffdcc7); box-shadow: none; padding: 3% }
+#review .story { margin: 32px 0 0 }
+#review h3 + p { margin-top: 8px }
 #team figcaption { text-align: center }
 @media (max-width: 1050px) {
   .hero::after { background-size: 100% auto; background-position: center 65px }
@@ -89,7 +93,7 @@ p code { overflow-wrap: anywhere }
   .intro p { max-width: 545px }
 }
 @media (max-width: 880px) {
-  .team-story { grid-template-columns: 1fr; gap: 14px; margin-bottom: 22px }
+  .story { grid-template-columns: 1fr; gap: 14px; margin-bottom: 22px }
   header, footer { flex-wrap: wrap; justify-content: space-between; padding-block: 14px }
   nav { order: 1; width: 100%; justify-content: space-between }
   .split, ol { grid-template-columns: minmax(0, 1fr); gap: 28px }
@@ -99,6 +103,7 @@ p code { overflow-wrap: anywhere }
   footer { padding-block: 28px }
 }
 @media (max-width:650px) {
+  #review figure { max-width: 420px; margin-top: 24px }
   .team-screens { grid-template-columns: 1fr; width: min(100%, 375px); margin: auto }
   .team-screens img:first-child { display: none }
   h1 { font-size: clamp(35px, 9.6vw, 56px); margin-block: 17px }

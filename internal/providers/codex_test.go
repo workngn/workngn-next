@@ -41,7 +41,13 @@ func TestReviewConsent(t *testing.T) {
 	if err != nil || !p.Ready || !strings.Contains(p.Prompt, ticket.Description) || strings.Contains(p.Account, "private") {
 		t.Fatal(p, err)
 	}
-	ok := Consent{Scope: p.Scope, Approved: true}
+	sent := 0
+	ok := Consent{Scope: p.Scope, Approved: true, OnDispatch: func() { sent++ }}
+	expired := ok
+	expired.ExpiresAt = time.Now().Add(-time.Second)
+	if _, err := c.Generate(ctx, ticket, expired); !errors.Is(err, errConsent) {
+		t.Fatal("expired request sent")
+	}
 	for _, consent := range []Consent{{}, {Approved: true}, {Scope: p.Scope}} {
 		if _, err := c.Generate(ctx, ticket, consent); err == nil {
 			t.Fatal("consent missing")
@@ -56,7 +62,7 @@ func TestReviewConsent(t *testing.T) {
 		t.Fatal("sent prompt early")
 	}
 	got, err := c.Generate(ctx, ticket, ok)
-	if got != "Brief text." || err != nil {
+	if got != "Brief text." || err != nil || sent != 1 {
 		t.Fatal(got, err)
 	}
 }

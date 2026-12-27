@@ -437,6 +437,9 @@ func (a *app) snapshot(ctx context.Context, p project, unlocked bool) any {
 	status := a.codex.status
 	if !owner {
 		status = readiness{Enabled: status.Enabled}
+	} else if s := a.codex.requests; s.Limit > 0 {
+		status.RequestLimit = s.Limit
+		status.RemainingRequests = new(s.Limit - s.Sent)
 	}
 	a.mu.RUnlock()
 	visible := make([]any, 0, len(tickets))

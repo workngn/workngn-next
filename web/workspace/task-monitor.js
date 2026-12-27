@@ -1,3 +1,4 @@
+import { matchesCount } from "./request-limit.js";
 import { html } from "./ui.js";
 
 // Approval identifiers remain in this window. The server independently
@@ -44,7 +45,8 @@ export class TaskMonitor {
     if (!state.codex?.unlocked || !state.codex.ready || state.reviewAvailable) this.clear();
     const saved = this.held.get(item.id);
     if (!saved) return;
-    if (Date.parse(saved.preview.expiresAt) > Date.now() && saved.context === this.context(state, item)) {
+    if (Date.parse(saved.preview.expiresAt) > Date.now() && matchesCount(state.codex, saved.preview) &&
+        saved.context === this.context(state, item)) {
       return saved.preview;
     }
     this.discard(item.id);
