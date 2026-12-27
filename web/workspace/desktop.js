@@ -7,7 +7,8 @@ export function desktopHandlers(win = globalThis.window) {
   const handlers = win.webkit?.messageHandlers;
   if (typeof handlers?.workngnSetup?.postMessage !== "function") return null;
   const team = typeof handlers.workngnTeam?.postMessage === "function" ? handlers.workngnTeam : undefined;
-  return { setup: handlers.workngnSetup, owner: handlers.workngnOwner, team };
+  const copy = typeof handlers.workngnCopyTicket?.postMessage === "function" ? handlers.workngnCopyTicket : undefined;
+  return { copy, setup: handlers.workngnSetup, owner: handlers.workngnOwner, team };
 }
 
 export async function ownerResponse(owner, path, payload, workspaceID = "") {

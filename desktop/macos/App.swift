@@ -248,6 +248,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         configuration.websiteDataStore = .nonPersistent()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         let controller = configuration.userContentController
+        controller.addScriptMessageHandler(self, contentWorld: .page, name: "workngnCopyTicket")
         controller.addScriptMessageHandler(self, contentWorld: .page, name: "workngnTeam")
         controller.addScriptMessageHandler(self, contentWorld: .page, name: "workngnSetup")
         if owner != nil {
@@ -585,6 +586,39 @@ extension App: WKScriptMessageHandlerWithReply {
               child?.isRunning == true, origin.permits(web.url), message.frameInfo.isMainFrame,
               source.protocol == "http", source.host == "127.0.0.1", source.port == origin.url.port else {
             replyHandler(nil, "This workspace is no longer available.")
+            return
+        }
+        if message.name == "workngnCopyTicket", let copy = TicketCopy(message.body) {
+            guard !prompting, !quitting, window.attachedSheet == nil,
+                  let checkout, let target = checkout.importTarget, let activeURL = web.url,
+                  activeURL.fragment?.split(separator: "/").prefix(2) == ["item", Substring(copy.id)] else {
+                replyHandler("unavailable", nil)
+                return
+            }
+            prompting = true
+            Task { [self] in
+                defer { prompting = false }
+                let current = {
+                    !self.quitting && !self.personalClosed && self.child?.isRunning == true &&
+                    web === self.window.contentView && web.url == activeURL &&
+                    self.checkout === checkout && checkout.importTarget?.owner === target.owner
+                }
+                do {
+                    let result = try await copy.run(from: origin, into: target, current: current) { projects in
+                        await copy.choose(in: window, path: target.path, projects: projects)
+                    }
+                    guard current() else { throw TicketCopy.Failure.changed }
+                    if let result {
+                        let status = NSAlert()
+                        status.messageText = result
+                        status.addButton(withTitle: "OK")
+                        _ = await status.beginSheetModal(for: window)
+                    }
+                    replyHandler("finished", nil)
+                } catch {
+                    replyHandler("check", nil)
+                }
+            }
             return
         }
         if message.name == "workngnTeam", message.body as? [String: String] == ["action": "open"] {

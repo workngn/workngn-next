@@ -258,6 +258,7 @@ func (a *app) handler(authority string) http.Handler {
 		mux.HandleFunc("POST /api/workspace/items/{id}/handoff", a.personalHandoff)
 	} else {
 		if a.desktop && a.handoffKey != [32]byte{} {
+			mux.HandleFunc("POST /api/desktop/import", a.importTicket)
 			mux.HandleFunc("POST /api/tickets/{id}/handoff", a.fileHandoff)
 			if a.codex.cli.Binary != "" {
 				mux.HandleFunc("POST /api/tickets/{id}/edit", a.selectLinkedEdit)

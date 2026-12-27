@@ -44,6 +44,16 @@ Only one checkout opens at a time. Close its window before choosing another fold
 
 If opening fails, close the Git window and try the checkout root again. For a busy checkout, close the other Workngn session using it first. If Git is unavailable, install Apple’s Command Line Tools and reopen the checkout. The personal workspace works without Git.
 
+### Copy a personal ticket to a checkout project
+
+1. Open a trusted checkout. In **Git Review**, choose **Project workspace** and create a project if needed. Keep both windows open.
+2. In the original personal window, save the ticket and select **Copy to checkout…**. Choose a destination project, then **Review Copy**. Check the resolved checkout path, project, title and full description. Anyone with access to that project can read the copy. Leave out secrets and remove any private text quoted from a conversation.
+3. Choose **Copy Ticket** to create an unassigned, normal-priority backlog ticket. The confirmation shows its new ID. Open **Project workspace** in Git Review and select that project. If the list has filters, clear them. Creating a Git review is a later, separate choice.
+
+Only the saved title and description transfer. No source link, messages, profile, assignment, results or drafts transfer. No branch, commit, agent request or publication starts. Editing one ticket later leaves the other unchanged. Copies have their own local numbers, which can match a number in another workspace. Replies cannot be sent back to the personal conversation.
+
+Cancel either sheet to leave both tickets untouched. If the ticket or checkout changed, refresh before reviewing again. On an uncertain result, check the destination first. An identical title and description in that project block a duplicate even after restart. Changing either text allows a separate copy. This action is available only from the Mac personal window, outside restored copies, team windows and ordinary browsers.
+
 ### Link a project ticket to Git
 
 1. Open **Project workspace** from Git review. Create a project ticket from a message or reply if you want to report back to that thread. Personal tickets stay separate.
