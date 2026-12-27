@@ -59,7 +59,7 @@ func readArchive(ctx context.Context, tx pgx.Tx, dir string) error {
 	}
 	version, _, _ := strings.Cut(string(raw), "\n")
 	const previous = "workngn-local-1-pg19-schema15"
-	if version != localVersion && version != previous {
+	if version != localVersion && version != previous && version != "workngn-local-1-pg19-schema16" {
 		return errUnsafe
 	}
 	fmt.Fprintln(&manifest, version)

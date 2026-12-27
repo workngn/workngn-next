@@ -228,6 +228,8 @@ func (a API) execute(ctx context.Context, session Session, path string, in map[s
 			before = v
 		}
 		return a.Store.Checklists(ctx, session, target, before)
+	case "/api/ownership/review", "/api/ownership/offer", "/api/ownership/accept", "/api/ownership/decline", "/api/ownership/cancel":
+		return a.Store.ownership(ctx, session, path, in)
 	case "/api/account/export":
 		limit, err := strconv.Atoi(in["limit"])
 		if !fields(in, "workspaceID", "afterChannelID", "afterMessageID", "limit") ||

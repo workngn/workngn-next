@@ -243,3 +243,37 @@ history and inaccessible direct messages. Backups and stored records
 have no automatic erasure schedule. Operators with database or backup
 access may still read these records. No external sign-in account or
 personal workspace changes. A closed account cannot download exports.
+
+## Transfer workspace ownership
+
+Migration 017 enables these same-origin, authenticated POSTs. Every
+request includes `workspaceID`. Use workspace-local member references
+from the directory. Do not send provider identifiers.
+
+- `/api/ownership/review` also takes `memberID`. Pass an empty string
+  to check for an existing offer. A member sees `incoming` or `none`.
+  An owner sees `choose`, `outgoing` or `busy` if another owner has an
+  offer in progress. Viewers see `none`. To review a new offer, the
+  owner passes the active member’s reference and receives `proposed`.
+- Only `proposed`, `incoming` and `outgoing` reviews return more than
+  `state`. Compare `name`, `workspaceID`, `ownerID`, `ownerName`,
+  `memberID` and `memberName` before making a decision. An existing
+  offer includes `expiresAt`. Keep the session-bound `confirmation`
+  in memory only. It expires at `confirmBefore` within two minutes.
+  Opening another ownership review replaces it across this session.
+- Send only `workspaceID` and `confirmation` to the decision route.
+  The owner uses `/api/ownership/offer` to send or
+  `/api/ownership/cancel` to withdraw. The recipient uses
+  `/api/ownership/decline` or `/api/ownership/accept`. Success returns
+  an empty JSON object. A stale or invalid review returns 403. Check
+  the current offer and roles before retrying any uncertain action.
+
+One offer per workspace may remain active for 24 hours, including
+through sign-out. The database rechecks roles, display names, membership
+revision and the exact offer under a workspace lock. Either party’s
+removal, role change, display name change or account closure invalidates
+the offer. Acceptance promotes the recipient and demotes the sender in
+one transaction and revokes pending invitations issued by that sender
+in this workspace. No other owner loses access. Membership periods and
+direct messages continue. Exclude ownership offers and sessions from
+backup recovery.

@@ -105,7 +105,7 @@ func TestTicketFromMessage(t *testing.T) {
 	}
 	alternate := otherIssuerSession(t, identity)
 	dump := filepath.Join(dir, "tickets.dump")
-	tool(t, "pg_dump", "-h", dir, "-U", "fixture", "-Fc", "--exclude-table-data=hosted.sessions", "--exclude-table-data=hosted.memberships", "--exclude-table-data=hosted.invitations", "--exclude-table-data=hosted.invite_requests", "-f", dump, "staging")
+	tool(t, "pg_dump", "-h", dir, "-U", "fixture", "-Fc", "--exclude-table-data=hosted.sessions", "--exclude-table-data=hosted.memberships", "--exclude-table-data=hosted.invitations", "--exclude-table-data=hosted.invite_requests", "--exclude-table-data=hosted.ownership_offers", "-f", dump, "staging")
 	checkOutcome(t, s.RemoveMember(ctx, owner, a, guest), nil)
 	_, err = s.TicketSource(ctx, second, target)
 	checkOutcome(t, err, hosted.ErrDenied)

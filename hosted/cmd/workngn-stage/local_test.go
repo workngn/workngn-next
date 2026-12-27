@@ -190,8 +190,8 @@ func TestLocalStorageGates(t *testing.T) {
 	stage(true, "open")
 	modify("DO $$ BEGIN IF EXISTS (SELECT FROM hosted.sessions WHERE active) THEN RAISE EXCEPTION 'active'; END IF; END $$; GRANT workngn_identity TO app")
 	stage(false, "open")
-	modify("REVOKE workngn_identity FROM app; INSERT INTO hosted.schema_version VALUES(17)")
+	modify("REVOKE workngn_identity FROM app; INSERT INTO hosted.schema_version VALUES(18)")
 	stage(false, "open")
-	modify("DELETE FROM hosted.schema_version WHERE version=17")
+	modify("DELETE FROM hosted.schema_version WHERE version=18")
 	stage(true, "open")
 }

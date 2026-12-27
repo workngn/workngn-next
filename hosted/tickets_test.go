@@ -35,7 +35,7 @@ func TestPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	dump := filepath.Join(dir, "private.dump")
-	tool(t, "pg_dump", "-h", dir, "-U", "fixture", "-Fc", "--exclude-table-data=hosted.sessions", "--exclude-table-data=hosted.memberships", "--exclude-table-data=hosted.invitations", "--exclude-table-data=hosted.invite_requests", "-f", dump, "staging")
+	tool(t, "pg_dump", "-h", dir, "-U", "fixture", "-Fc", "--exclude-table-data=hosted.sessions", "--exclude-table-data=hosted.memberships", "--exclude-table-data=hosted.invitations", "--exclude-table-data=hosted.invite_requests", "--exclude-table-data=hosted.ownership_offers", "-f", dump, "staging")
 	executeSQL(t, original, "UPDATE hosted.memberships SET active=false WHERE user_id='retired'; UPDATE hosted.invitations SET status='revoked'")
 	t.Run("staging", func(t *testing.T) { exercise(t, original, runtime) })
 	executeSQL(t, admin, "CREATE DATABASE restored OWNER migrator")

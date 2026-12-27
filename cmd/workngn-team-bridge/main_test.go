@@ -64,7 +64,7 @@ func TestDestination(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.client.CloseIdleConnections()
-	for _, path := range []string{"/api/workspaces/list?x", "/api/runners/approve", "/api/account/export", "/api/account/review", "/api/account/close", "/stage/pair", "/api/workspace", "//other.invalid", "/api/../api/workspaces/list"} {
+	for _, path := range []string{"/api/workspaces/list?x", "/api/runners/approve", "/api/account/export", "/api/account/review", "/api/account/close", "/api/ownership/review", "/api/ownership/accept", "/api/ownership/offer", "/api/ownership/decline", "/api/ownership/cancel", "/stage/pair", "/api/workspace", "//other.invalid", "/api/../api/workspaces/list"} {
 		if c.post(t.Context(), request{Path: path, Body: "{}", CSRF: strings.Repeat("a", 43)}).Status != 503 {
 			t.Fatal("accepted invalid request")
 		}
