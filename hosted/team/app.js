@@ -9,13 +9,14 @@ let csrf, space, channel, channels, messages, busy = false, generation = 0;
 
 // The server remains the authority on every operation. Never use names,
 // invitation references or ticket IDs as grants.
-async function post(path, data = {}) {
+async function post(path, data = {}, stop) {
   const start = generation;
   const headers = { "Content-Type": "application/json" };
   if (csrf) headers["X-Workngn-CSRF"] = csrf;
+  const timeout = AbortSignal.timeout(16000);
   const res = await fetch("/api/" + path, {
     method: "POST", headers, body: JSON.stringify(data), credentials: "same-origin",
-    mode: "same-origin", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(16000),
+    mode: "same-origin", cache: "no-store", redirect: "error", signal: stop ? AbortSignal.any([timeout, stop]) : timeout,
   });
   if (start !== generation) throw Error("View changed");
   if (!res.ok) throw res.status;
@@ -399,8 +400,74 @@ function profile(members) {
   return [editor, node("h3", "Current members"), node("p", "People choose their own names. A display name does not verify identity."), directory];
 }
 
+function exportPanel() {
+  const section = node("section", undefined, "contributions");
+  const label = "Download my contributions";
+  const pageSize = 25;
+  const maxBytes = 64 * 1024 * 1024;
+  const save = node("button", label);
+  save.type = "button";
+  let controller;
+  save.onclick = () => {
+    if (controller) return controller.abort();
+    action(async () => {
+      controller = new AbortController();
+      save.textContent = "Cancel download";
+      const stamp = generation;
+      const cursor = { workspaceID: space, afterChannelID: "", afterMessageID: "", limit: String(pageSize) };
+      const parts = [];
+      let count = 0, size = 2; // Closing bracket and brace.
+      try {
+        while (true) {
+          notice("Preparing download · " + count + " messages collected");
+          const { name, messages } = await post("account/export", cursor, controller.signal);
+          if (controller.signal.aborted || stamp !== generation) break;
+          const prefix = count === 0 ? '{"name":' + JSON.stringify(name) + ',"messages":[' :
+            (messages.length ? "," : "");
+          const chunk = new Blob([prefix, messages.map(row => JSON.stringify(row)).join(",")]);
+          size += chunk.size;
+          if (size > maxBytes) {
+            notice("This export exceeds the browser’s 64 MB limit. No file was created.", true);
+            return;
+          }
+          parts.push(chunk);
+          count += messages.length;
+          if (messages.length < pageSize) break;
+          const last = messages.at(-1);
+          cursor.afterChannelID = last.channelID;
+          cursor.afterMessageID = last.id;
+        }
+
+        // Recheck even after a successful last page. Access might have
+        // changed while the response was in transit.
+        if (controller.signal.aborted || !await access(stamp)) return;
+        if (controller.signal.aborted || stamp !== generation) return;
+        const file = new Blob([...parts, "]}"], { type: "application/json" });
+        const link = node("a");
+        link.download = "workngn-contributions.json";
+        link.href = URL.createObjectURL(file);
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+        notice("Download requested · " + count + (count === 1 ? " message" : " messages"));
+      } catch (error) {
+        if (error === 403) throw error;
+        if (stamp === generation) notice("Download interrupted. No file was created. Try again.", true);
+      } finally {
+        if (controller.signal.aborted && stamp === generation) notice("Download canceled.");
+        controller = undefined;
+        save.textContent = label;
+      }
+    });
+  };
+  section.append(node("h3", "Your contributions"),
+    node("p", "Save your display name, posts and replies from “" + membership.name + "” as JSON. Tickets and other people’s messages are excluded."),
+    node("small", "Messages load in batches. New posts may be missed while you download. Keep the file private."),
+    save);
+  return section;
+}
+
 async function people() {
-  const panel = screen("People", node("h2", membership.name), ...profile(await roster()));
+  const panel = screen("People", node("h2", membership.name), ...profile(await roster()), exportPanel());
   sidebar();
   if (membership.role !== "owner") return;
   const recipient = () => [field("recipientIssuer", "Identity issuer"), field("recipientID", "Recipient ID")];

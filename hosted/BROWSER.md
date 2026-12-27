@@ -24,6 +24,14 @@ These names are voluntary and unverified. Leave out email addresses and private 
 
 The directory and conversations update when names change. Open **Tickets** or reload a ticket to refresh names in assignments and history. Matching names include a short reference. People without names have a role and reference. Removed members leave the directory and their old messages show **Former member**.
 
+## Download your contributions
+
+Open **People** in a workspace and choose **Download my contributions**. Owners, members and viewers can save their own display name, posts and replies as `workngn-contributions.json`. The file excludes tickets and other people’s messages. Protect it like any other copy of your conversations.
+
+The browser reads up to 25 messages at a time. New posts in channels it has already read can be missed. Start a fresh download if you need to include them. **Cancel download** discards the collected pages. The browser checks access once more before requesting the download. An interrupted transfer, loss of access or a file over 64 MiB stops preparation without offering a partial file. Losing access later cannot recall a file you already saved.
+
+The [staging export protocol](HTTP.md#export-your-contributions) describes the fields and page cursors.
+
 ## Check workspace usage
 
 As an owner, open **People → View usage**. Use **Refresh usage** to get a new snapshot without clearing your invitation draft. Only owners see this summary. It counts active seats and current records in this workspace. Messages and replies are counted separately.
@@ -57,6 +65,7 @@ The walkthrough configures a two-seat example plan only in its test database. Th
 4. Both people choose **Make ticket** on the same reply and review the proposed text. The first save creates one ticket. The other person keeps their draft and can open the existing ticket. **Tickets** lists both linked and standalone tickets. **Open conversation** returns to the exact source in the thread.
 5. Both edit the same standalone ticket. Each save requires the version originally read. If a teammate saved first, the editor displays the latest saved text beside the unsaved draft. Compare and adjust the draft before choosing **Save reviewed changes**. The same check applies again on every save.
 6. Both people change the same ticket’s details and review a conflict. They combine filters and inspect activity.
-7. The owner confirms removal. The member loses the open view and the workspace disappears from the directory. A new invitation as a viewer restores read access only. They check that a second workspace can reuse the same ticket ID with independent details and history. Both people sign out.
+7. Save your contributions and inspect the JSON. Check that a viewer can export only their own contributions. Cancel a download during its second batch and retry after an interrupted request.
+8. The owner confirms removal while another member window is preparing a download. No file is offered. The member loses the open view and the workspace disappears from the directory. A new invitation as a viewer restores read access only. They check that a second workspace can reuse the same ticket ID with independent details and history. Both people sign out.
 
 Use the channel selector on narrow screens. Enter sends a message and Shift+Enter adds a line break. Workspace changes, sign-out and reload discard unsaved text.
