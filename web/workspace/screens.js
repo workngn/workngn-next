@@ -162,8 +162,10 @@ export function details(state, project, item, board) {
     <dl>
       <div><dt>Status</dt><dd>${badge(item.status)}</dd></div>
       <div><dt>Priority</dt><dd class="priority ${item.priority}">${priorities[item.priority]}</dd></div>
-      <div><dt>Assigned to</dt><dd>${agentName(state, item.assigneeID)}</dd></div>
+      <div><dt>Assigned to</dt><dd id="ticket-assignee-name" tabindex="-1">${agentName(state, item.assigneeID)}</dd></div>
     </dl>
+    ${!state.reviewAvailable && !state.agents.length && !item.assigneeID && item.status !== "done" ?
+      html`<button data-first-agent="${item.id}">${icon("agent")}Create and assign an agent…</button>` : ""}
     <h3>Description</h3><p>${item.description || "No description yet."}</p>
     ${source ? html`<h3>Original message</h3><blockquote>${source.body}</blockquote>
       <a class="back" href="#thread/${source.parentID || source.id}">Open thread in #${channel.name} ${icon("arrow")}</a>` : ""}

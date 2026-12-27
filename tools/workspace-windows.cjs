@@ -71,9 +71,68 @@ async function assignmentFocus(page) {
   assert.ok(await focused(page.locator("#heading")));
 }
 
-async function check(engine, width, tmp, binary) {
+// A new personal workspace has no profiles or provider connection.
+async function firstAgent(a, b, stale) {
+  const snapshot = () => a.evaluate(async () => (await fetch("/api/workspace")).json());
+  await a.locator(".composer textarea").fill("Summarize the design review");
+  await a.locator(".composer textarea").press("Enter");
+  await a.locator('[data-action="ticket"]').click();
+  await a.locator('dialog[open] [type="submit"]').click();
+  const create = a.locator("[data-first-agent]");
+  const dialog = a.locator(".agent-editor[open]");
+  await create.press("Enter");
+  await dialog.locator("[name=name]").fill("Discard me");
+  await a.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  assert.equal((await snapshot()).agents.length, 0);
+  await create.press("Enter");
+  await dialog.locator("[name=name]").fill("Mira");
+  await dialog.locator("[name=role]").fill("Editor");
+  const provider = dialog.locator("[name=provider]");
+  assert.equal(await provider.inputValue(), "");
+  await dialog.locator("button.primary").click();
+  assert.equal((await snapshot()).agents.length, 0);
+  await provider.selectOption("codex");
+  await dialog.locator("[name=instructions]").fill("Keep the answer short.");
+  assert(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
+  if (stale) {
+    await b.locator('.message a[href="#item/WNG-1"]').click();
+    await b.locator('[data-action="edit"]').click();
+    await b.locator('dialog[open] select[name="assigneeID"]').selectOption("me");
+    await b.locator('dialog[open] [type="submit"]').click();
+    await b.locator("#ticket-assignee-name").filter({ hasText: "You" }).waitFor();
+  } else {
+    await a.route("**/api/workspace/agents", route => route.abort(), { times: 1 });
+    await dialog.locator("button.primary").click();
+    await dialog.locator('[role="alert"]:visible').waitFor();
+    assert.equal(await dialog.locator("[name=name]").inputValue(), "Mira");
+  }
+  await dialog.locator("button.primary").evaluate(button => { button.click(); button.click(); });
+  if (stale) {
+    await dialog.getByText(/Agent saved/).waitFor();
+    assert(await dialog.locator("button.primary").isHidden());
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await a.locator("#ticket-assignee-name").filter({ hasText: "You" }).waitFor();
+  } else {
+    await a.locator("#ticket-assignee-name").filter({ hasText: "Mira" }).waitFor();
+    assert(await a.locator("#ticket-assignee-name").evaluate(el => el === document.activeElement));
+    await a.locator(".task").waitFor();
+  }
+  assert.equal(new URL(a.url()).hash, "#item/WNG-1");
+  await a.reload();
+  await a.locator(".detail").waitFor();
+  const saved = await snapshot();
+  assert.equal(saved.agents.length, 1);
+  assert.equal(saved.agents[0].provider, "codex");
+  assert.equal(saved.items[0].assigneeID, stale ? "me" : saved.agents[0].id);
+  assert.equal(saved.taskResults.length, 0);
+  assert.equal(saved.messages.length, 1);
+  assert.equal(await create.count(), 0);
+}
+
+async function check(engine, width, tmp, binary, scenario = "windows") {
   const browser = await engine.launch();
-  const proc = spawn(binary, ["-desktop", "-listen", "127.0.0.1:0", "-data", path.join(tmp, engine.name())],
+  const proc = spawn(binary, ["-desktop", "-listen", "127.0.0.1:0", "-data", path.join(tmp, engine.name() + "-" + scenario)],
     { cwd: tmp, env: { HOME: tmp, PATH: tmp }, timeout: 60000 });
   const stopped = once(proc, "exit");
   try {
@@ -93,6 +152,12 @@ async function check(engine, width, tmp, binary) {
     await a.locator(".welcome input").press("Enter");
     const editor = b.locator(".composer textarea");
     await editor.waitFor();
+    if (scenario !== "windows") {
+      await firstAgent(a, b, scenario === "stale");
+      assert.deepEqual(errors, []);
+      console.log(engine.name(), scenario, "assignment passed");
+      return;
+    }
     const send = async text => {
       await a.locator(".composer textarea").fill(text);
       await a.locator(".composer textarea").press("Enter");
@@ -161,8 +226,10 @@ async function main() {
   try {
     const binary = path.join(tmp, "server");
     execFileSync("go", ["build", "-o", binary, "."]);
-    await check(chromium, 1280, tmp, binary);
-    await check(webkit, 390, tmp, binary);
+    for (const scenario of ["first", "stale", "windows"]) {
+      await check(chromium, 1280, tmp, binary, scenario);
+      await check(webkit, 390, tmp, binary, scenario);
+    }
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
