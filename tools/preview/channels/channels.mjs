@@ -32,9 +32,9 @@ export function prepare(input, checks, exists) {
   return exists(name) ? null : name
 }
 
-function git(dir, ...args) {
+export function git(dir, ...args) {
   return execFileSync('git', ['--no-replace-objects', ...args], {
-    cwd: dir, encoding: 'utf8',
+    cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '', GIT_TERMINAL_PROMPT: '0' }
   }).trimEnd()
 }
