@@ -27,19 +27,31 @@ func (a *app) desktopDraft(ctx context.Context, key string, selection draftSelec
 	})
 }
 
-func (a *app) reserveDraft(key string, s draftSelection, run func(publish.Owner, os.FileInfo) (publish.Receipt, error)) (publish.Receipt, error) {
+// Call under mu. The saved typed ticket decides eligibility, independently
+// of any WebKit fields, rendered preview text or chosen destination.
+func (a *app) draftEligible(key string, s draftSelection) bool {
 	digest := sha256.Sum256([]byte(key))
 	if !a.desktop || a.repo == "" || s.workspaceID != a.workspaceID || len(key) != 64 || subtle.ConstantTimeCompare(a.handoffKey[:], digest[:]) != 1 {
-		return publish.Receipt{}, errDraftContext
+		return false
 	}
+	return a.sameFolders() && a.sameSnapshot("state.json", a.last) && s.commit != "" && slices.ContainsFunc(a.tickets, func(t ticket) bool {
+		return t.Files == nil && t.ID == s.ticketID && t.Status == "accepted" && t.Commit == s.commit
+	})
+}
+
+func (a *app) inspectDraft(key string, s draftSelection) bool {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return !a.publishing && a.draftEligible(key, s)
+}
+
+func (a *app) reserveDraft(key string, s draftSelection, run func(publish.Owner, os.FileInfo) (publish.Receipt, error)) (publish.Receipt, error) {
 	if !a.worker.TryLock() {
 		return publish.Receipt{}, errPublishing
 	}
 	defer a.worker.Unlock()
 	a.mu.Lock()
-	if !a.sameFolders() || !a.sameSnapshot("state.json", a.last) || s.commit == "" || !slices.ContainsFunc(a.tickets, func(t ticket) bool {
-		return t.ID == s.ticketID && t.Status == "accepted" && t.Commit == s.commit
-	}) {
+	if !a.draftEligible(key, s) {
 		a.mu.Unlock()
 		return publish.Receipt{}, errDraftContext
 	}

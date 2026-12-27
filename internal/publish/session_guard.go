@@ -75,6 +75,9 @@ func (o Owner) capture(ctx context.Context, child bool) (*capture, error) {
 	if err := view.verify(ctx, true); err != nil {
 		return nil, err
 	}
+	if view.accepted.codexFiles != nil {
+		return nil, errCoordinated
+	}
 	if err := view.Publisher.validate(view.accepted); err != nil {
 		return nil, err
 	}
