@@ -59,6 +59,7 @@ Success returns HTTP 200. A dash in the response column means an empty object.
 | `/api/messages/list` | `workspaceID`, `channelID`, `after`, `limit` | `messages` |
 | `/api/tickets/from-message` | `workspaceID`, `channelID`, `messageID`, `body` | `ticket` |
 | `/api/tickets/list` | `workspaceID`, `after`, `limit` | `tickets` |
+| `/api/tickets/list` | `workspaceID`, `channelID`, `after`, `limit` | `tickets` with channel link summaries |
 | `/api/tickets/source` | `workspaceID`, `ticketID` | `channel`, `message`, `root` |
 | `/api/members/directory` | `workspaceID`, `after`, `limit` | `members` |
 | `/api/members/name` | `workspaceID`, `name`, `expectedName` | `id`, `name`, `role`, `self` |
@@ -86,6 +87,8 @@ All active workspace roles can list channels and messages. Pages are oldest firs
 Owners and members can turn a message or reply into a ticket. Send the reviewed ticket text as `body` (1 to 32,768 UTF-8 bytes, excluding blank inputs). A source can have only one ticket. If another writer created it first or a request ended without confirmation, refresh the ticket list before retrying. The service never replaces that writer’s text during creation.
 
 Any active member, including a viewer, can list tickets using the same pagination fields as channels. Ticket objects contain `id`, `body`, `version`, `status`, `priority`, `assigneeID`, `channelID` and `messageID`. The last two are empty for independent tickets. Use `/api/tickets/source` with a linked ticket ID to read the channel, original message and top-level thread message. For a top-level source, `message` and `root` are identical. Edits keep the original link.
+
+Include `channelID` to list only tickets linked to posts and replies in that channel. Each entry has `id`, `messageID`, `status` and `excerpt` (the first 96 characters of the ticket text). Use the last ticket ID as `after` within the same workspace and channel. Refresh from the start to see changes to earlier tickets. Opening the ticket requires a fresh authorized read. Direct conversations cannot be used as channels.
 
 ### Direct messages
 

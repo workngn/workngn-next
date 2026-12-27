@@ -1221,8 +1221,7 @@ function triage(ticket, current, people, draft) {
 async function makeTicket(msg) {
   const origin = channel;
   const source = { workspaceID: space, channelID: origin.id, messageID: msg.id };
-  const existing = async () => (await list("tickets", space))
-    .find(item => item.channelID === origin.id && item.messageID === msg.id);
+  const existing = async () => (await channelLinks(origin.id)).get(msg.id);
   const known = await existing();
   if (known) return readTicket(known);
   const editor = form([field("body", "Ticket text", 32768, msg.body)], "Create ticket", async data => {
@@ -1562,6 +1561,11 @@ async function refreshDirect(chat) {
   drawDirectChat(chat, peer, members, labels, visible, received.length > 0);
 }
 
+async function channelLinks(channelID) {
+  const links = await list("tickets", space, channelID);
+  return new Map(links.map(link => [link.messageID, link]));
+}
+
 function drawMessages() {
   const history = $("messages");
   const wasAtBottom = history.scrollHeight - history.scrollTop - history.clientHeight < 6;
@@ -1575,7 +1579,15 @@ function drawMessages() {
   function line(msg) {
     const article = messageRow(msg, authors.get(msg.authorID) || "Former member", Boolean(msg.parentID));
     article.id = "message-" + msg.id;
-    if (membership.role !== "viewer") {
+    article.tabIndex = -1;
+    const ticket = channel.links.get(msg.id);
+    if (ticket) {
+      const open = button(undefined, () => readTicket(ticket), "linked-ticket");
+      open.id = "make-" + msg.id;
+      open.append(icon("ticket"), node("span", "Open ticket · " + statuses.get(ticket.status)),
+        node("bdi", ticket.excerpt));
+      article.append(open);
+    } else if (membership.role !== "viewer") {
       const create = button("Make ticket", () => makeTicket(msg));
       create.id = "make-" + msg.id;
       article.append(create);
@@ -1637,11 +1649,12 @@ function composer(parent) {
 
 async function openChannel(entry, targetID) {
   const result = await list("messages", space, entry.id);
+  const links = await channelLinks(entry.id);
   authors = memberLabels(await roster());
   screen("# " + entry.name);
   $("search").hidden = false;
   $("refresh").hidden = false;
-  channel = entry;
+  channel = { ...entry, links };
   messages = result;
   view.className = "chat";
   const history = node("div");
@@ -1655,7 +1668,6 @@ async function openChannel(entry, targetID) {
   drawMessages();
   const target = targetID && $("message-" + targetID);
   if (target) {
-    target.tabIndex = -1;
     target.focus();
     target.scrollIntoView({ block: "center" });
   }
@@ -1881,6 +1893,9 @@ async function refresh() {
     if (direct) await refreshDirect(direct);
     if (ticketView?.panel.isConnected) await ticketView.update();
     const received = channel ? await list("messages", space, channel.id, messages.at(-1)?.id) : [];
+    // Older posts can acquire a ticket or a new status without a new message.
+    // Recheck membership after the link pages and before rendering them.
+    const links = channel ? await channelLinks(channel.id) : null;
     const active = channel || $("roster") ? await roster() : null;
     if (stamp !== generation) return;
     if (active && $("roster")) drawMembers($("roster"), active);
@@ -1891,7 +1906,12 @@ async function refresh() {
       authors = updated;
     }
     if (added.length) { channels.push(...added); sidebar(); }
-    if (received.length || renamed) { messages.push(...received); drawMessages(); }
+    const changed = links && (links.size !== channel.links.size || Array.from(links.values()).some(link => {
+      const old = channel.links.get(link.messageID);
+      return old?.id !== link.id || old.status !== link.status || old.excerpt !== link.excerpt;
+    }));
+    if (changed) channel.links = links;
+    if (received.length || renamed || changed) { messages.push(...received); drawMessages(); }
   } catch {
     if (stamp === generation && direct) closeDirect();
     if (await access(stamp)) notice("Could not refresh the workspace. Try again.", true);

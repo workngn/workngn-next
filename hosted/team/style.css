@@ -135,6 +135,8 @@ header h1:focus { outline: none }
 .message button { padding: 4px 8px; color: var(--muted); background: transparent; border-color: transparent; font-size: 13px }
 .message button:first-of-type { margin-left: -8px }
 .message button:hover { color: #252833; background: #f4f5f7; border-color: var(--line) }
+.message button.linked-ticket { display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; gap: 3px 8px; max-width: 100%; margin: 7px 0; padding: 8px 12px; color: #934022; border-color: #efd9cf; background: #fff8f4; text-align: left }
+.linked-ticket bdi { grid-column: 2; color: #212328; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 .reply { border-left: 2px solid var(--line); padding: 6px 0 4px 53px; margin-top: 7px }
 .reply .avatar { top: 6px; left: 13px; width: 29px; height: 29px; border-radius: 9px; font-size: 12px }
 article:focus { outline: 2px solid #de5832; background: #fff5ef }

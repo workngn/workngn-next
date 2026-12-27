@@ -90,3 +90,33 @@ func (s Store) TicketSource(ctx context.Context, session Session, target hosted.
 		return src, err
 	})
 }
+
+// ChannelTicket is the small, read-only summary shown beside a source post.
+type ChannelTicket struct {
+	ID        string `json:"id"`
+	MessageID string `json:"messageID"`
+	Status    string `json:"status"`
+	Excerpt   string `json:"excerpt"`
+}
+
+func (s Store) ChannelTickets(ctx context.Context, session Session, space, channel, after string, limit int) ([]ChannelTicket, error) {
+	if channel == "" || limit < 1 || limit > 100 {
+		return nil, hosted.ErrDenied
+	}
+	return channelRequest(ctx, s, session, space, func(ctx context.Context, tx pgx.Tx, _ hosted.Role) ([]ChannelTicket, error) {
+		var position int64
+		if after == "" {
+			if err := tx.QueryRow(ctx, "SELECT 0 FROM hosted.channels WHERE workspace_id=$1 AND id=$2", space, channel).Scan(&position); err != nil {
+				return nil, err
+			}
+		} else if err := tx.QueryRow(ctx, "SELECT position FROM hosted.tickets WHERE workspace_id=$1 AND channel_id=$2 AND id=$3", space, channel, after).Scan(&position); err != nil {
+			return nil, err
+		}
+		rows, err := tx.Query(ctx, `SELECT id,message_id,status,left(body,96)
+ FROM hosted.tickets WHERE workspace_id=$1 AND channel_id=$2 AND position>$3 ORDER BY position LIMIT $4`, space, channel, position, limit)
+		if err != nil {
+			return nil, err
+		}
+		return pgx.CollectRows(rows, pgx.RowToStructByPos[ChannelTicket])
+	})
+}

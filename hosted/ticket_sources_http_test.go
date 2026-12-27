@@ -40,6 +40,11 @@ func TestLinkedTicketAPI(t *testing.T) {
 	if discovered["id"] != created["id"] || discovered["messageID"] != reply["id"] || discovered["channelID"] != channel || discovered["body"] != source["body"] {
 		t.Fatal("incorrect ticket discovery")
 	}
+	links := input{"workspaceID": space, "channelID": channel, "after": "", "limit": "10"}
+	result := second.post(t, "/api/tickets/list", links, 200)["tickets"].([]any)
+	if len(result) != 1 || len(result[0].(map[string]any)) != 4 || result[0].(map[string]any)["messageID"] != reply["id"] {
+		t.Fatal("incorrect channel ticket summary")
+	}
 	out := second.post(t, "/api/tickets/source", key, 200)
 	if out["channel"].(map[string]any)["id"] != channel || out["message"].(map[string]any)["id"] != reply["id"] || out["root"].(map[string]any)["id"] != message["id"] {
 		t.Fatal("incorrect source")
@@ -47,6 +52,7 @@ func TestLinkedTicketAPI(t *testing.T) {
 	first.post(t, "/api/members/remove", input{"workspaceID": space, "recipientIssuer": "test.provider", "recipientID": "second"}, 200)
 	second.post(t, "/api/tickets/source", key, 403)
 	second.post(t, "/api/tickets/list", list, 403)
+	second.post(t, "/api/tickets/list", links, 403)
 	first.post(t, "/api/sign-out", input{}, 200)
 	first.post(t, "/api/tickets/from-message", source, 403)
 }

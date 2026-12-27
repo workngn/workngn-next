@@ -88,6 +88,12 @@ The browser checks authorized pages when you submit. It does not send the search
 
 Closing the dialog, hiding the tab or losing workspace access clears the search. This staging approach may transfer many authorized records when a workspace grows. There is no separate search index.
 
+## Follow a ticket from a channel
+
+Choose **Make ticket** on a channel post or reply to review the text before creating a ticket. Once linked, the post or reply shows **Open ticket** with the current status and a short excerpt. Viewers can follow links too. Press Enter to open the ticket, then choose **Open conversation** to focus the original post or reply.
+
+Channel refreshes pick up new links and edits even without new messages. If someone creates a ticket while you are drafting one for the same post, choose **Open existing ticket** to see it. Your draft cannot overwrite it. Direct messages have no ticket links.
+
 ## Triage shared tickets
 
 Open **Tickets** and choose **List** or **Board**. The board groups cards by status, with each column stacked on a phone. Filter by status, priority and assignee together. Both views share the same filters. **Clear filters** shows all tickets. The active tab checks for changes every four seconds. **Refresh** checks immediately.
