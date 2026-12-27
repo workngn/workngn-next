@@ -33,7 +33,10 @@ export function prepare(input, checks, exists) {
 }
 
 function git(dir, ...args) {
-  return execFileSync('git', ['--no-replace-objects', ...args], {cwd:dir, encoding:'utf8'}).trimEnd()
+  return execFileSync('git', ['--no-replace-objects', ...args], {
+    cwd: dir, encoding: 'utf8',
+    env: { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '', GIT_TERMINAL_PROMPT: '0' }
+  }).trimEnd()
 }
 
 export function isFeature(sha, dir = '.', previous) {
