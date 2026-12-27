@@ -29,7 +29,7 @@ test("channel and thread have separate drafts and reply targets", () => {
   assert.match(thread, /thread draft/);
   assert.match(thread, /href="#item\/WNG-1"/);
   assert.doesNotMatch(thread, /data-action="ticket" data-id="M-2"/);
-  assert.match(String(details(state, project, item, false)), /href="#thread\/M-1"/);
+  assert.match(String(details(state, project, item, false)), /href="#thread\/M-1\/M-2\/source"/);
 });
 
 test("ticket title and options use escaped text and retain the current assignment", () => {
