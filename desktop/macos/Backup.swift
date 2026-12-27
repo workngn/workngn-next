@@ -15,10 +15,7 @@ enum WorkspaceBackup {
         let input = openat(root, "personal/personal.json", O_RDONLY | O_NOFOLLOW_ANY | O_NONBLOCK | O_CLOEXEC)
         guard input >= 0 else { throw errno == ENOENT ? Failure.empty : Failure.invalidSource }
         defer { close(input) }
-        var original = stat()
-        guard fstat(input, &original) == 0, original.st_mode & S_IFMT == S_IFREG,
-              original.st_uid == geteuid(), original.st_mode & 0o077 == 0, original.st_nlink == 1,
-              original.st_size > 0, original.st_size <= 128 << 20 else { throw Failure.invalidSource }
+        let original = try inspect(input)
         try validate(input, helper: helper)
 
         guard file.isFileURL, (file.host ?? "").isEmpty, file.pathExtension == "json",
@@ -61,6 +58,59 @@ enum WorkspaceBackup {
         _ = fsync(folder)
     }
 
+    struct Counts: Decodable, Equatable {
+        let messages, tickets, decisions: Int
+    }
+
+    static func check(home: URL, file: URL,
+                      helper: URL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/workngn")) throws -> Counts {
+        guard file.isFileURL, (file.host ?? "").isEmpty, file.pathExtension.lowercased() == "json",
+              !file.pathComponents.contains("..") else { throw Failure.invalidSource }
+        let folder = open(file.deletingLastPathComponent().path, O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
+        guard folder >= 0 else { throw Failure.invalidSource }
+        defer { close(folder) }
+        var volume = statfs()
+        guard fstatfs(folder, &volume) == 0, volume.f_flags & UInt32(MNT_LOCAL) != 0 else { throw Failure.invalidSource }
+        let support = home.appendingPathComponent("Library/Application Support/workngn-next")
+        let root = open(support.path, O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
+        if root >= 0 {
+            defer { close(root) }
+            try outsideSupport(folder, root)
+        } else if errno != ENOENT { throw Failure.invalidSource }
+
+        // Reject cloud placeholders and special files before opening the selection.
+        var selected = stat()
+        guard fstatat(folder, file.lastPathComponent, &selected, AT_SYMLINK_NOFOLLOW) == 0,
+              selected.st_mode & S_IFMT == S_IFREG, selected.st_flags & UInt32(SF_DATALESS) == 0 else {
+            throw Failure.invalidSource
+        }
+        let input = openat(folder, file.lastPathComponent, O_RDONLY | O_NOFOLLOW_ANY | O_NONBLOCK | O_CLOEXEC)
+        guard input >= 0 else { throw Failure.invalidSource }
+        defer { close(input) }
+        let original = try inspect(input)
+        guard sameFile(selected, original) else { throw Failure.busy }
+        let output = Pipe()
+        try validate(input, helper: helper, summary: output)
+        var current = stat()
+        guard fstatat(folder, file.lastPathComponent, &current, AT_SYMLINK_NOFOLLOW) == 0,
+              sameFile(original, current), current.st_size == original.st_size,
+              current.st_mtimespec.tv_sec == original.st_mtimespec.tv_sec,
+              current.st_mtimespec.tv_nsec == original.st_mtimespec.tv_nsec else { throw Failure.busy }
+        guard let data = try output.fileHandleForReading.read(upToCount: 256),
+              let counts = try? JSONDecoder().decode(Counts.self, from: data),
+              min(counts.messages, counts.tickets, counts.decisions) >= 0 else { throw Failure.invalidSource }
+        return counts
+    }
+
+    private static func inspect(_ input: Int32) throws -> stat {
+        var original = stat()
+        guard fstat(input, &original) == 0, original.st_mode & S_IFMT == S_IFREG,
+              original.st_uid == geteuid(), original.st_mode & 0o077 == 0, original.st_nlink == 1,
+              original.st_flags & UInt32(SF_DATALESS) == 0,
+              original.st_size > 0, original.st_size <= 128 << 20 else { throw Failure.invalidSource }
+        return original
+    }
+
     private static func sameFile(_ lhs: stat, _ rhs: stat) -> Bool {
         lhs.st_dev == rhs.st_dev && lhs.st_ino == rhs.st_ino
     }
@@ -85,13 +135,13 @@ enum WorkspaceBackup {
         throw Failure.destination
     }
 
-    private static func validate(_ fd: Int32, helper: URL) throws {
+    private static func validate(_ fd: Int32, helper: URL, summary: Pipe? = nil) throws {
         let process = Process()
         process.executableURL = helper
-        process.arguments = ["-validate-personal-backup"]
+        process.arguments = [summary == nil ? "-validate-personal-backup" : "-check-personal-backup"]
         process.environment = [:]
         process.standardInput = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
-        process.standardOutput = FileHandle.nullDevice
+        if let summary { process.standardOutput = summary } else { process.standardOutput = FileHandle.nullDevice }
         process.standardError = FileHandle.nullDevice
         let done = DispatchSemaphore(value: 0)
         process.terminationHandler = { _ in done.signal() }

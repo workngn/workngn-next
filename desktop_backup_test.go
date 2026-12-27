@@ -24,18 +24,20 @@ func TestDesktopBackup(t *testing.T) {
 	call(`{"action":"accept","approved":true,"resultID":"` + id + `"}`)
 	call(`{"action":"share","approved":true,"resultID":"` + id + `"}`)
 	raw, err := fixture.root.ReadFile("personal.json")
-	if err != nil || backupStatus(bytes.NewReader(raw)) != 0 {
+	var counts bytes.Buffer
+	if err != nil || backupStatus(bytes.NewReader(raw), &counts) != 0 || counts.String() != "{\"messages\":5,\"tickets\":1,\"decisions\":1}\n" {
 		t.Fatal("valid workspace rejected", err)
 	}
 	for _, bad := range [][]byte{nil, []byte("{}"), append(bytes.Clone(raw), raw...), bytes.Replace(raw, []byte(`"repo":""`), []byte(`"repo":"checkout"`), 1), bytes.Replace(raw, []byte(`"version":1`), []byte(`"version":1,"unexpected":"private"`), 1), bytes.Replace(raw, []byte("Choose a venue"), []byte("different"), 1)} {
-		if backupStatus(bytes.NewReader(bad)) != 1 {
+		counts.Reset()
+		if backupStatus(bytes.NewReader(bad), &counts) != 1 || counts.Len() != 0 {
 			t.Fatal("accepted invalid snapshot")
 		}
 	}
 	busy := fixture.workspace.data
 	busy.TaskResults = []taskResult{{ID: "running", ItemID: "WNG-1", Status: "running", CreatedAt: time.Now()}}
 	running, err := json.Marshal(workspaceFile{1, "", busy})
-	if err != nil || backupStatus(bytes.NewReader(running)) != 2 {
+	if err != nil || backupStatus(bytes.NewReader(running), &counts) != 2 || counts.Len() != 0 {
 		t.Fatal("running task not detected")
 	}
 	if *backupTest == "" {

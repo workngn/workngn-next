@@ -267,7 +267,7 @@ func decodeWorkspace(raw []byte, repo string) (workspaceFile, error) {
 
 // The desktop passes only an open snapshot on stdin. Do not open a workspace,
 // recover running tasks, initialize providers or print diagnostics here.
-func backupStatus(input io.Reader) int {
+func backupStatus(input io.Reader, output io.Writer) int {
 	const limit = 128 << 20
 	raw, err := io.ReadAll(io.LimitReader(input, limit+1))
 	if err != nil || len(raw) > limit {
@@ -277,10 +277,31 @@ func backupStatus(input io.Reader) int {
 	if err != nil {
 		return 1
 	}
+	counts := struct {
+		Messages  int `json:"messages"`
+		Tickets   int `json:"tickets"`
+		Decisions int `json:"decisions"`
+	}{Messages: len(file.Messages), Tickets: len(file.Items)}
 	for _, result := range file.TaskResults {
 		if result.Status == "running" {
 			return 2
 		}
+		if result.AcceptedAt != nil {
+			counts.Decisions++
+		}
+	}
+	for _, result := range file.Checklists {
+		if result.AcceptedAt != nil {
+			counts.Decisions++
+		}
+	}
+	for _, result := range file.Handoffs {
+		if result.AcceptedAt != nil {
+			counts.Decisions++
+		}
+	}
+	if json.NewEncoder(output).Encode(counts) != nil {
+		return 1
 	}
 	return 0
 }

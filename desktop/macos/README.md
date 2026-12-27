@@ -42,16 +42,11 @@ Choose **File → Back Up Workspace…** while the workspace is open. Read the p
 
 ### Check a copy offline
 
-The menu exports a copy. It leaves the active workspace in place. To verify the backup without changing your working data, use the matching source version with Go 1.27. In a terminal at the repository root, replace the example path with your backup file path and run
+Choose **File → Check Workspace Backup…**, select a saved JSON file and choose **Check Backup**. Cancel leaves your unsent drafts in place. The app uses its bundled validator offline. It never imports the file, changes your workspace or starts an agent.
 
-```sh
-copy=$(mktemp -d) &&
-  cp "/absolute/path/to/Workngn-backup.json" "$copy/personal.json" &&
-  chmod 600 "$copy/personal.json" &&
-  go run . -data "$copy" -listen 127.0.0.1:0
-```
+The result shows message and ticket counts and the number of acceptance decisions. Messages include replies. Each accepted checklist, handoff answer or Codex result counts once, even if you also shared it. The check verifies the saved format and internal links. It cannot tell you whether the copy is the latest version or who made it.
 
-Open the printed address on the same trusted Mac. Check a conversation, a linked ticket and its decision history. Private Codex result text stays hidden in the offline interface. Stop with Ctrl+C. The temporary folder contains a second unencrypted copy. Keep that copy private. This check never replaces the live data folder.
+Choose a fully downloaded private file on local storage outside the app’s data folder, up to 128 MiB. Avoid aliases, symbolic links, hard links and files readable by other accounts. If a task was still running or the file changed during the check, save a fresh backup after work finishes. Keep the original if validation fails. Try the version of Workngn that saved it.
 
 ## Optional Codex text tasks
 
@@ -79,4 +74,4 @@ The macOS job runs this check on pull requests and pushes to main. It tests URL 
 desktop/macos/test.sh
 ```
 
-Run this in a signed-in macOS desktop session. The tests check launch messages and URL restrictions, build and verify the app, then compile a separate test entry point and bundle identifier with disposable data. The invisible test window opens the real embedded page, saves a sample project, checks route restrictions, quits and reopens. The test also checks a busy workspace, retries after lock release and kills the test app before reopening the saved project. A `Killed: 9` diagnostic at the simulated crash is expected. The test also cancels native setup with an unsent draft, then uses the simulated CLI to connect, run an approved sample task, check isolation and disconnect. It cancels a backup, saves a second attempt to a disposable folder and reopens the copy offline to check the thread, ticket links and decisions. The final line should be `Passed restore`.
+Run this in a signed-in macOS desktop session. The tests check launch messages and URL restrictions, build and verify the app, then compile a separate test entry point and bundle identifier with disposable data. The invisible test window opens the real embedded page, saves a sample project, checks route restrictions, quits and reopens. The test also checks a busy workspace, retries after lock release and kills the test app before reopening the saved project. A `Killed: 9` diagnostic at the simulated crash is expected. The test also cancels native setup with an unsent draft, then uses the simulated CLI to connect, run an approved sample task, check isolation and disconnect. It cancels a backup, saves a second attempt to a disposable folder and checks cancellation, a damaged file and the valid counts while preserving a draft. It reopens the copy offline to check the thread, ticket links and decisions. The final line should be `Passed restore`.

@@ -17,11 +17,27 @@ struct Smoke {
         let restored = home.appendingPathComponent("Restored")
         let personal = "Library/Application Support/workngn-next/personal"
         var picked = false
+        var checks = 0
+        var backupFile: URL?
+
         let delegate = App(home: mode == "restore" ? restored : home, pickBackupFolder: { _, done in
             precondition(mode == "backup" && !picked)
             picked = true
             try! FileManager.default.createDirectory(at: backupFolder, withIntermediateDirectories: false)
             done(backupFolder)
+        }, pickBackupFile: { _, done in
+            precondition(mode == "backup")
+            checks += 1
+            if checks == 1 { done(nil); return }
+            if checks == 2 {
+                let invalid = home.appendingPathComponent("malformed.json")
+                try! Data("private marker".utf8).write(to: invalid)
+                try! FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: invalid.path)
+                done(invalid)
+                return
+            }
+            precondition(checks == 3)
+            done(backupFile!)
         }) { url in
             precondition(mode == "browser")
             opened.append(url)
@@ -62,6 +78,7 @@ struct Smoke {
                             guard picked, let sheet = web.window?.attachedSheet else { poll(); return }
                             let files = try! FileManager.default.contentsOfDirectory(at: backupFolder, includingPropertiesForKeys: nil)
                             precondition(files.count == 1 && files[0].pathExtension == "json")
+                            backupFile = files[0]
                             let source = home.appendingPathComponent(personal + "/personal.json")
                             let data = try! Data(contentsOf: files[0])
                             precondition(data == (try! Data(contentsOf: source)))
@@ -75,12 +92,42 @@ struct Smoke {
                             poll()
                             return
                         }
+                        let check = app.mainMenu!.item(withTitle: "File")!.submenu!.item(withTitle: "Check Workspace Backup…")!
+                        if stage == 5 || stage == 7 {
+                            guard let sheet = web.window?.attachedSheet else { poll(); return }
+                            func labels(_ view: NSView) -> String {
+                                ([ (view as? NSTextField)?.stringValue ?? "" ] + view.subviews.map(labels)).joined(separator: " ")
+                            }
+                            let text = labels(sheet.contentView!)
+                            precondition(!delegate.validateMenuItem(check) && !text.contains("private marker"))
+                            if stage == 5 {
+                                precondition(text.contains("Couldn’t verify"))
+                            } else {
+                                precondition(text.contains("Messages including replies: 2") && text.contains("Tickets: 3"))
+                                precondition(text.contains("Acceptance decisions: 1") && !text.contains("Bring notes"))
+                            }
+                            web.window?.endSheet(sheet, returnCode: .alertFirstButtonReturn)
+                            stage += 1
+                            poll()
+                            return
+                        }
                         guard !web.isLoading, delegate.validateMenuItem(item) else { poll(); return }
                         web.callAsyncJavaScript(backupTest, arguments: ["restore": mode == "restore", "stage": stage],
                                                 in: nil, in: .page) { result in
                             guard case .success(let value) = result else { exit(8) }
                             guard value as? Bool == true else { poll(); return }
-                            if mode == "restore" || stage == 3 {
+                            if stage == 3 || stage == 4 || stage == 6 {
+                                precondition(delegate.validateMenuItem(check))
+                                precondition(app.sendAction(check.action!, to: check.target, from: check))
+                                stage += 1
+                                poll()
+                                return
+                            }
+                            if stage == 8 {
+                                let current = home.appendingPathComponent(personal + "/personal.json")
+                                precondition(checks == 3 && (try! Data(contentsOf: current)) == (try! Data(contentsOf: backupFile!)))
+                            }
+                            if mode == "restore" || stage == 8 {
                                 try! Data().write(to: home.appendingPathComponent("passed-" + mode))
                                 app.terminate(nil)
                                 return

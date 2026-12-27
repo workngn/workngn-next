@@ -1,4 +1,5 @@
 import Cocoa
+import UniformTypeIdentifiers
 import WebKit
 
 @MainActor
@@ -32,10 +33,25 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
 
     private let openBrowser: (URL) -> Bool
 
-    typealias FolderPicker = (NSWindow, @escaping (URL?) -> Void) -> Void
-    private let pickBackupFolder: FolderPicker
+    typealias BackupPicker = (NSWindow, @escaping (URL?) -> Void) -> Void
+    private let pickBackupFolder: BackupPicker
 
-    init(home: URL, pickBackupFolder: FolderPicker? = nil, openBrowser: @escaping (URL) -> Bool) {
+    private let pickBackupFile: BackupPicker
+
+    init(home: URL, pickBackupFolder: BackupPicker? = nil, pickBackupFile: BackupPicker? = nil,
+         openBrowser: @escaping (URL) -> Bool) {
+        self.pickBackupFile = pickBackupFile ?? { window, done in
+            let panel = NSOpenPanel()
+            panel.allowedContentTypes = [.json]
+            panel.resolvesAliases = false
+            panel.canChooseDirectories = false
+            panel.allowsMultipleSelection = false
+            panel.prompt = "Check Backup"
+            panel.message = "Choose a private, local Workngn JSON backup. This Mac checks it offline and shows only counts. Nothing is imported or replaced."
+            panel.beginSheetModal(for: window) { response in
+                done(response == .OK ? panel.url : nil)
+            }
+        }
         self.pickBackupFolder = pickBackupFolder ?? { window, done in
             let panel = NSOpenPanel()
             panel.canChooseDirectories = true
@@ -77,6 +93,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         menu.addItem(withTitle: "File", action: nil, keyEquivalent: "").submenu = file
         file.addItem(withTitle: "Open Workspace in Browser…", action: #selector(openInBrowser), keyEquivalent: "B").target = self
         file.addItem(withTitle: "Back Up Workspace…", action: #selector(backUpWorkspace), keyEquivalent: "").target = self
+        file.addItem(withTitle: "Check Workspace Backup…", action: #selector(checkWorkspaceBackup), keyEquivalent: "").target = self
         let edit = NSMenu(title: "Edit")
         menu.addItem(withTitle: "Edit", action: nil, keyEquivalent: "").submenu = edit
         for (title, action, key) in [("Undo", "undo:", "z"), ("Redo", "redo:", "Z"), ("Cut", "cut:", "x"),
@@ -283,10 +300,42 @@ extension App: NSMenuItemValidation {
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(checkWorkspaceBackup) {
+            return !quitting && !prompting && window.attachedSheet == nil
+        }
         if item.action == #selector(openInBrowser) || item.action == #selector(backUpWorkspace) {
             return window.attachedSheet == nil && browserDestination != nil
         }
         return true
+    }
+
+    @objc private func checkWorkspaceBackup() {
+        guard !quitting, !prompting, window.attachedSheet == nil else { return }
+        pickBackupFile(window) { file in
+            guard let file, !self.quitting, !self.prompting else { return }
+            self.prompting = true
+            let home = self.home
+            Task {
+                let result = await Task.detached(priority: .userInitiated) {
+                    Result { try WorkspaceBackup.check(home: home, file: file) }
+                }.value
+                self.prompting = false
+                guard !self.quitting else { return }
+                let alert = NSAlert()
+                switch result {
+                case .success(let counts):
+                    alert.messageText = "Backup passed the offline check"
+                    alert.informativeText = "Messages including replies: \(counts.messages)\nTickets: \(counts.tickets)\nAcceptance decisions: \(counts.decisions)\n\nNothing was imported. Keep the unencrypted file private."
+                case .failure(WorkspaceBackup.Failure.busy):
+                    alert.messageText = "Backup is incomplete"
+                    alert.informativeText = "The file changed during the check or contains a running task. Save a fresh backup after all tasks finish."
+                case .failure:
+                    alert.messageText = "Couldn’t verify this backup"
+                    alert.informativeText = "Choose a private local Workngn backup up to 128 MiB outside the app’s data folder. Use the original JSON file without links. Damaged or incompatible files can’t be checked."
+                }
+                _ = await alert.beginSheetModal(for: self.window)
+            }
+        }
     }
 
     @objc private func backUpWorkspace() {

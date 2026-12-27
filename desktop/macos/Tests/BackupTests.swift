@@ -31,7 +31,25 @@ import Foundation
                      folder.appendingPathComponent("state.json")] {
             try sentinel.write(to: file, options: .withoutOverwriting)
         }
+        func reject(_ file: URL, busy: Bool = false, line: UInt = #line) {
+            do {
+                _ = try WorkspaceBackup.check(home: home, file: file, helper: helper)
+                preconditionFailure("accepted invalid file at line \(line)")
+            } catch let failure as WorkspaceBackup.Failure {
+                precondition((failure == .busy) == busy)
+            } catch { preconditionFailure("unexpected failure at line \(line)") }
+        }
         try save(home, target)
+        let counts = try WorkspaceBackup.check(home: home, file: target, helper: helper)
+        precondition(counts == .init(messages: 5, tickets: 1, decisions: 1))
+        reject(original)
+        reject(home.appendingPathComponent("running.json"), busy: true)
+        reject(home.appendingPathComponent("missing.json"))
+        let oversized = home.appendingPathComponent("oversized.json")
+        try raw.write(to: oversized, options: .withoutOverwriting)
+        precondition(chmod(oversized.path, 0o600) == 0)
+        precondition(truncate(oversized.path, (128 << 20) + 1) == 0)
+        reject(oversized)
         try save(home, target, .exists)
         try save(home, profile.appendingPathComponent("unsafe.json"), .destination)
         try save(home, folder.appendingPathComponent("unsafe.json"), .destination)
@@ -41,8 +59,10 @@ import Foundation
         let link = home.appendingPathComponent("link.json")
         try fm.createSymbolicLink(at: link, withDestinationURL: existing)
         try save(home, link, .exists)
+        reject(link)
         let alias = home.appendingPathComponent("alias")
         try fm.createSymbolicLink(at: alias, withDestinationURL: restore)
+        reject(alias.appendingPathComponent("personal.json"))
         try save(home, alias.appendingPathComponent("unsafe.json"), .destination)
         let scratch = home.appendingPathComponent("fixtures")
         let invalid = scratch.appendingPathComponent(personal)
@@ -59,11 +79,13 @@ import Foundation
         for bytes in [Data(), sentinel, running, raw] {
             try bytes.write(to: input)
             precondition(chmod(input.path, bytes == raw ? 0o644 : 0o600) == 0)
+            reject(input, busy: bytes == running)
             try save(scratch, absent, bytes == running ? .busy : .invalidSource)
         }
         precondition(chmod(input.path, 0o600) == 0)
         try fm.linkItem(at: input, to: scratch.appendingPathComponent("other"))
         try save(scratch, absent, .invalidSource)
+        reject(input)
         let exported = try Data(contentsOf: target)
         let untouched = try Data(contentsOf: existing)
         let files = try fm.contentsOfDirectory(atPath: restore.path)
