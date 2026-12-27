@@ -248,3 +248,91 @@ func TestBlankPlanWithoutSource(t *testing.T) {
 		t.Fatal("unexpected links or generated messages")
 	}
 }
+
+func dependenciesBody(t *testing.T, a *app) string {
+	t.Helper()
+	state := workspaceRequest(t, a, "", "", 200)
+	versions, _ := state["planRevisions"].(map[string]any)
+	revision, _ := versions["WNG-1"].(string)
+	return `{"approved":true,"dependencies":{"revision":"` + revision + `","tasks":[{"itemID":"WNG-2","dependsOn":[]},{"itemID":"WNG-3","dependsOn":["WNG-2"]}]}}`
+}
+
+func TestPlanDependencies(t *testing.T) {
+	a := checklistFixture(t)
+	source := checklistForPlan(t, a, "WNG-1")
+	workspaceRequest(t, a, planPath, planBody(t, a, source), 200)
+	body := dependenciesBody(t, a)
+	before := a.workspace.data
+	for _, change := range [][2]string{
+		{`"approved":true`, `"approved":false`},
+		{`"approved":true`, `"approved":true,"tasks":[]`},
+		{`"WNG-3"`, `"WNG-1"`},
+		{`"WNG-3"`, `"WNG-2"`},
+		{`"dependsOn":[]`, `"dependsOn":null`},
+		{`"dependsOn":[]`, `"dependsOn":["WNG-3"]`},
+		{`["WNG-2"]`, `["WNG-2","WNG-2"]`},
+		{`["WNG-2"]`, `["WNG-3"]`},
+		{`["WNG-2"]`, `["WNG-4"]`},
+		{`,{"itemID":"WNG-3","dependsOn":["WNG-2"]}`, ``},
+	} {
+		workspaceRequest(t, a, planPath, strings.Replace(body, change[0], change[1], 1), 400)
+	}
+	workspaceRequest(t, a, "/items/WNG-2/plan", body, 409)
+	for _, update := range [][2]string{
+		{"/agents/A-1", `{"role":"Updated role"}`},
+		{"/items/WNG-2", `{"status":"done"}`},
+		{"/items/WNG-3", `{"assigneeID":"me"}`},
+		{"/items/WNG-1", `{"title":"Updated"}`},
+	} {
+		workspaceRequest(t, a, update[0], update[1], 200)
+		workspaceRequest(t, a, planPath, body, 409)
+		body = dependenciesBody(t, a)
+	}
+	codes := make(chan int, 2)
+	for range 2 {
+		go func() { codes <- post(a, "/api/workspace"+planPath, body).Code }()
+	}
+	got := []int{<-codes, <-codes}
+	slices.Sort(got)
+	if !slices.Equal(got, []int{200, 409}) {
+		t.Fatal("concurrent dependency edits", got)
+	}
+	if !slices.Equal(before.Plans[0].Tasks[0].DependsOn, []string{"WNG-3"}) {
+		t.Fatal("mutated previous snapshot")
+	}
+	root := a.root.Name()
+	a.close()
+	b, err := openApp("", root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.close()
+	data := b.workspace.data
+	plan := data.Plans[0]
+	if plan.ChecklistID != source || len(plan.Tasks[0].DependsOn) != 0 || !slices.Equal(plan.Tasks[1].DependsOn, []string{"WNG-2"}) || len(data.Items) != 3 || data.Items[1].Status != "done" || len(data.TaskResults) != 0 || len(data.Messages) != len(before.Messages) {
+		t.Fatal("restart lost dependency changes or changed unrelated work")
+	}
+}
+
+func TestPlanDependencyFailedSave(t *testing.T) {
+	a := checklistFixture(t)
+	workspaceRequest(t, a, planPath, planBody(t, a, ""), 200)
+	body := dependenciesBody(t, a)
+	file := filepath.Join(a.root.Name(), "personal.json")
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(file+".copy", raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Rename(file+".copy", file); err != nil {
+		t.Fatal(err)
+	}
+	before := a.workspace.revision
+	workspaceRequest(t, a, planPath, body, 409)
+	after, err := os.ReadFile(file)
+	if err != nil || !bytes.Equal(raw, after) || a.workspace.revision != before || !slices.Equal(a.workspace.data.Plans[0].Tasks[0].DependsOn, []string{"WNG-3"}) {
+		t.Fatal("dependency changes leaked after a failed write")
+	}
+}

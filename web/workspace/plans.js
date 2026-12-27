@@ -70,9 +70,12 @@ export function planPanel(state, item) {
   const done = plan.tasks.filter(t => items.get(t.itemID).status === "done").length;
   const labels = people(state);
   const check = state.checklists?.find(c => c.id === plan.checklistID);
-  return html`<section class="checklist plan">
+  return html`<section class="checklist plan" data-parent="${item.id}">
     <h3 id="plan-title" tabindex="-1">Subtasks · ${done} of ${plan.tasks.length} done</h3>
-    <a href="#project/${item.projectID}/goals">View project goals</a>
+    <div class="check-actions">
+      <a href="#project/${item.projectID}/goals">View project goals</a>
+      ${plan.tasks.length > 1 ? html`<button data-plan="dependencies">Edit dependencies</button>` : ""}
+    </div>
     <progress aria-labelledby="plan-title" value="${done}" max="${plan.tasks.length}"></progress>
     ${plan.tasks.map(task => {
       const t = items.get(task.itemID);
@@ -95,6 +98,17 @@ export function planPanel(state, item) {
 export function planError(rows) {
   if (!rows.length || rows.length > 20) return "Keep 1 to 20 tasks in this plan.";
   const titles = new Set();
+  for (const [i, row] of rows.entries()) {
+    const title = row.title.trim();
+    if (!title || [...title].length > 200) return `Give task ${i + 1} a title of 1 to 200 characters.`;
+    if (question.test(title)) return `Task ${i + 1} is a question. Keep questions separate.`;
+    if (titles.has(title.toLowerCase())) return `Give task ${i + 1} a different title.`;
+    titles.add(title.toLowerCase());
+  }
+  return cycleError(rows);
+}
+
+function cycleError(rows) {
   const visiting = new Set(), done = new Set();
   function cycle(i) {
     if (done.has(i)) return false;
@@ -105,15 +119,8 @@ export function planError(rows) {
     done.add(i);
     return false;
   }
-  for (const [i, row] of rows.entries()) {
-    const title = row.title.trim();
-    if (!title || [...title].length > 200) return `Give task ${i + 1} a title of 1 to 200 characters.`;
-    if (question.test(title)) return `Task ${i + 1} is a question. Keep questions separate.`;
-    if (titles.has(title.toLowerCase())) return `Give task ${i + 1} a different title.`;
-    titles.add(title.toLowerCase());
-    if (cycle(i)) return `Remove the dependency cycle involving task ${i + 1}.`;
-  }
-  return "";
+  const index = rows.findIndex((_, i) => cycle(i));
+  return index < 0 ? "" : `Remove the dependency cycle involving task ${index + 1}.`;
 }
 
 export function removeTask(rows, index) {
@@ -127,7 +134,7 @@ function editor(item, labels, rows, openQuestions) {
   return html`<form class="check-form plan-editor">
     <h2 id="dialog-title">Plan subtasks for ${item.id}</h2>
     <p>${item.title}</p>
-    <small>Create up to 20 backlog tickets together. Dependencies are fixed once saved. You can change assignments later. No agent will run.</small>
+    <small>Create up to 20 backlog tickets together. You can change assignments and dependencies later. No agent will run.</small>
     ${questions(openQuestions)}
     ${rows.map((row, i) => html`<fieldset data-row="${i}">
       <legend>Task ${i + 1}</legend>
@@ -146,12 +153,86 @@ function editor(item, labels, rows, openQuestions) {
   </form>`;
 }
 
+function editDependencies({ view, modal, context, error }, item) {
+  const { state } = context;
+  const plan = state.plans.find(p => p.parentID === item.id);
+  const revision = state.planRevisions[item.id];
+  const labels = people(state);
+  const items = new Map(state.items.map(t => [t.id, t]));
+  const tasks = plan.tasks.map(t => items.get(t.itemID));
+  const label = t => html`${t.id} · ${t.title} <small>${labels[t.assigneeID]} · ${statuses[t.status]}</small>`;
+  modal.innerHTML = html`<form class="check-form plan-editor">
+    <h2 id="dialog-title">Edit dependencies</h2>
+    <p>${item.id} · ${item.title}</p>
+    <small>Choose which tasks must finish first. Saving updates readiness only. It won’t change ticket statuses or start work.</small>
+    ${tasks.map((t, i) => html`<fieldset data-row="${i}">
+      <legend>${i + 1}. ${label(t)}</legend>
+      <details><summary>Depends on <span></span></summary>
+        ${tasks.map((other,j) => i === j ? "" : html`<label class="check-option">
+          <input type="checkbox" value="${j}" ${plan.tasks[i].dependsOn.includes(other.id) ? "checked" : ""}>
+          <span>${label(other)}</span></label>`)}
+      </details>
+    </fieldset>`)}
+    <div data-changes aria-live="polite"></div>
+    <div class="form-error" role="alert" tabindex="-1" hidden></div>
+    <div class="modal-actions"><button type="button" data-action="cancel">Cancel</button>
+      <button type="submit" class="primary">Save dependencies</button></div>
+  </form>`;
+  const form = modal.querySelector("form");
+  const save = form.querySelector("[type=submit]");
+  function read() {
+    const changes = [];
+    const rows = Array.from(form.querySelectorAll("fieldset"), (field, i) => {
+      const dependsOn = Array.from(field.querySelectorAll("input:checked"), box => Number(box.value));
+      const ids = dependsOn.map(j => tasks[j].id);
+      const before = plan.tasks[i].dependsOn;
+      const list = ids => ids.join(", ") || "none";
+      field.querySelector("summary span").textContent = list(ids);
+      if (ids.length !== before.length || ids.some(id => !before.includes(id))) {
+        changes.push(html`<small>${tasks[i].id} · ${list(before)} → ${list(ids)}</small>`);
+      }
+      return {dependsOn};
+    });
+    form.querySelector("[data-changes]").innerHTML = html`${changes}`;
+    const invalid = cycleError(rows);
+    error(invalid);
+    save.disabled = !changes.length || Boolean(invalid);
+    return rows;
+  }
+  modal.showModal();
+  form.querySelector("summary").focus();
+  form.onchange = read;
+  read();
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (form.inert || save.disabled) return;
+    const rows = read();
+    if (save.disabled) return;
+    form.inert = true;
+    try {
+      const links = rows.map(({dependsOn}, i) => ({
+        itemID: tasks[i].id, dependsOn: dependsOn.map(j => tasks[j].id),
+      }));
+      await context.post("/api/workspace/items/" + item.id + "/plan", {
+        approved: true, dependencies: {revision, tasks: links},
+      });
+      modal.close();
+      view.querySelector("#plan-title")?.focus();
+    } catch (err) {
+      form.inert = false;
+      error(err.message);
+      form.querySelector(".form-error").focus();
+    }
+  };
+}
+
 export function setupPlans({ view, modal, context, error }) {
   view.addEventListener("click", event => {
     const button = event.target.closest("[data-plan]");
     if (!button) return;
     const { state } = context;
     const item = state.items.find(t => t.id === button.closest("[data-parent]").dataset.parent);
+    if (button.dataset.plan === "dependencies") return editDependencies({ view, modal, context, error }, item);
     const check = button.dataset.plan === "checklist" ? latest(state, item) : null;
     const lines = check ? checklistLines(state, check) : {titles: [], questions: []};
     if (lines.titles.length > 20) {
