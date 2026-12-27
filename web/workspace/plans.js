@@ -1,3 +1,4 @@
+import { taskIndex } from "./readiness.js";
 import { html, options, statuses } from "./ui.js";
 
 const question = /[?؟？]$/;
@@ -52,10 +53,11 @@ export function planPanel(state, item) {
   }
   const items = new Map(state.items.map(t => [t.id, t]));
   const link = id => html`<a href="#item/${id}">${id} · ${items.get(id).title}</a>`;
+  const tasks = taskIndex(state);
   function readiness(task) {
-    const waiting = task.dependsOn.filter(id => items.get(id).status !== "done");
-    if (items.get(task.itemID).status === "done") return "Done";
-    return waiting.length ? html`Waiting on ${waiting.map((id, i) => html`${i ? ", " : ""}<a href="#item/${id}">${id}</a>`)}` : "Ready";
+    const { blockers: waiting, readiness: status } = tasks.get(task.itemID);
+    if (status === "done") return "Done";
+    return waiting.length ? html`Waiting on ${waiting.map(({id}, i) => html`${i ? ", " : ""}<a href="#item/${id}">${id}</a>`)}` : "Ready";
   }
   if (item.id !== plan.parentID) {
     const task = plan.tasks.find(t => t.itemID === item.id);
