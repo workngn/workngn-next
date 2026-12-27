@@ -1,5 +1,6 @@
 import { matches, ticketControls } from "./triage.js";
 import { taskPanel } from "./tasks.js";
+import { handoffPanel } from "./handoff.js";
 import { checklistPanel } from "./checklists.js";
 import { badge, html, icon, options, priorities, statuses } from "./ui.js";
 
@@ -56,7 +57,8 @@ export function welcome() {
 function messageRow(state, message, inThread, target) {
   const shared = state.checklists?.find(c => c.replyID === message.id);
   const result = state.taskResults?.find(r => r.replyID === message.id);
-  const ticketID = shared?.input.item.id || result?.itemID;
+  const external = state.handoffs?.find(r => r.replyID === message.id);
+  const ticketID = shared?.input.item.id || result?.itemID || external?.itemID;
   const ticket = state.items.find(item => ticketID ? item.id === ticketID : item.messageID === message.id);
   const count = state.messages.filter(reply => reply.parentID === message.id).length;
   const date = new Date(message.createdAt);
@@ -163,6 +165,7 @@ export function details(state, project, item, board) {
     ${source ? html`<h3>Original message</h3><blockquote>${source.body}</blockquote>
       <a class="back" href="#thread/${source.parentID || source.id}">Open thread in #${channel.name} ${icon("arrow")}</a>` : ""}
     ${taskPanel(state, item, source)}
+    ${handoffPanel(state, item, source)}
     ${source ? checklistPanel(state, item, source) : ""}
   </article>`;
 }

@@ -29,6 +29,8 @@ Assignment records who should handle the work. It never starts a provider or inc
 
 **Try an offline checklist.** On the linked ticket, choose **Choose messages** under **Local checklist**. Select lines to turn into tasks and open questions. Preview the selection, approve creation and review the result. You can revise the selection or add a planning note before accepting. **Share in original thread** posts a reply from you with a link to the ticket. This is a fixed formatting tool. It runs without a model or network access.
 
+**Use your own tool.** On an open personal ticket, choose **Prepare handoff** to review and copy a prompt. Paste an answer yourself, revise it and decide whether to share it in the original thread. Anyone with local workspace access can read saved prompts and answers before you share them. See [manual handoff](docs/manual-handoff.md).
+
 **Optional personal Codex tasks.** [Connect on Mac](docs/codex.md#connect-in-the-mac-app) or [start a browser owner session](docs/codex.md#prepare-a-dedicated-profile). Assign an open ticket to a Codex profile and review the exact disclosure before deciding whether to send it to OpenAI. No Git checkout is needed. Usage or charges may apply. A [Git review](#try-a-local-review) is a separate workflow.
 
 The [Mac desktop preview](desktop/macos/README.md) starts offline every time. For optional access, choose **Agents → Set up Codex**. Save drafts before switching modes. The app and browser server share the default personal data folder. Quit one before starting the other.
@@ -44,7 +46,7 @@ Press Ctrl+C to stop. After the first change, the default data file is `personal
 
 Use `-data "/absolute/path/to/private-folder"` to choose a different folder. Keep it outside the application and any repository. Stop the app before copying the whole folder to a private backup. To test a restore, copy the backup into a fresh private folder, preserve owner-only file permissions and launch with `-data` pointing to the copy. Check the project, conversation, ticket link and agent assignment before replacing existing data. Never combine two workspace files. If the app detects an outside change, stop and inspect both copies before continuing.
 
-Back up the data **before** changing builds. Newer workspaces can contain checklist and Codex result history that older builds cannot open. To roll back, use the older build with a separate copy of its matching pre-update backup. Keep the newer data so you do not lose later work. Back up the data folder separately from the dedicated Codex profile.
+Back up the data **before** changing builds. Newer workspaces can contain checklist, manual handoff and Codex result history that older builds cannot open. To roll back, use the older build with a separate copy of its matching pre-update backup. Keep the newer data so you do not lose later work. Back up the data folder separately from the dedicated Codex profile.
 
 ## Try a local review
 
