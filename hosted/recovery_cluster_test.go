@@ -171,6 +171,8 @@ func TestIndependentClusterRecovery(t *testing.T) {
 		checkOutcome(t, err, hosted.ErrDenied)
 		_, err = store.Activity(ctx, session, target, 0, 10)
 		checkOutcome(t, err, hosted.ErrDenied)
+		_, err = store.Contributions(ctx, session, space, "", "", 10)
+		checkOutcome(t, err, hosted.ErrDenied)
 		_, err = store.members(ctx, session, space, "", 10, false)
 		checkOutcome(t, err, hosted.ErrDenied)
 		_, err = store.SetMemberName(ctx, session, space, "", "Unavailable")
@@ -252,6 +254,15 @@ func TestIndependentClusterRecovery(t *testing.T) {
 			if member.ID == reply.AuthorID || member.Name == "Former contributor" {
 				t.Fatal("removed writer present after restore")
 			}
+		}
+		personal, err := store.Contributions(ctx, session, space, "", "", 10)
+		checkOutcome(t, err, nil)
+		if role == hosted.Owner {
+			if personal.Name != "Organizer" || len(personal.Messages) != 1 || personal.Messages[0].ID != root.ID {
+				t.Fatal("wrong restored author export")
+			}
+		} else if len(personal.Messages) != 0 || personal.Name != "" {
+			t.Fatal("restored viewer exported another person's contributions")
 		}
 		source, err := store.TicketSource(ctx, session, target)
 		if err != nil || source != (Source{Channel: channel, Message: reply, Root: root}) {

@@ -26,6 +26,7 @@ Success returns HTTP 200. A dash in the response column means an empty object.
 | --- | --- | --- |
 | `/api/sign-in` | `proof` | `csrf` |
 | `/api/sign-out` | Empty object | — |
+| `/api/account/export` | `workspaceID`, `afterChannelID`, `afterMessageID`, `limit` | `name`, `messages` |
 | `/api/workspaces/usage` | `workspaceID` | `plan`, `seatLimit`, `activeSeats`, `channels`, `messages`, `replies`, `tickets` |
 | `/api/workspaces/list` | Empty object | `workspaces` |
 | `/api/workspaces/create` | `name` | `workspaceID` |
@@ -63,6 +64,16 @@ All active workspace roles can list channels and messages. Pages are oldest firs
 Owners and members can turn a message or reply into a ticket. Send the reviewed ticket text as `body` (1 to 32,768 UTF-8 bytes, excluding blank inputs). A source can have only one ticket. If another writer created it first or a request ended without confirmation, refresh the ticket list before retrying. The service never replaces that writer’s text during creation.
 
 Any active member, including a viewer, can list tickets using the same pagination fields as channels. Ticket objects contain `id`, `body`, `version`, `status`, `priority`, `assigneeID`, `channelID` and `messageID`. The last two are empty for independent tickets. Use `/api/tickets/source` with a linked ticket ID to read the channel, original message and top-level thread message. For a top-level source, `message` and `root` are identical. Edits keep the original link.
+
+### Export your contributions
+
+An active member, including a viewer, can export their own display name and authored posts and replies in one workspace. The session selects the author. Each row contains `channelID`, `id`, `parentID`, `body` and `createdAt`. Top-level posts have an empty `parentID`. The service includes only the reference to a reply’s parent. It never expands a conversation or returns other members’ names, sign-in identifiers or permissions.
+
+1. Start with empty strings for both cursor fields. Set `limit` to a decimal string from 1 to 25.
+2. Continue with the last returned row’s `channelID` and `id` as `afterChannelID` and `afterMessageID`. Both values must identify a post by the current person in this workspace. Stop on a short page.
+3. Each page checks the session and membership again. On access loss, stop and clear any partial export. Do not continue under another session or workspace.
+
+Messages sort by channel ID and then by position within the channel. This is a live read. New posts to earlier channels can be missed while paging. Restart from the first page for a fresh export. Protect downloaded text because it can contain sensitive information supplied by the author.
 
 ### Names in a workspace
 

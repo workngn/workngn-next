@@ -166,6 +166,14 @@ func (a API) execute(ctx context.Context, session Session, path string, in map[s
 	recipient := Subject{Issuer: in["recipientIssuer"], ID: in["recipientID"]}
 	target := hosted.Target{WorkspaceID: workspace, TicketID: in["ticketID"]}
 	switch path {
+	case "/api/account/export":
+		limit, err := strconv.Atoi(in["limit"])
+		if !fields(in, "workspaceID", "afterChannelID", "afterMessageID", "limit") ||
+			(in["afterChannelID"] == "") != (in["afterMessageID"] == "") ||
+			err != nil || strconv.Itoa(limit) != in["limit"] || limit < 1 || limit > maxContributions {
+			return nil, errMalformed
+		}
+		return a.Store.Contributions(ctx, session, workspace, in["afterChannelID"], in["afterMessageID"], limit)
 	case "/api/workspaces/usage":
 		if !fields(in, "workspaceID") {
 			return nil, errMalformed
