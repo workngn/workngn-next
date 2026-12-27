@@ -2,6 +2,8 @@
 
 [Track progress on GitHub](https://github.com/workngn/workngn-next/milestones), [start a personal workspace](../README.md#start-a-personal-workspace) or [try the local example](../README.md#try-a-local-review). The milestones describe what we plan to prove. They are not release dates.
 
+See the [product and release standard](product-standard.md) for the target experience and the four release channels.
+
 ## The all-in-one workspace for people and agents.
 
 Our [product goal](https://github.com/workngn/workngn-next/issues/47) is to connect conversations, project work and supervised agents across desktop and web. The first test is a project anyone can start locally. A developer checkout is optional in this workflow.
