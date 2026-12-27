@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Workngn Next · Local Git review from a ticket</title>
+  <meta name="description" content="Try the open-source Workngn Next developer preview. Write a sample ticket, run a local demo and review the resulting Git commit on a separate branch.">
+  <link rel="icon" href="images/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <script src="copy.js" defer></script>
+</head>
+<body id="top">
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="wrap">
+    <a class="brand" href="#top"><img src="images/mark.svg" alt="" width="34" height="29">Workngn <small>Next</small></a>
+    <nav aria-label="Main">
+      <a href="#quickstart">Quickstart</a>
+      <a href="#workflow">Workflow</a>
+      <a href="#status">Status</a>
+      <a href="#docs">Docs</a>
+    </nav>
+    <a class="github" href="https://github.com/workngn/workngn-next">GitHub <span aria-hidden="true">↗</span></a>
+  </header>
+  <main id="main">
+    <section class="hero">
+      <div class="intro">
+        <a class="preview" href="#status">Developer preview <span aria-hidden="true">→</span></a>
+        <h1>One ticket. <span>One branch.</span></h1>
+        <p>Review a local Git commit without switching branches. Workngn’s open-source demo turns your ticket into a Markdown brief and keeps your working files intact.</p>
+        <div class="buttons">
+          <a class="primary" href="#quickstart"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 5 7 7-7 7m9-1h7"/></svg>Try it locally</a>
+          <a href="https://github.com/workngn/workngn-next/archive/refs/heads/main.zip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Source ZIP</a>
+        </div>
+        <small>Use a fresh clone to run the demo. The ZIP has no Git history.</small>
+      </div>
+      <figure class="wrap">
+        <picture>
+          <source media="(max-width: 650px)" srcset="images/preview-mobile.png" width="585" height="1605">
+          <img src="images/preview-review.png" alt="Workngn shows the ticket Simplify the first run with the added Markdown lines highlighted in green and an Accept result button." width="1695" height="1320" fetchpriority="high">
+        </picture>
+        <figcaption>Local demo · Sample ticket and Git diff</figcaption>
+      </figure>
+    </section>
+    <div class="wrap">
+      <section id="quickstart" class="split">
+        <div>
+          <div class="label">Quickstart</div>
+          <h2>Start with a fresh clone.</h2>
+          <p>Use a trusted Mac or Linux computer with Git and Go 1.27. Run these commands in a new directory. This early build runs from source.</p>
+        </div>
+        <div>
+          <div class="terminal">
+            <div><span>Terminal</span><button type="button" hidden>Copy commands</button></div>
+            <pre tabindex="0" aria-label="Quickstart commands"><code>git clone https://github.com/workngn/workngn-next.git
+cd workngn-next
+go run . -repo "$PWD"</code></pre>
+          </div>
+          <span role="status" class="sr"></span>
+          <p>Once the server starts, copy <code>http://127.0.0.1:8787/</code> and paste it into your browser’s address bar. The local server has no login. Other processes on this computer can access it, so use sample data.</p>
+        </div>
+      </section>
+      <section id="workflow">
+        <div class="label">Workflow</div>
+        <h2>Follow a ticket through review.</h2>
+        <ol>
+          <li>
+            <h3>Create a ticket</h3>
+            <p>Choose <strong>Use example</strong>, then <strong>Create ticket</strong>. It starts in Backlog. Nothing runs until you ask.</p>
+          </li>
+          <li>
+            <h3>Run the demo</h3>
+            <p>Select <strong>Run demo</strong>. The brief writer commits your ticket text to a new local branch under <code>workngn/</code>. No AI account is needed.</p>
+          </li>
+          <li>
+            <h3>Review the diff</h3>
+            <p>Check the file and commit. Choose <strong>Accept result</strong> and confirm to record your review locally. This leaves merging and pushing up to you.</p>
+          </li>
+        </ol>
+      </section>
+      <section id="status" class="split">
+        <div>
+          <div class="label">Project status</div>
+          <h2>What works today?</h2>
+          <p>The local demo is available from source. We’re building toward developing Workngn with Workngn.</p>
+          <a class="more" href="https://github.com/workngn/workngn-next/milestone/1">Track the first milestone <span aria-hidden="true">↗</span></a>
+        </div>
+        <dl>
+          <dt>Local review <span>Available</span></dt>
+          <dd>Create tickets, inspect a real Git diff and record acceptance. Codex and Claude Code indicators only check installation.</dd>
+          <dt>Agent runs and pull requests <span>Planned</span></dt>
+          <dd>Start a coding agent with explicit approval and publish a reviewed commit as a draft pull request.</dd>
+          <dt>Hosted preview <span>Planned</span></dt>
+          <dd>A hosted version is on the roadmap. There’s no hosted service or sign-up yet.</dd>
+        </dl>
+      </section>
+      <section id="docs" class="split">
+        <div>
+          <div class="label">Docs</div>
+          <h2>Using the local preview</h2>
+          <a class="more" href="https://github.com/workngn/workngn-next#readme">Read the project guide <span aria-hidden="true">↗</span></a>
+        </div>
+        <div>
+          <details>
+            <summary>How do I find the new branch?</summary>
+            <p>In a second terminal, open the cloned repository and run <code>git branch --list 'workngn/*'</code>. The ticket’s run log identifies the branch and commit.</p>
+          </details>
+          <details>
+            <summary>How do I stop and resume?</summary>
+            <p>Press <kbd>Ctrl+C</kbd> in the terminal running the server. Run <code>go run . -repo "$PWD"</code> again from the same checkout and reload the page.</p>
+          </details>
+          <details>
+            <summary>Where does my work live?</summary>
+            <p>Ticket history lives in your user configuration directory under <code>workngn-next</code>. Keep the generated Git branches. To back up a project, stop the server and save the checkout, its Git history and the matching <code>state.json</code> together.</p>
+          </details>
+          <details>
+            <summary>Can I install a packaged release?</summary>
+            <p>Use the <a href="#quickstart">source quickstart</a> for this developer preview. Check <a href="https://github.com/workngn/workngn-next/releases">GitHub Releases</a> for future builds.</p>
+          </details>
+        </div>
+      </section>
+    </div>
+  </main>
+  <footer class="wrap">
+    <a class="brand" href="#top"><img src="images/mark.svg" alt="" width="30" height="25">Workngn <small>Next</small></a>
+    <nav aria-label="Project resources">
+      <a href="https://github.com/workngn/workngn-next/blob/main/CONTRIBUTING.md">Contribute</a>
+      <a href="https://github.com/workngn/workngn-next/blob/main/SECURITY.md">Security</a>
+      <a href="https://github.com/workngn/workngn-next/blob/main/LICENSE">AGPL-3.0</a>
+    </nav>
+  </footer>
+</body>
+</html>
