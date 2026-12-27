@@ -61,25 +61,14 @@ jobs:
         run: |
           npm ci --prefix tools/browser-ci --include=dev --ignore-scripts --no-audit --no-fund
           "$NODE_PATH/.bin/playwright" install chromium webkit
-      - name: Exercise the personal workspace across two windows
-        if: runner.os == 'macOS'
-        run: node tools/workspace-windows.cjs
-      - name: Verify linked reviews, private handoffs and simulated Codex edits
+      - name: Verify personal workspaces, Git reviews and supervised requests
         if: runner.os == 'macOS'
         run: |
-          node tools/personal-journey.cjs "$RUNNER_TEMP/workngn"
-          node tools/personal-journey.cjs "$RUNNER_TEMP/workngn" --supervision
-          node tools/personal-journey.cjs "$RUNNER_TEMP/workngn" --goals
-          node tools/workspace-plans.cjs
-          node tools/review-inbox.cjs
-          node tools/linked-reviews.cjs
-          node tools/file-handoff.cjs
-          node tools/git-codex.cjs
-          node tools/offline-jobs.cjs
+          node --test tools/browser-ci/mac-checks.test.cjs
+          node tools/browser-ci/mac-checks.cjs "$RUNNER_TEMP/workngn"
       - name: Verify the Mac team bridge with a disposable local team
         if: runner.os == 'macOS'
         run: |
-          node tools/team-entry.cjs
           (cd hosted && go build -o "$RUNNER_TEMP/workngn-stage" ./cmd/workngn-stage)
           go build -o "$RUNNER_TEMP/workngn-team-bridge" ./cmd/workngn-team-bridge
           "$RUNNER_TEMP/workngn-team-bridge" -bundle > "$RUNNER_TEMP/Team.html"
