@@ -56,7 +56,7 @@ async function test(engine, home, binary, linked = false, multi = false) {
       const headers = { "X-Workngn-Owner": owner, "X-Workspace-ID": workspaceID, "Content-Type": "application/json" };
       return fetch(origin + route.slice(1), { body, headers, method: body ? "POST" : "GET", redirect: "error" });
     }
-    browser = await engine.launch();
+    browser = await engine.launch({ headless: true });
     const page = await browser.newPage({ viewport: { width: 1040, height: 740 } });
     page.setDefaultTimeout(10000);
     let preview, nonce, requests = 0, mismatch = multi && linked;
@@ -269,6 +269,30 @@ esac
       assert.equal(requests, 1);
       await approve();
       await expect(page.locator("#ticket .patch")).toContainText("focus-visible", { timeout: 12000 });
+      // The revision has a different Git ID. Follow it from the project
+      // workspace, including the guard for an unsent channel draft.
+      await page.goto(origin + "workspace/#channel/C-1");
+      await page.locator(".composer textarea").fill("Unsent thought");
+      await page.locator('#nav a[href="#agents"]').press("Enter");
+      const activity = page.locator(".git-activity");
+      const openEdit = activity.locator("[data-open-git]");
+      await expect(openEdit).toHaveAttribute("href", "/#WNG-2");
+      await expect(activity).toContainText("Needs review");
+      assert(!/layout\.css|focus-visible|Add focus outline|Fix overflow|Unsent thought/.test(await activity.innerText()));
+      await openEdit.press("Enter");
+      await expect(page.locator("dialog[open]")).toContainText("Leave your drafts?");
+      await page.keyboard.press("Escape");
+      await expect(openEdit).toBeFocused();
+      await openEdit.press("Enter");
+      await page.getByText("Leave and open Git review").press("Enter");
+      await expect(page).toHaveURL(origin + "#WNG-2");
+      await expect(page.locator("#ticket .patch")).toContainText("focus-visible");
+      await page.locator("#review-item").press("Enter");
+      await expect(page).toHaveURL(origin + "workspace/#item/WNG-1/review");
+      await expect(page.locator("#review-title")).toBeFocused();
+      await page.locator("#review-open").press("Enter");
+      await expect(page.locator("#ticket .patch")).toContainText("focus-visible");
+      assert.equal(requests, 2);
       await press("Accept result");
       if (multi) await expect(page.locator("#confirm-text")).toContainText(paths[1] + " · Changed");
       await page.locator("#confirm").click();
@@ -292,6 +316,19 @@ esac
       assert.equal(published.messages[1].body, "Project ticket WNG-1 · Git review WNG-2 accepted locally. No merge or push.");
       assert(!JSON.stringify(published).match(/layout\.css|focus-visible|Add focus outline/));
       assert.equal(requests, 2);
+      await observer.goto(origin + "workspace/#agents");
+      const dashboard = observer.locator(".git-activity");
+      await expect(dashboard).toContainText("Accepted locally");
+      await expect(dashboard).toContainText("Shared");
+      for (const width of [390, 1180]) {
+        await observer.setViewportSize({ width, height: 800 });
+        assert(await observer.locator("#agents-panel").evaluate(el => el.scrollWidth <= el.clientWidth));
+        if (process.env.WORKNGN_AGENT_SHOTS) await observer.screenshot({
+          path: path.join(process.env.WORKNGN_AGENT_SHOTS, engine.name() + "-" + width + ".png"),
+        });
+      }
+      await dashboard.getByText("Project ticket WNG-1").press("Enter");
+      await expect(observer.locator("#review-title")).toBeFocused();
       if (multi) await checkPreview();
       verifyCheckout();
       console.log(engine.name() + (multi ? " coordinated" : "") + " linked Git edit and revision passed");
@@ -398,6 +435,7 @@ esac
     execFileSync("go", ["build", "-o", binary + "-publish", "./cmd/workngn-publish"]);
     for (const engine of [chromium, webkit]) {
       await test(engine, path.join(root, engine.name() + "-linked"), binary, true);
+      if (process.argv.includes("--linked-only")) continue;
       await test(engine, path.join(root, engine.name()), binary);
       await test(engine, path.join(root, engine.name() + "-multi-linked"), binary, true, true);
       await test(engine, path.join(root, engine.name() + "-multi"), binary, false, true);

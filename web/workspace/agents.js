@@ -1,5 +1,6 @@
 import { taskIndex, taskLinks } from "./readiness.js";
 import { canRequest, sessionNote } from "./request-limit.js";
+import { reviewActivity } from "./reviews.js";
 import { taskActivity } from "./task-monitor.js";
 import { desktopHandlers } from "./desktop.js";
 import { statuses } from "./ui.js";
@@ -263,7 +264,7 @@ export function renderAgents(panel, context) {
   const header = node("div", "agent-toolbar", node("h2", "", "Directory"), create);
   const desktop = desktopHandlers();
   const top = desktop ? [header, desktopSetup(desktop.setup, context.state.codex)] : [header];
-  const activity = taskActivity(context.state);
+  const activity = context.state.reviewAvailable ? reviewActivity(context.state) : taskActivity(context.state);
   if (activity) {
     const template = document.createElement("template");
     template.innerHTML = activity;

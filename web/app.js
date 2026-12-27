@@ -750,7 +750,7 @@ function projectLinks(ticket) {
   if (!review || review.ticketID !== ticket.id) return "";
   const item = element("a", "revision-link", "Project ticket " + review.itemID);
   item.id = "review-item";
-  item.href = "/workspace/#item/" + encodeURIComponent(review.itemID);
+  item.href = "/workspace/#item/" + encodeURIComponent(review.itemID) + (review.edit ? "/review" : "");
   const box = element("section", "revisions", item);
   if (review.threadID) {
     const thread = element("a", "revision-link", review.replyID ? "View shared reply" : "Original thread");

@@ -56,6 +56,8 @@ If someone changes the project ticket text or closes the ticket, refresh and rev
 
 Use **Preview request** and the Mac confirmation above for each proposal. If you request a revision, the project link follows the new ticket. Check the previous proposal and feedback before approving that request separately. The original project conversation and ticket remain visible to local workspace clients. They can follow review IDs and status without seeing the file, diff or revision feedback through the workspace.
 
+In the checkout’s project workspace, open **Agents → Checkout edits** to follow linked edits across projects. Running edits appear first. **Open Git review** takes you to the current proposal. Use **Project ticket** to return to its Git review section in the original project. Opening either link starts no work. The connected Mac Git window is required to see the private changes.
+
 After accepting the latest proposal, review the exact reply in the connected Git window. If the project text still matches and the ticket came from a thread, choose **Share in thread…** and confirm on Mac. This posts only the two IDs and the local acceptance decision. You can leave the thread unchanged.
 
 ## Prepare a dedicated profile
