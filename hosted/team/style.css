@@ -235,3 +235,26 @@ form#composer:focus-within { border-color: #536bb4; box-shadow: 0 0 0 2px #dce5f
   .ticket-filters label { gap: 3px; font-size: 13px }
   .lane-empty { display: none }\n  .lane:has(.lane-empty) h3 { padding-block: 0 }
 }
+
+#search { margin-left: auto; display: flex; align-items: center; gap: 7px; padding: 7px 12px; color: #434955 }
+.finder { color: inherit; width: min(620px,94vw); max-height: 88dvh; padding: 22px; border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 20px 60px #15162040 }
+.finder[open] { display: flex; flex-direction: column; gap: 12px }
+.finder::backdrop { background: #18191f66; backdrop-filter: blur(5px) }
+.finder.cover-private::backdrop { background: #31343b }
+.search-hit mark { color: #6d3218; background: #ffeadb; border-radius: 3px }
+.finder-heading, .finder-tools { display: flex; align-items: center; gap: 10px; justify-content: space-between }
+.finder-heading h2 { font-size: 21px; max-height: 20vh; overflow: auto }
+.finder p { color: var(--muted); font-size: 14px }
+.finder-tools button { flex: none }
+.finder > button { align-self: start }
+.search-results { overflow: auto; padding: 5px; margin: -5px }
+.search-hit { display: grid; gap: 6px; width: 100%; padding: 12px; font-size: 15px; font-weight: 400; text-align: left; border: none; border-radius: 8px }
+.search-hit strong { display: flex; align-items: center; gap: 6px; color: #505767; font-size: 13px; font-weight: 550 }
+.search-hit .icon { width: 16px; height: 16px }
+.search-hit + .search-hit { margin-top: 4px; border-top: 1px solid var(--line) }
+@media(max-width:760px) {
+  #search { border: none; padding: 10px }
+  #search span { display: none }
+  .finder[open] { padding: 14px; gap: 8px }
+  .finder-tools input { padding-inline: 8px }
+}

@@ -70,6 +70,7 @@ function button(text, fn, style = "") {
 // The same small set of line icons as the personal workspace. This staging
 // client runs on its own origin and never loads an external asset.
 const symbols = {
+  search: "M17 17l5 5M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0",
   board: "M3 4h4v16H3zM10 4h4v10h-4zM17 4h4v13h-4z",
   list: "M4 6h1m3 0h12M4 12h1m3 0h12M4 18h1m3 0h12",
   plus: "M5 12h14M12 5v14",
@@ -134,6 +135,8 @@ function form(fields, label, submit) {
 }
 
 function screen(title, ...children) {
+  closeSearch();
+  $("search").hidden = true;
   direct = null;
   $("refresh").hidden = true;
   channel = null;
@@ -149,6 +152,8 @@ function screen(title, ...children) {
 }
 
 function clear() {
+  closeSearch();
+  $("search").hidden = true;
   ticketView = undefined;
   direct = null;
   privateDrafts.clear();
@@ -840,6 +845,7 @@ async function tickets(focusID) {
   };
   ticketView = state;
   draw();
+  $("search").hidden = false;
   $("refresh").hidden = false;
   sidebar();
   if (focusID) focusCard(focusID);
@@ -984,6 +990,7 @@ async function readTicket(ticket) {
       }
     }
   });
+  $("search").hidden = false;
   panel.append(activity, reload, button("All tickets", () => tickets(ticket.id)));
   sidebar();
 }
@@ -1040,6 +1047,7 @@ async function directList() {
   panel.classList.add("direct-panel");
   direct = { panel };
   sidebar();
+  $("search").hidden = false;
   $("refresh").hidden = false;
   await refreshDirect(direct);
 }
@@ -1050,6 +1058,7 @@ async function openDirect(memberID, existing) {
   screen("Direct messages");
   direct = { id: entry.id, memberID, rows: [] };
   sidebar();
+  $("search").hidden = false;
   $("refresh").hidden = false;
   await refreshDirect(direct);
   if (direct?.writable) $("composer").elements.body.focus();
@@ -1295,6 +1304,7 @@ async function openChannel(entry, targetID) {
   const result = await list("messages", space, entry.id);
   authors = memberLabels(await roster());
   screen("# " + entry.name);
+  $("search").hidden = false;
   $("refresh").hidden = false;
   channel = entry;
   messages = result;
@@ -1315,6 +1325,197 @@ async function openChannel(entry, targetID) {
     target.scrollIntoView({ block: "center" });
   }
 }
+
+// Search uses only the existing authorized team pages. Text stays local,
+// never in a URL, request, saved form field, log or direct-message lookup.
+async function* sharedRows(workspaceID, signal) {
+  async function* pages(kind, channelID) {
+    let after = "";
+    for (;;) {
+      const query = {workspaceID, after, limit:"25"};
+      if (channelID) query.channelID = channelID;
+      const rows = (await post(kind + "/list", query, signal))[kind];
+      yield rows;
+      if (rows.length < 25) return;
+      after = rows.at(-1).id;
+    }
+  }
+  for await (const page of pages("tickets")) {
+    for (const ticket of page) yield {ticket};
+    yield null; // A page boundary also counts when there are no matches.
+  }
+  for await (const entries of pages("channels")) {
+    yield null;
+    for (const entry of entries) {
+      for await (const rows of pages("messages", entry.id)) {
+        for (const message of rows) yield {entry, message};
+        yield null;
+      }
+    }
+  }
+}
+
+function searchHit({ticket, entry, message}, query) {
+  const body = (ticket ?? message).body;
+  const match = query.exec(body);
+  const idMatch = ticket && query.exec(ticket.id);
+  if (!match && !idMatch) return;
+  const label = ticket ? "Ticket · " + (ticket.messageID && !idMatch ? ticket.id.slice(0,8) : ticket.id) :
+    (message.parentID ? "Reply" : "Message") + " · #" + entry.name;
+  const hit = button(undefined, async () => {
+    closeSearch();
+    if (ticket) await readTicket(ticket);
+    else {
+      if (!channels.some(c => c.id === entry.id)) channels = await list("channels", space);
+      await openChannel(entry, message.id);
+    }
+  }, "search-hit");
+  const start = Math.max(0, (match?.index ?? 0) - 55);
+  const end = start + Math.max(155, (match?.[0].length ?? 0) + 75);
+  const excerpt = node("span");
+  if (start) excerpt.append("…");
+  if (match) {
+    excerpt.append(body.slice(start, match.index), node("mark",match[0]),
+      body.slice(match.index + match[0].length,end));
+  } else excerpt.append(body.slice(start,end));
+  if (end < body.length) excerpt.append("…");
+  const context = node("strong", label);
+  context.prepend(icon(ticket ? "ticket" : "thread"));
+  hit.append(context, excerpt);
+  return hit;
+}
+
+let finder;
+function closeSearch() {
+  if (!finder) return;
+  finder.cancel();
+  finder.dialog.close();
+  finder.dialog.remove();
+  finder = undefined;
+}
+
+function searchWorkspace() {
+  if (finder || busy || !space || $("search").hidden) return;
+  const workspace = space;
+  const dialog = node("dialog", undefined, "finder");
+  const title = node("h2", "Search " + membership.name);
+  title.id = "search-title";
+  dialog.setAttribute("aria-labelledby",title.id);
+  const heading = node("div", undefined, "finder-heading");
+  heading.append(title, button("Close",closeSearch));
+  const scope = node("p", "Shared ticket IDs and text, channel messages and replies. Direct messages are excluded.");
+  scope.id = "search-scope";
+  const tools = node("div", undefined, "finder-tools");
+  const input = node("input");
+  input.type = "search";
+  input.maxLength = 160;
+  input.setAttribute("autocorrect","off");
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  input.setAttribute("aria-label","Search text");
+  input.setAttribute("aria-describedby",scope.id);
+  input.placeholder = "Find a ticket or message";
+  const submit = node("button","Search","primary");
+  const stop = node("button","Stop search");
+  const more = node("button","Continue search");
+  const summary = node("p");
+  summary.setAttribute("role","status");
+  const hits = node("div", undefined, "search-results");
+  tools.append(input, submit, stop);
+  dialog.append(heading,scope,tools,summary,hits,more);
+  let controller, rows, query, count;
+  function cancel() {
+    controller?.abort();
+    rows = controller = undefined;
+    hits.replaceChildren();
+    summary.textContent = "";
+    more.hidden = stop.hidden = true;
+    submit.hidden = false;
+    submit.disabled = !input.value.trim();
+  }
+  async function run(continuing) {
+    if (!continuing) {
+      cancel();
+      const text = input.value.trim();
+      if (!text) return;
+      // Match literal text, preserving the original offsets for highlighting.
+      query = new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "iu");
+      count = 0;
+      controller = new AbortController();
+      rows = sharedRows(workspace, controller.signal);
+    }
+    const {signal} = controller;
+    hits.replaceChildren();
+    more.hidden = submit.hidden = true;
+    stop.hidden = false;
+    summary.textContent = "Searching shared work…";
+    if (continuing) stop.focus();
+    try {
+      const batch = [];
+      let complete = false;
+      let pages = 0;
+      while (pages < 8 && batch.length < 20) {
+        const {done,value} = await rows.next();
+        if (signal.aborted) return;
+        if (done) { complete = true; break; }
+        if (!value) { pages++; continue; }
+        const hit = searchHit(value,query);
+        if (hit) batch.push(hit);
+      }
+      // A successful earlier page is insufficient if access changed in flight.
+      await post("channels/list", {workspaceID:workspace,after:"",limit:"1"}, signal);
+      if (signal.aborted) return;
+      const first = count + 1;
+      count += batch.length;
+      hits.append(...batch);
+      summary.textContent = complete && !count ? "No matches in shared work." :
+        (complete ? "Search complete. " : "Partial results. ") +
+        (batch.length ? "Showing " + (batch.length === 1 ? "match " + count :
+          "matches " + first + "–" + count) + "." : "No matches in this batch.") +
+        (complete ? "" : " Continue to check more.");
+      more.hidden = complete;
+      stop.hidden = true;
+      submit.hidden = false;
+      if (continuing) (hits.firstChild || (complete ? input : more)).focus();
+      hits.scrollTop = 0;
+    } catch {
+      if (signal.aborted) return;
+      cancel();
+      summary.textContent = "Unable to verify results. Please try again.";
+      await access(generation);
+    }
+  }
+  input.oninput = cancel;
+  input.onkeydown = event => {
+    if (event.key === "Enter" && !event.isComposing && stop.hidden) {
+      event.preventDefault();
+      run(false);
+    }
+  };
+  submit.onclick = () => run(false);
+  more.onclick = () => run(true);
+  stop.onclick = () => {
+    cancel();
+    summary.textContent = "Search stopped.";
+    input.focus();
+  };
+  dialog.oncancel = event => { event.preventDefault(); closeSearch(); };
+  cancel();
+  finder = {dialog,cancel};
+  if (direct) dialog.classList.add("cover-private");
+  document.body.append(dialog);
+  dialog.showModal();
+  input.focus();
+}
+
+$("search").append(icon("search"),node("span","Search"));
+$("search").onclick = searchWorkspace;
+document.addEventListener("keydown", event => {
+  if (event.isComposing || event.altKey || event.shiftKey || !(event.metaKey || event.ctrlKey) ||
+      event.key.toLowerCase() !== "k" || $("search").hidden) return;
+  event.preventDefault();
+  searchWorkspace();
+});
 
 async function access(stamp) {
   if (stamp !== generation) return false;
@@ -1385,7 +1586,8 @@ async function sync() {
   updating = true;
   const stamp = generation;
   try {
-    if (choices) showChoices(choices, await directory());
+    if (finder && !direct) await access(stamp);
+    else if (choices) showChoices(choices, await directory());
     else await refresh();
   } catch {
     if (stamp === generation) {
@@ -1396,7 +1598,10 @@ async function sync() {
   finally { updating = false; }
 }
 setInterval(sync, 4000);
-document.addEventListener("visibilitychange", sync);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) closeSearch();
+  else sync();
+});
 changes.onmessage = () => {
   signedOut();
   notice("Another tab changed the session. Check the current session or sign in.");

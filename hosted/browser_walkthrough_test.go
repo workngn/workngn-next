@@ -11,6 +11,7 @@ import (
 
 func TestTeamBrowserWalkthrough(t *testing.T) {
 	t.Run("Channels", func(t *testing.T) { teamBrowserWalkthrough(t, "testdata/team-windows.cjs", true) })
+	t.Run("Search", func(t *testing.T) { teamBrowserWalkthrough(t, "testdata/team-search.cjs", true) })
 	t.Run("Direct", func(t *testing.T) { teamBrowserWalkthrough(t, "testdata/team-direct.cjs", false) })
 }
 
