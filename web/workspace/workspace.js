@@ -1,3 +1,4 @@
+import { setupFirstProject } from "./onboarding.js";
 import { setupReadPosition } from "./channel-read.js";
 import { setupLocalTeam } from "./team-setup.js";
 import { setupGoalJobs } from "./goal-jobs.js";
@@ -133,7 +134,7 @@ function render(live = false, entering = false) {
     body = inbox(groups, id, state);
   } else if (page === "start") {
     heading = "Get started";
-    body = welcome();
+    body = welcome(state);
   } else if (channel) {
     heading = root ? "Thread" : "#" + channel.name;
     const target = layout && state.messages.find(m => m.id === layout && m.channelID === channel.id &&
@@ -188,7 +189,10 @@ function render(live = false, entering = false) {
     } else history.scrollTop = history.scrollHeight;
   }
   const starter = $(".welcome input");
-  if (starter) starter.value = drafts.get("project") || "";
+  if (starter) {
+    starter.value = drafts.get("project") || "";
+    if (!state.reviewAvailable) setupFirstProject(starter);
+  }
   observeTask();
 }
 
@@ -248,8 +252,10 @@ async function save(form) {
       render();
       return;
     }
-    if (kind === "project") navigate("#channel/" + state.channels.find(c => c.projectID === created).id);
-    else if (kind === "channel") navigate("#channel/" + created);
+    if (kind === "project") {
+      navigate("#channel/" + state.channels.find(c => c.projectID === created).id);
+      if (form.id === "first-project") $(".composer textarea")?.focus();
+    } else if (kind === "channel") navigate("#channel/" + created);
     else if (kind === "ticket") navigate("#item/" + created);
     else {
       if (kind === "message" && route.split("/").length >= 3) {
