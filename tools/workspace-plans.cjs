@@ -75,6 +75,29 @@ async function readiness({ context, page, target, post, snapshot }) {
   await expect(agentTask.locator('[href="#item/WNG-1"]')).toBeFocused();
   assert.equal((await snapshot()).taskResults?.length || 0, 0);
   await editor.close();
+  await page.goto(route("#item/WNG-1"));
+  await page.getByText("View project goals").press("Enter");
+  const goals = page.locator(".goals");
+  const publish = goals.locator('[data-subtask="WNG-3"]');
+  await expect(goals.locator("section")).toHaveCount(2);
+  await expect(publish).toContainText("2 ready tasks");
+  await fits("#view");
+  await post("agents",{name:"Writer",role:"Draft",provider:"codex"});
+  await post("agents",{name:"Designer",role:"Layout",provider:"claude"});
+  await post("items/WNG-2",{assigneeID:"A-2"});
+  await post("items/WNG-5",{assigneeID:"A-3",status:"review"});
+  await expect(goals).toContainText("Designer",{timeout:10000});
+  await expect(goals).toContainText("Writer");
+  await expect(publish).not.toContainText("2 ready tasks");
+  await goals.getByText("Review · Ticket review").press("Enter");
+  await expect(page.locator(".detail-top .number")).toHaveText("WNG-5");
+  await page.goBack();
+  await post("items/WNG-3",{status:"done"});
+  await expect(goals).toContainText("2 of 2 done",{timeout:10000});
+  await goals.getByText("Review goal for completion").press("Enter");
+  await expect(page.locator("#plan-title")).toHaveText("Subtasks · 2 of 2 done");
+  await post("items/WNG-1",{status:"done"});
+  assert.equal((await snapshot()).taskResults?.length || 0, 0);
 }
 
 async function journey(engine, width, tmp, binary, coding) {
@@ -116,6 +139,23 @@ async function journey(engine, width, tmp, binary, coding) {
           const node = document.querySelector(q);
           return !node || node.scrollWidth <= node.clientWidth;
         })));
+      if (restart === "completed") {
+        await page.goto(target.replace("#item/WNG-1","#project/P-1/goals"));
+        const goals = page.locator(".goals");
+        await expect(goals).toContainText("2 of 2 done");
+        await expect(goals).toContainText("Designer");
+        await post("items/WNG-2",{status:"in_progress"});
+        await expect(goals).toContainText("Goal marked done",{timeout:10000});
+        await expect(goals).toContainText("Recheck dependencies");
+        await post("items/WNG-3",{status:"backlog"});
+        const blocker = goals.locator('[data-subtask="WNG-3"] b a');
+        await expect(blocker).toHaveText("WNG-2",{timeout:10000});
+        await assertFits();
+        await blocker.press("Enter");
+        await expect(page.locator(".detail-top .number")).toHaveText("WNG-2");
+        assert.equal((await snapshot()).taskResults?.length || 0, 0);
+        return;
+      }
       if (restart) {
         await page.goto(target);
         await expect(title).toHaveText("Subtasks · 1 of 2 done");
@@ -220,6 +260,7 @@ async function journey(engine, width, tmp, binary, coding) {
       assert.equal(report.tickets, 5);
     }
     await run(true);
+    if (!coding) await run("completed");
     if (coding) assert.equal(git("status","--porcelain"), "");
     assert.deepEqual(errors, []);
     console.log(engine.name(), coding ? "checkout" : "personal", "plan and restart passed");

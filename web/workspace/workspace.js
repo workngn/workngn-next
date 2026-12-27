@@ -138,8 +138,8 @@ function render(live = false, entering = false) {
     body = messageSearch(state, current);
   } else if (current && page === "project") {
     if (layout) board = layout === "board";
-    heading = "Tickets";
-    body = tickets(state, project, board, filters.get(project.id));
+    heading = layout === "goals" ? "Goals" : "Tickets";
+    body = tickets(state, project, board, filters.get(project.id), layout === "goals" ? groups : null);
   } else if (item) {
     heading = item.id;
     const history = live && view.querySelector(".ticket-history");
