@@ -6,7 +6,7 @@ const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { suites, run } = require("./mac-checks.cjs");
 
-test("all fourteen Mac journeys run once with at most two simultaneous fixtures", async () => {
+test("all eighteen Mac journeys run once with at most two simultaneous fixtures", async () => {
   const helper = "/scratch/Workngn Next/workngn";
   const groups = suites(helper);
   assert.equal(groups.length, 2);
@@ -21,7 +21,10 @@ test("all fourteen Mac journeys run once with at most two simultaneous fixtures"
   assert.equal(peak, 2);
   const commands = ["workspace-windows", "workspace-plans", "review-inbox", "linked-reviews",
     "file-handoff", "git-codex", "offline-jobs", "team-entry"].map(name => ["tools/" + name + ".cjs"]);
-  commands.push(["tools/personal-onboarding.cjs", helper]);
+  commands.push(["tools/workspace-sprints.cjs"]);
+  for (const name of ["personal-onboarding", "personal-navigation", "agent-library", "offline-planner"]) {
+    commands.push(["tools/" + name + ".cjs", helper]);
+  }
   for (const flags of [[], ["--supervision"], ["--goals"], ["--history"], ["--activity"]]) {
     commands.push(["tools/personal-journey.cjs", helper, ...flags]);
   }
@@ -53,6 +56,10 @@ test("a failing child in either lane makes the CI command exit nonzero", t => {
   const failures = [
     groups[0][0], groups[1][0],
     ["tools/personal-onboarding.cjs", helper],
+    ["tools/personal-navigation.cjs", helper],
+    ["tools/agent-library.cjs", helper],
+    ["tools/offline-planner.cjs", helper],
+    ["tools/workspace-sprints.cjs"],
     ["tools/personal-journey.cjs", helper, "--history"],
     ["tools/personal-journey.cjs", helper, "--activity"],
   ];
