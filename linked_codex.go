@@ -13,15 +13,21 @@ func (a *app) selectLinkedEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Path  *string  `json:"path"`
-		Paths []string `json:"paths"`
+		Approved bool     `json:"approved"`
+		ItemID   string   `json:"itemID"`
+		Base     string   `json:"base"`
+		Path     *string  `json:"path"`
+		Paths    []string `json:"paths"`
 	}
 	i, t, ok := a.action(w, r, &in, "backlog")
 	if !ok {
 		return
 	}
 	defer a.worker.Unlock()
-	if t.Origin == nil || t.Provider != "demo" || t.LocalRunID != "" || t.RunID != "" || t.Base != "" || t.Commit != "" || t.Log != "" || t.Patch != "" || !a.codex.unchanged() {
+	if !a.allowRequest(w) {
+		return
+	}
+	if !in.Approved || t.Origin == nil || t.Origin.ItemID != in.ItemID || t.Provider != "demo" || t.LocalRunID != "" || t.RunID != "" || t.Base != "" || t.Commit != "" || t.Log != "" || t.Patch != "" || !a.codex.unchanged() {
 		problem(w, 409, "Choose an unstarted project review in a connected Mac Git window.")
 		return
 	}
@@ -30,8 +36,8 @@ func (a *app) selectLinkedEdit(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "Choose 1–4 tracked, non-sensitive UTF-8 source files of up to 32 KiB combined.")
 		return
 	}
-	if !a.bindLinkedEdit(i, t, sources) {
-		problem(w, 409, "Check the connection and the original project ticket. Refresh before choosing a file again.")
+	if len(sources) == 0 || in.Base != sources[0].Base || !a.bindLinkedEdit(i, t, sources) {
+		problem(w, 409, "Check the checkout revision, connection and original project ticket. Refresh before choosing a file again.")
 		return
 	}
 	if p := a.filePreview; p != nil && p.ticket.ID == t.ID {
@@ -40,18 +46,39 @@ func (a *app) selectLinkedEdit(w http.ResponseWriter, r *http.Request) {
 	a.state(w, r)
 }
 
+// Check the saved project text while holding workspace.mu. Other edits,
+// such as reassignment, remain independent of the Git review.
+func (a *app) currentLinkedEdit(t ticket) bool {
+	ws := &a.workspace
+	idx := ws.data.reviewIndex()
+	item, ok := idx.items[t.Origin.ItemID]
+	return ok && item.Status != "done" && !idx.view(t).Stale && a.sameSnapshot(ws.path, ws.last)
+}
+
+// Serialize the last context check with marking the ticket running. Release
+// the workspace lock before any provider interaction.
+func (a *app) checkLinkedEdit(w http.ResponseWriter, t ticket, apply func() bool) bool {
+	if t.Origin != nil {
+		a.workspace.mu.Lock()
+		defer a.workspace.mu.Unlock()
+		if !a.currentLinkedEdit(t) {
+			problem(w, 409, "The project ticket changed or closed. Check its saved text and status before previewing again.")
+			return false
+		}
+	}
+	return apply == nil || apply()
+}
+
 func (a *app) bindLinkedEdit(i int, t ticket, sources []runner.Source) bool {
 	ws := &a.workspace
 	ws.mu.Lock()
 	defer ws.mu.Unlock()
-	idx := ws.data.reviewIndex()
-	item := idx.items[t.Origin.ItemID]
-	if item.Status == "done" || idx.view(t).Stale {
+	if !a.currentLinkedEdit(t) {
 		return false
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.codex.stopping || !a.codex.status.Ready || a.tickets[i] != t || !a.sameSnapshot(ws.path, ws.last) {
+	if a.codex.stopping || !a.codex.status.Ready || a.tickets[i] != t {
 		return false
 	}
 	t.Provider = "codex"

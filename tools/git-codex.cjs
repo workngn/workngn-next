@@ -62,7 +62,7 @@ async function test(engine, home, binary, linked = false, multi = false) {
     let preview, nonce, requests = 0, mismatch = multi && linked;
     const ticket = "/api/tickets/WNG-1/";
     const revision = "/api/tickets/WNG-2/";
-    let cancelPicker = true, cancelShare = true;
+    let cancelPicker = true, cancelShare = true, cancelSwitch = true;
     await page.exposeFunction("fixture", async message => {
       const { path, body } = message;
       assert(message.workspaceID === workspaceID || (!message.workspaceID && path === "/api/state"));
@@ -84,6 +84,14 @@ async function test(engine, home, binary, linked = false, multi = false) {
       if (path === "/api/tickets" || path === ticket+"edit") {
         assert.deepEqual(data.path, selection.path);
         assert.deepEqual(data.paths, selection.paths);
+      }
+      if (path === ticket+"edit") {
+        assert.deepEqual(data, selection);
+        if (cancelSwitch) {
+          cancelSwitch = false;
+          return { status: 409, body: '{"cancelled":true,"error":"Kept the offline brief and handoff options. Nothing was sent."}' };
+        }
+        Object.assign(data, { approved: true, itemID:"WNG-1", base:head });
       }
       if (path.endsWith("/run")) {
         assert(nonce && data.approval === nonce && data.approved === true);
@@ -199,11 +207,32 @@ esac
       await observer.goto(origin + "workspace/#item/WNG-1");
       await observer.locator("#review-create").click();
       await expect(observer.locator("#review-open")).toHaveAttribute("href", "/#WNG-1");
+      // Offline Mac windows expose only the file handoff bridge. The guide
+      // should allow reconnecting later without reserving the brief now.
+      const offline = await browser.newPage({ viewport: { width: 390, height: 740 } });
+      const demo = await state();
+      demo.codex = {enabled:false};
+      await offline.route("**/api/state", route => route.fulfill({json:demo}));
+      await offline.addInitScript(() => {
+        window.webkit = { messageHandlers: { workngnHandoff: {postMessage: () => { throw Error(); }} } };
+      });
+      await offline.goto(origin + "#WNG-1");
+      await expect(offline.locator("#ticket")).toContainText("Connect Codex for this checkout");
+      await expect(offline.locator("#review-edit")).toHaveCount(0);
+      await expect(offline.getByRole("button",{name:"Run demo",exact:true})).toBeEnabled();
+      await offline.close();
       await page.goto(origin + "#WNG-1");
       await page.locator("#review-edit").press("Enter");
       await expect(page.locator("#review-edit")).toBeEnabled();
       assert.equal((await state()).tickets[0].provider, "demo");
       await page.locator("#review-edit").click();
+      await expect(page.locator("#error")).toContainText("Kept the offline brief");
+      await expect(page.locator("#review-edit")).toBeFocused();
+      await expect(button("Run demo")).toBeEnabled();
+      assert.equal((await state()).tickets[0].provider, "demo");
+      assert.equal(requests, 0);
+      assert(!fs.existsSync(called));
+      await page.locator("#review-edit").press("Enter");
       await expect(page.locator("#ticket")).toContainText(multi ? "Coordinated edit · 2 files" : "Single-file edit");
       assert(!fs.existsSync(called));
       mode(multi ? "coordinated" : "edit");
