@@ -79,6 +79,7 @@ type workItem struct {
 	Title       string `json:"title"`
 	Description string `json:"description"`
 	Priority    string `json:"priority"`
+	StoryPoints string `json:"storyPoints,omitempty"`
 	Status      string `json:"status"`
 	AssigneeID  string `json:"assigneeID"`
 }
@@ -292,6 +293,9 @@ func (w workspaceData) validate() error {
 		if t.ID != ticketID(i) || !projects[t.ProjectID] || !label(t.Title, 200) || !validField(t.Description, 16000, true) {
 			return errors.New("Choose a project, a title of up to 200 characters and a description of up to 16,000 characters.")
 		}
+		if !validStoryPoints(t.StoryPoints) {
+			return errors.New("Leave story points blank or enter a whole number from 0 to 999.")
+		}
 		if !assigned[t.AssigneeID] || !validTicketValue("status", t.Status, assigned) || !validTicketValue("priority", t.Priority, assigned) {
 			return errors.New("Choose a valid status, priority and assignee.")
 		}
@@ -336,7 +340,7 @@ func decodeWorkspace(raw []byte, repo string) (workspaceFile, error) {
 	d.DisallowUnknownFields()
 	var file workspaceFile
 	if !utf8.Valid(raw) || d.Decode(&file) != nil || d.Decode(new(any)) != io.EOF || file.Version != 1 || file.Repo != repo ||
-		(repo != "" && (file.ReadThrough != nil || file.TicketViews != nil || file.Progress != nil || file.Sprints != nil)) ||
+		(repo != "" && (file.ReadThrough != nil || file.TicketViews != nil || file.Progress != nil || file.Sprints != nil || file.hasEstimates())) ||
 		(repo == "" && len(file.ReviewShares) > 0) || file.validate() != nil {
 		return workspaceFile{}, errors.New("cannot verify this workspace. Its data was left unchanged")
 	}

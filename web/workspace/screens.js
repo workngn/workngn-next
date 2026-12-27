@@ -1,3 +1,4 @@
+import { estimate } from "./estimates.js";
 import { sprintPanel } from "./sprints.js";
 import { progressControls } from "./ticket-progress.js";
 import { firstMessage, firstProject, firstTicket } from "./onboarding.js";
@@ -125,7 +126,7 @@ export function conversation(state, channel, root, draft, target, fromReview = f
 function ticketRow(state, item, tasks) {
   const row = html`<a class="ticket" href="#item/${item.id}">
     <span class="number">${item.id}</span>
-    <strong>${item.title}</strong>
+    <strong>${item.title}${item.storyPoints ? html` <small>· ${estimate(item.storyPoints)}</small>` : ""}</strong>
     ${badge(item.status)}
     <span class="priority ${item.priority}">${priorities[item.priority]}</span>
     <span class="owner">${icon(item.assigneeID && item.assigneeID !== state.user.id ? "agent" : "person")}${agentName(state, item.assigneeID)}</span>
@@ -203,6 +204,7 @@ export function details(state, project, item, board, before, fromGoal) {
     <dl>
       <div><dt>Status</dt><dd>${badge(item.status)}</dd></div>
       <div><dt>Priority</dt><dd class="priority ${item.priority}">${priorities[item.priority]}</dd></div>
+      ${state.reviewAvailable ? "" : html`<div><dt>Story points</dt><dd>${item.storyPoints || "Unestimated"}</dd></div>`}
       <div><dt>Assigned to</dt><dd id="ticket-assignee-name" tabindex="-1">${agentName(state, item.assigneeID)}</dd></div>
     </dl>
     ${!state.reviewAvailable && !state.agents.length && !item.assigneeID && item.status !== "done" ?
@@ -240,6 +242,7 @@ export function dialogForm(kind, state, project, id, status) {
         <label>Status<select name="status">${options(statuses, item?.status || status || "backlog")}</select></label>
         <label>Priority<select name="priority">${options(priorities, item?.priority || "normal")}</select></label>
       </div>
+      ${state.reviewAvailable ? "" : html`<label>Story points (optional)<input name="storyPoints" inputmode="numeric" pattern="0|[1-9][0-9]{0,2}" title="Enter a whole number from 0 to 999" placeholder="Unestimated" value="${item?.storyPoints}"></label>`}
       <label>Assigned to<select name="assigneeID">${options({ "": "Unassigned", [state.user.id]: state.user.name, ...agents }, item?.assigneeID || "")}</select></label>
       <small>Assigning a ticket records ownership. It never starts an agent.</small>
     `}
