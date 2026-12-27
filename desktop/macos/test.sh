@@ -28,6 +28,16 @@ mkdir -p "$scratch/copy/checkout"
     "$scratch/copy-check" "$contents/Helpers/workngn" "$HOME"
     test -z "$(/usr/bin/git status --porcelain)"
 )
+xcrun swiftc -swift-version 5 -whole-module-optimization Origin.swift Draft.swift DraftChannel.swift \
+    Owner.swift Handoff.swift TicketCopy.swift GitCodex.swift SessionLimit.swift Tests/ActivityTests.swift -o "$scratch/activity-check"
+activity="$scratch/activity"
+mkdir -m 700 "$activity" "$activity/profile"
+cp ../../internal/providers/testdata/codex.sh "$activity/mock"
+chmod 700 "$activity/mock"
+printf '%s\n' 'Workngn Codex profile v1' > "$activity/profile/.workngn-codex"
+chmod 600 "$activity/profile/.workngn-codex"
+env -i HOME="$activity" CFFIXED_USER_HOME="$activity" PATH=/usr/bin:/bin TMPDIR="$activity/" \
+    "$scratch/activity-check" "$contents/Helpers/workngn" "$activity"
 xcrun swiftc -swift-version 5 Backup.swift Tests/BackupTests.swift -o "$scratch/backup-check"
 (cd ../.. && go test -v -count=1 -run '^TestDesktop(Backup|GitRestore)$' . -args \
     -desktop-helper "$contents/Helpers/workngn" -desktop-backup-test "$scratch/backup-check")
