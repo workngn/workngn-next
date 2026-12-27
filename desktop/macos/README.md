@@ -164,6 +164,8 @@ The macOS job runs this check on pull requests and pushes to main. It tests URL 
 
 The headless backup tests measure personal restore and Git recovery using small synthetic fixtures. They check private permissions, invalid files, collisions, links, stale selections, a decision and its source conversation, edits isolated from the default workspace, a missing Git commit and a moved checkout. The times describe the fixtures only. A separate disposable Git fixture checks the packaged offline helper, including a busy checkout and missing Git.
 
+The upgrade check restores a synthetic personal workspace saved before channel read positions existed. It checks that opening the file leaves it untouched, then shares a checklist, marks a reply read and backs up the updated workspace. After restoring the second backup and restarting the helper, it checks unread replies, goal dependencies, ticket history and decisions. Keep the pre-upgrade backup for rollback. An older build may reject the updated file.
+
 For a manual desktop release check, cancel each picker once with a draft in the personal window. Restore a disposable backup, open the copy, post a message and confirm that it appears only in the restored window. Close the copy and reopen it through the File menu. Confirm the message persists and the original draft is intact. Quit with the copy open and verify that its folder can be reopened. These window interactions require a signed-in desktop session.
 
 ## Test the packaged app in a desktop session

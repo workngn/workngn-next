@@ -31,6 +31,13 @@ mkdir -p "$scratch/copy/checkout"
 xcrun swiftc -swift-version 5 Backup.swift Tests/BackupTests.swift -o "$scratch/backup-check"
 (cd ../.. && go test -v -count=1 -run '^TestDesktop(Backup|GitRestore)$' . -args \
     -desktop-helper "$contents/Helpers/workngn" -desktop-backup-test "$scratch/backup-check")
+xcrun swiftc -swift-version 5 -whole-module-optimization Origin.swift Draft.swift DraftChannel.swift \
+    Owner.swift Handoff.swift TicketCopy.swift GitCodex.swift SessionLimit.swift Backup.swift \
+    Tests/UpgradeTests.swift -o "$scratch/upgrade-check"
+upgrade="$scratch/upgrade"
+mkdir -m 700 "$upgrade"
+env -i HOME="$upgrade" CFFIXED_USER_HOME="$upgrade" PATH=/usr/bin:/bin TMPDIR="$upgrade/" \
+    "$scratch/upgrade-check" "$contents/Helpers/workngn" "$upgrade" "$PWD/Tests/Fixtures/personal-before-reads.json"
 if [ "${1:-}" = "--headless" ]; then
     # Compile the desktop test entry point without starting AppKit or WebKit.
     xcrun swiftc -swift-version 5 App.swift TeamWindow.swift CodexExecutable.swift Backup.swift Checkout.swift DraftBridge.swift Origin.swift Draft.swift DraftChannel.swift Owner.swift Handoff.swift TicketCopy.swift GitCodex.swift SessionLimit.swift Tests/Smoke.swift -o "$scratch/smoke"
