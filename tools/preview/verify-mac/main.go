@@ -58,9 +58,11 @@ func main() {
 	args := os.Args[1:]
 	var err error
 	switch {
+	case len(args) == 7 && args[0] == "evidence":
+		err = evidence(os.Stdout, preview{args[1], args[2], args[3]}, preview{args[4], args[5], args[6]})
 	case len(args) == 7 && args[0] == "upgrade":
 		err = upgrade(preview{args[1], args[2], args[3]}, preview{args[4], args[5], args[6]})
-	case (len(args) == 2 || len(args) == 3 && args[2] != "") && args[0] != "upgrade":
+	case (len(args) == 2 || len(args) == 3 && args[2] != "") && args[0] != "upgrade" && args[0] != "evidence":
 		p := preview{commit: args[0], dir: args[1]}
 		if len(args) == 3 {
 			p.pin = args[2]
@@ -76,7 +78,7 @@ func main() {
 		}
 	default:
 		fmt.Fprintln(os.Stderr, "Usage: verify-mac FULL_COMMIT PREVIEW_DIRECTORY [ZIP_SHA256]")
-		fmt.Fprintln(os.Stderr, "       verify-mac upgrade OLD_COMMIT OLD_DIRECTORY OLD_SHA256 NEW_COMMIT NEW_DIRECTORY NEW_SHA256")
+		fmt.Fprintln(os.Stderr, "       verify-mac {upgrade|evidence} OLD_COMMIT OLD_DIRECTORY OLD_SHA256 NEW_COMMIT NEW_DIRECTORY NEW_SHA256")
 		os.Exit(2)
 	}
 	if err != nil {
