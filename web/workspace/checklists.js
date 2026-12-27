@@ -7,7 +7,7 @@ function versionLabel(entry) {
 }
 
 export function checklistPanel(state, item, source) {
-  const versions = state.checklists.filter(c => c.input.item.id === item.id);
+  const versions = (state.checklists ?? []).filter(c => c.input.item.id === item.id);
   const current = versions.at(-1);
   const thread = source.parentID || source.id;
   return html`<section class="checklist" aria-labelledby="check-title" data-ticket="${item.id}">
@@ -85,7 +85,7 @@ export function setupChecklists({ view, modal, context, request, error }) {
     const region = button.closest("[data-ticket]");
     const { state } = context;
     const item = state.items.find(t => t.id === region.dataset.ticket);
-    const previous = state.checklists.filter(c => c.input.item.id === item.id).at(-1);
+    const previous = (state.checklists ?? []).filter(c => c.input.item.id === item.id).at(-1);
     const path = "/api/workspace/items/" + encodeURIComponent(item.id) + "/checklist";
     const action = button.dataset.check;
     const route = location.hash;

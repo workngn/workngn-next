@@ -49,7 +49,7 @@ export function welcome() {
 }
 
 function messageRow(state, message, inThread) {
-  const shared = state.checklists.find(c => c.replyID === message.id);
+  const shared = state.checklists?.find(c => c.replyID === message.id);
   const ticket = state.items.find(item => shared ? item.id === shared.input.item.id : item.messageID === message.id);
   const count = state.messages.filter(reply => reply.parentID === message.id).length;
   const date = new Date(message.createdAt);

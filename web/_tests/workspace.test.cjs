@@ -49,3 +49,16 @@ test("project views filter items and only checkout workspaces link to code revie
   assert.doesNotMatch(String(sidebar(state, project)), /Code review/);
   assert.match(String(sidebar({ ...state, reviewAvailable: true }, project)), /Code review/);
 });
+
+test("a shared checklist links back to its ticket instead of offering a duplicate", () => {
+  const shared = { ...reply, id: "M-3", body: "Reviewed plan" };
+  const snapshot = {
+    ...state, messages: [...state.messages, shared],
+    checklists: [{ id: "L-1", input: { item }, text: shared.body, replyID: shared.id }],
+  };
+  const thread = String(conversation(snapshot, channel, message, ""));
+  assert.equal(thread.match(/href="#item\/WNG-1"/g).length, 2);
+  assert.doesNotMatch(thread, /data-action="ticket" data-id="M-3"/);
+  assert.match(String(details(snapshot, project, item, false)), /Shared in thread/);
+  assert.match(String(details(state, project, item, false)), /Choose messages/);
+});
