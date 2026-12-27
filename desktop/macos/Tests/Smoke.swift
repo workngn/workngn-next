@@ -49,10 +49,8 @@ struct Smoke {
             precondition(checkout && repo.lastPathComponent == "Sample checkout")
             sourcePicks += 1
             return sourcePicks == 1 ? nil : repo.appendingPathComponent("layout.css")
-        }, pickCodex: { _ in
-            precondition(mode == "gitcodex")
-            return home.appendingPathComponent("mock")
-        }) { url in
+        }, codexLocations: mode == "cancel" ? [home.appendingPathComponent("never-run")]
+            : [home.appendingPathComponent("alternate"), home.appendingPathComponent("mock")]) { url in
             precondition(mode == "browser")
             opened.append(url)
             return true
@@ -215,10 +213,24 @@ struct Smoke {
                         return
                     }
                     if mode == "cancel" {
-                        if stage == 1 {
+                        let candidate = home.appendingPathComponent("never-run")
+                        if stage == 1 || stage == 3 || stage == 4 {
                             guard let sheet = root.window?.attachedSheet else { poll(); return }
-                            root.window?.endSheet(sheet, returnCode: .alertFirstButtonReturn)
-                            stage = 2
+                            func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
+                            let labels = views(sheet.contentView!).compactMap { ($0 as? NSTextField)?.stringValue }
+                            if stage == 1 {
+                                precondition(labels.contains("No Codex executable found"))
+                                precondition(views(sheet.contentView!).contains { ($0 as? NSButton)?.title == "Choose File…" })
+                                try! Data("#!/bin/sh\ntouch \"$HOME/unexpected-execution\"\n".utf8).write(to: candidate)
+                                precondition(chmod(candidate.path, 0o700) == 0)
+                            } else if stage == 3 {
+                                precondition(labels.contains(candidate.path))
+                            } else {
+                                guard labels.contains("Trust this Codex executable?") else { poll(); return }
+                                precondition(labels.contains { $0.contains(candidate.path) })
+                            }
+                            root.window?.endSheet(sheet, returnCode: stage == 3 ? .alertSecondButtonReturn : .alertFirstButtonReturn)
+                            stage += 1
                             poll()
                             return
                         }
@@ -231,16 +243,19 @@ struct Smoke {
                           if (!window.workngnHasDrafts()) throw Error();
                           return window.webkit.messageHandlers.workngnSetup.postMessage({action:'open'});
                         }
-                        return field.value === 'Unsent test draft' && !window.webkit.messageHandlers.workngnOwner;
+                        if (field.value !== 'Unsent test draft' || window.webkit.messageHandlers.workngnOwner) throw Error();
+                        if (stage === 2) return window.webkit.messageHandlers.workngnSetup.postMessage({action:'open'});
+                        return true;
                         """
                         web.callAsyncJavaScript(setup, arguments: ["stage": stage], in: nil, in: .page) { result in
                             guard case .success(let answer) = result else { exit(5) }
                             if answer as? Bool != true { poll(); return }
-                            if stage == 0 {
-                                stage = 1
+                            if stage == 0 || stage == 2 {
+                                stage += 1
                                 poll()
                                 return
                             }
+                            precondition(!FileManager.default.fileExists(atPath: home.appendingPathComponent("unexpected-execution").path))
                             try! Data().write(to: home.appendingPathComponent("passed-cancel"))
                             app.terminate(nil)
                         }
@@ -481,6 +496,18 @@ private func checkoutSmoke(_ personal: WKWebView, _ delegate: App, _ home: URL, 
         if jobs == 0 { return nil }
         if connect {
             while personal.window?.attachedSheet == nil { try await pause() }
+            let chooser = personal.window!.attachedSheet!
+            let options = views(chooser.contentView!)
+            let list = options.compactMap { $0 as? NSPopUpButton }.first!
+            precondition(list.numberOfItems == 2 && list.indexOfSelectedItem == 0)
+            let pathLabel = options.compactMap { $0 as? NSTextField }.first {
+                $0.stringValue == home.appendingPathComponent("alternate").path
+            }!
+            list.selectItem(at: 1)
+            list.sendAction(list.action, to: list.target)
+            precondition(pathLabel.stringValue == home.appendingPathComponent("mock").path)
+            personal.window!.endSheet(chooser, returnCode: .alertSecondButtonReturn)
+            while personal.window?.attachedSheet == nil || personal.window?.attachedSheet === chooser { try await pause() }
             let trust = personal.window!.attachedSheet!
             let labels = views(trust.contentView!).compactMap { ($0 as? NSTextField)?.stringValue }
             precondition(labels.contains { $0.contains(path) && $0.contains(home.appendingPathComponent("mock").path)
@@ -503,6 +530,8 @@ private func checkoutSmoke(_ personal: WKWebView, _ delegate: App, _ home: URL, 
 
     if mode == "gitcodex" {
         let profile = home.appendingPathComponent("Library/Application Support/workngn-next/mac-codex")
+        let alternate = home.appendingPathComponent("alternate")
+        try FileManager.default.copyItem(at: home.appendingPathComponent("mock"), to: alternate)
         try Data("hang".utf8).write(to: profile.appendingPathComponent("testcase"))
         let called = profile.appendingPathComponent("called")
         if FileManager.default.fileExists(atPath: called.path) { try FileManager.default.removeItem(at: called) }

@@ -16,8 +16,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     private var checkout: Checkout?
     private let pickCheckout: BackupPicker
     private let pickSource: HandoffBridge.Picker?
-    private let pickCodex: (NSWindow) async -> URL?
-    private static let bundledCLI = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
+    private let codexLocations: [URL]
     private var nextLaunch: Launch?
     private var owner: Owner?
     private var prompting = false
@@ -47,25 +46,9 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
 
     init(home: URL, pickBackupFolder: BackupPicker? = nil, pickBackupFile: BackupPicker? = nil,
          pickCheckout: BackupPicker? = nil, pickSource: HandoffBridge.Picker? = nil,
-         pickCodex: ((NSWindow) async -> URL?)? = nil,
+         codexLocations: [URL]? = nil,
          openBrowser: @escaping (URL) -> Bool) {
-        self.pickCodex = pickCodex ?? { window in
-            let offer = NSAlert()
-            offer.messageText = "Choose a trusted Codex CLI"
-            offer.informativeText = "Git review uses only the existing Workngn profile. If you haven’t set it up, cancel and use Codex in your personal workspace first."
-            offer.addButton(withTitle: "Cancel")
-            offer.addButton(withTitle: "Use ChatGPT app CLI")
-            offer.addButton(withTitle: "Choose another…")
-            switch await offer.beginSheetModal(for: window) {
-            case .alertSecondButtonReturn: return URL(fileURLWithPath: App.bundledCLI)
-            case .alertThirdButtonReturn:
-                let picker = NSOpenPanel()
-                picker.message = "Choose a trusted Codex executable."
-                picker.canChooseDirectories = false
-                return await picker.beginSheetModal(for: window) == .OK ? picker.url : nil
-            default: return nil
-            }
-        }
+        self.codexLocations = codexLocations ?? CodexExecutable.locations(home: home)
         self.pickSource = pickSource
         self.pickCheckout = pickCheckout ?? { window, done in
             let panel = NSOpenPanel()
@@ -531,57 +514,26 @@ extension App: WKScriptMessageHandlerWithReply {
     }
 
     private func offerSetup(_ web: WKWebView, drafts: Bool) {
-        let alert = NSAlert()
-        let connected = owner != nil
-        alert.messageText = connected ? "Disconnect Codex?" : "Connect a local Codex CLI?"
-        alert.informativeText = (connected
-            ? "Reopen offline. The dedicated sign-in stays on this Mac."
-            : "Use a private Workngn profile on this Mac. Connecting checks ChatGPT sign-in. Each task needs separate approval.")
-            + "\n\n" + (drafts ? "You may have unsaved work. " : "")
+        let warning = (drafts ? "You may have unsaved work. " : "")
             + "Switching reloads the workspace, discards drafts and stops active runs. Usage already sent may count."
-        alert.addButton(withTitle: "Cancel")
-        alert.addButton(withTitle: connected ? "Disconnect" : "Use ChatGPT app CLI")
-        if !connected { alert.addButton(withTitle: "Choose another…") }
-        alert.beginSheetModal(for: window) { response in
-            guard self.window.contentView === web,
-                  response == .alertSecondButtonReturn || (!connected && response == .alertThirdButtonReturn) else {
-                self.prompting = false
-                return
-            }
-            self.returnToAgents = web.url?.fragment == "agents"
-            if connected {
-                self.prompting = false
-                self.launch(.offline)
-            } else if response == .alertSecondButtonReturn {
-                self.confirmCLI(URL(fileURLWithPath: Self.bundledCLI), web: web)
+        Task {
+            defer { prompting = false }
+            let mode: Launch
+            if owner != nil {
+                let alert = NSAlert()
+                alert.messageText = "Disconnect Codex?"
+                alert.informativeText = "Reopen offline. The dedicated sign-in stays on this Mac.\n\n" + warning
+                alert.addButton(withTitle: "Cancel")
+                alert.addButton(withTitle: "Disconnect")
+                guard await alert.beginSheetModal(for: window) == .alertSecondButtonReturn else { return }
+                mode = .offline
             } else {
-                let picker = NSOpenPanel()
-                picker.message = "Choose a trusted Codex executable."
-                picker.canChooseDirectories = false
-                picker.beginSheetModal(for: self.window) { choice in
-                    guard choice == .OK, let url = picker.url else { self.prompting = false; return }
-                    self.confirmCLI(url, web: web)
-                }
+                guard let binary = await trustCLI(repo: nil, warning: warning) else { return }
+                mode = .connect(binary)
             }
-        }
-    }
-
-    private func confirmCLI(_ url: URL, web: WKWebView) {
-        guard window.contentView === web else { prompting = false; return }
-        let binary = url.resolvingSymlinksInPath()
-        let valid = binary.isFileURL && FileManager.default.isExecutableFile(atPath: binary.path)
-            && (try? binary.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
-        let alert = NSAlert()
-        alert.messageText = valid ? "Trust this Codex executable?" : "Codex executable unavailable"
-        alert.informativeText = binary.path + "\n\n" + (valid
-            ? "This program will run with your Mac account permissions and can access the dedicated ChatGPT profile. Only continue if you trust this installation."
-            : "Check the installation or choose another executable.")
-        alert.addButton(withTitle: "Cancel")
-        if valid { alert.addButton(withTitle: "Trust and connect") }
-        alert.beginSheetModal(for: window) { choice in
-            self.prompting = false
-            guard valid, self.window.contentView === web, choice == .alertSecondButtonReturn else { return }
-            self.launch(.connect(binary))
+            guard window.contentView === web, !quitting else { return }
+            returnToAgents = web.url?.fragment == "agents"
+            launch(mode)
         }
     }
 
@@ -668,7 +620,7 @@ extension App: NSWindowDelegate {
                 self.prompting = true
                 Task {
                     defer { self.prompting = false }
-                    let binary = useCodex ? await self.trustGitCLI(repo) : nil
+                    let binary = useCodex ? await self.trustCLI(repo: repo) : nil
                     guard !self.quitting, !self.personalClosed, self.checkout == nil,
                           !useCodex || (binary != nil && self.owner == nil) else { return }
                     let review = Checkout { [weak self] in
@@ -683,31 +635,27 @@ extension App: NSWindowDelegate {
         }
     }
 
-    private func trustGitCLI(_ repo: URL) async -> URL? {
-        guard owner == nil, let candidate = await pickCodex(window), candidate.isFileURL, !quitting else { return nil }
-        let alert = NSAlert()
-        guard let resolved = realpath(candidate.path, nil) else {
-            alert.messageText = "Codex executable unavailable"
-            alert.informativeText = "Check the installation or choose another executable."
-            _ = await alert.beginSheetModal(for: window)
-            return nil
-        }
-        defer { free(resolved) }
-        let path = String(cString: resolved)
-        let binary = URL(fileURLWithPath: path)
-        guard !path.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) || CharacterSet.newlines.contains($0) }),
-              FileManager.default.isExecutableFile(atPath: path),
-              (try? binary.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else {
-            alert.messageText = "Choose a trusted Codex executable."
-            _ = await alert.beginSheetModal(for: window)
-            return nil
-        }
+    private func trustCLI(repo: URL?, warning: String = "") async -> URL? {
+        let explanation = repo == nil
+            ? "After you confirm trust, Workngn checks the dedicated ChatGPT profile. Each task needs separate approval.\n\n" + warning
+            : "Git review uses only an existing Workngn sign-in. Set it up in your personal workspace first."
+        guard owner == nil, let candidate = await chooseCodex(in: window, candidates: codexLocations, explanation: explanation),
+              !quitting, !personalClosed else { return nil }
+
         let profile = home.appendingPathComponent("Library/Application Support/workngn-next/mac-codex")
-        alert.messageText = "Trust this CLI for Git review?"
-        alert.informativeText = "Checkout\n" + repo.path + "\n\nExecutable\n" + path + "\n\nExisting Workngn profile\n" + profile.path
-            + "\n\nThe CLI runs with your Mac permissions and checks your existing ChatGPT sign-in. No ticket is sent now. Each run requires approval and may incur charges. Close Git review to disconnect."
+        let alert = NSAlert()
+        let checkout = repo.map { "Checkout\n" + $0.path + "\n\n" } ?? ""
+        let effects = repo == nil ? warning : "Close Git review to disconnect."
+        alert.messageText = repo == nil ? "Trust this Codex executable?" : "Trust this CLI for Git review?"
+        alert.informativeText = checkout + "Executable\n" + candidate.url.path + "\n\nWorkngn profile\n" + profile.path
+            + "\n\nThis program runs with your Mac permissions and can access the dedicated profile. Connecting checks ChatGPT sign-in. No ticket is sent now. Each run requires approval and may incur charges. " + effects
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Trust and Connect")
-        return await alert.beginSheetModal(for: window) == .alertSecondButtonReturn ? binary : nil
+        guard await alert.beginSheetModal(for: window) == .alertSecondButtonReturn else { return nil }
+        guard candidate.unchanged else {
+            await invalidCodex(in: window)
+            return nil
+        }
+        return candidate.url
     }
 }
