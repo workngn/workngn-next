@@ -1,4 +1,4 @@
-// Command workngn-handoff lets an owner carry one file to a separate tool.
+// Command workngn-handoff lets an owner carry selected files to a separate tool.
 // Workngn never launches that tool or manages its account.
 package main
 
@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/workngn/workngn-next/internal/runner"
@@ -19,6 +20,8 @@ func main() {
 	if os.Setenv("PATH", "/usr/bin:/bin") != nil {
 		os.Exit(1)
 	}
+	// Let stdout return a write error so a closed pipe gets retry guidance.
+	signal.Ignore(syscall.SIGPIPE)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := run(ctx, os.Args[1:], os.Stdin, os.Stdout); err != nil {
@@ -35,7 +38,14 @@ func run(ctx context.Context, args []string, in io.Reader, out io.Writer) error 
 	var h runner.Handoff
 	flags.StringVar(&h.Repo, "repo", "", "absolute Git checkout path")
 	flags.StringVar(&h.Dir, "dir", "", "absolute private handoff directory, new for prepare")
-	flags.StringVar(&h.Path, "file", "", "relative path of one tracked source file")
+	var paths []string
+	flags.Func("file", "relative path of a tracked source file, repeat for up to eight files in the same order", func(path string) error {
+		if len(paths) >= 8 || path == "" {
+			return errors.New("choose one to eight files")
+		}
+		paths = append(paths, path)
+		return nil
+	})
 	flags.StringVar(&h.TicketID, "ticket", "", "ticket reference, for example WNG-1")
 	commit := flags.String("commit", "", "exact reviewed SHA for accept")
 	flags.Usage = func() {
@@ -52,6 +62,16 @@ func run(ctx context.Context, args []string, in io.Reader, out io.Writer) error 
 	if flags.NArg() != 0 || args[0] != "accept" && *commit != "" {
 		return errors.New("unexpected arguments")
 	}
+	if len(paths) == 0 && (args[0] == "prepare" || args[0] == "review" || args[0] == "accept") {
+		return errors.New("choose one to eight files with -file")
+	}
+	if len(paths) == 1 {
+		h.Path = paths[0]
+	} else {
+		for _, path := range paths {
+			h.Files = append(h.Files, runner.HandoffFile{Path: path})
+		}
+	}
 	switch args[0] {
 	case "prepare":
 		task, err := io.ReadAll(io.LimitReader(in, runner.MaxSourceBytes+1))
@@ -61,10 +81,13 @@ func run(ctx context.Context, args []string, in io.Reader, out io.Writer) error 
 		if err = h.Prepare(ctx, string(task)); err != nil {
 			return err
 		}
-		fmt.Fprintln(out, "Open only the files subfolder in your own tool. Review TASK.txt and the committed file before sharing.")
-		fmt.Fprintln(out, "This folder is not a sandbox. Your tool controls sign-in, data sharing, permissions and charges.")
-		fmt.Fprintln(out, "Keep the task unchanged. Edit only", h.Path)
-		fmt.Fprintln(out, "Run review with the same flags when finished. Workngn never deletes your handoff.")
+		message := fmt.Sprintln("Open only the files subfolder in your own tool. Review TASK.txt and each committed file before sharing.") +
+			fmt.Sprintln("This folder is not a sandbox. Your tool controls sign-in, data sharing, permissions and charges.") +
+			fmt.Sprintln("Keep the task unchanged. Edit only", strings.Join(paths, ", ")) +
+			fmt.Sprintln("Run review with the same flags when finished. Workngn never deletes your handoff.")
+		if n, err := io.WriteString(out, message); err != nil || n != len(message) {
+			return errors.New("handoff prepared but output incomplete. Inspect the files subfolder and TASK.txt before continuing")
+		}
 	case "review":
 		r, err := h.Review(ctx)
 		if errors.Is(ctx.Err(), context.Canceled) {
@@ -88,8 +111,10 @@ func run(ctx context.Context, args []string, in io.Reader, out io.Writer) error 
 		if err := h.Accept(ctx, *commit); err != nil {
 			return err
 		}
-		fmt.Fprintln(out, "Accepted manual change", *commit)
-		fmt.Fprintln(out, "The decision is recorded in this handoff folder. No ticket, merge or push was performed.")
+		message := fmt.Sprintln("Accepted manual change", *commit) + fmt.Sprintln("The decision is recorded in this handoff folder. No ticket, merge or push was performed.")
+		if n, err := io.WriteString(out, message); err != nil || n != len(message) {
+			return errors.New("accepted locally but output incomplete. Check the accepted file or retry accept with the same inputs")
+		}
 	case "-h", "--help":
 		flags.Usage()
 	default:

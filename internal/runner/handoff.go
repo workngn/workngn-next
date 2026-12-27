@@ -26,7 +26,8 @@ type Handoff struct {
 	// The desktop flow binds the exact preview to its private destination.
 	// Standalone file handoffs retain their existing scope format.
 	ExpectedScope string
-	Files         []HandoffFile
+	// Multi-file CLI requests supply only paths. Desktop requests also pin the original blobs.
+	Files []HandoffFile
 }
 
 func (h Handoff) paths() []string {
@@ -137,11 +138,14 @@ func (h Handoff) selectFiles(ctx context.Context) ([]Source, error) {
 		return nil, err
 	}
 	if h.Files != nil {
-		if h.ExpectedScope == "" {
+		if h.Path != "" || len(h.Files) < 2 {
 			return nil, errHandoff
 		}
 		for i, s := range sources {
-			if h.Files[i].Blob != s.Blob {
+			if h.ExpectedScope == "" && h.Files[i].Blob == "" {
+				continue
+			}
+			if h.ExpectedScope == "" || h.Files[i].Blob != s.Blob {
 				return nil, errHandoff
 			}
 		}
@@ -149,7 +153,17 @@ func (h Handoff) selectFiles(ctx context.Context) ([]Source, error) {
 	return sources, nil
 }
 
-func (h Handoff) boundScope(first Source, task string) string {
+func (h Handoff) boundScope(sources []Source, task string) string {
+	first := sources[0]
+	if h.Files != nil && h.ExpectedScope == "" {
+		// Distinct from a desktop approval. Bind every original in flag order.
+		fields := []string{"cli-handoff-set-v1", h.Dir}
+		for _, s := range sources {
+			fields = append(fields, h.scope(s, task))
+		}
+		raw, _ := json.Marshal(fields)
+		return fmt.Sprintf("%x", sha256.Sum256(raw))
+	}
 	if h.Files != nil {
 		return h.TicketScope(first.Base, "", task)
 	}
@@ -190,7 +204,7 @@ func (h Handoff) Prepare(ctx context.Context, task string) error {
 	if err != nil {
 		return err
 	}
-	scope := h.boundScope(sources[0], task)
+	scope := h.boundScope(sources, task)
 	if scope == "" || h.ExpectedScope != "" && scope != h.ExpectedScope {
 		return errHandoff
 	}
@@ -313,16 +327,14 @@ type acceptedSource struct {
 
 func (h Handoff) inspect(ctx context.Context, accept string, verify *acceptedSource) (Result, error) {
 	var sources []Source
-	var first Source
 	if verify != nil {
-		first = verify.source
+		sources = []Source{verify.source}
 	} else {
 		var err error
 		sources, err = h.selectFiles(ctx)
 		if err != nil {
 			return Result{}, err
 		}
-		first = sources[0]
 	}
 	info, err := os.Lstat(h.Dir)
 	if err != nil || !info.IsDir() || info.Mode()&0077 != 0 || int(info.Sys().(*syscall.Stat_t).Uid) != os.Geteuid() {
@@ -352,7 +364,7 @@ func (h Handoff) inspect(ctx context.Context, accept string, verify *acceptedSou
 	if err != nil {
 		return Result{}, errHandoff
 	}
-	if scope != h.boundScope(first, task) || h.ExpectedScope != "" && scope != h.ExpectedScope {
+	if scope != h.boundScope(sources, task) || h.ExpectedScope != "" && scope != h.ExpectedScope {
 		return Result{}, errHandoff
 	}
 	paths := h.paths()
@@ -407,7 +419,7 @@ func (h Handoff) inspect(ctx context.Context, accept string, verify *acceptedSou
 	if err != nil || !oid.MatchString(commit) || accept != "" && commit != accept {
 		return Result{}, errHandoff
 	}
-	patch, err := editPatch(ctx, h.Repo, h.TicketID, paths, first.Base, commit, verify == nil || verify.requireBranch, origin, texts)
+	patch, err := editPatch(ctx, h.Repo, h.TicketID, paths, sources[0].Base, commit, verify == nil || verify.requireBranch, origin, texts)
 	if err != nil {
 		return Result{}, err
 	}
@@ -419,5 +431,5 @@ func (h Handoff) inspect(ctx context.Context, accept string, verify *acceptedSou
 			return Result{}, err
 		}
 	}
-	return Result{Base: first.Base, Commit: commit, Patch: patch, Log: "Manual review on a separate local branch."}, nil
+	return Result{Base: sources[0].Base, Commit: commit, Patch: patch, Log: "Manual review on a separate local branch."}, nil
 }
