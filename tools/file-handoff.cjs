@@ -151,7 +151,7 @@ async function test(engine, home, binary) {
       state: "merged", mergeCommit: "a".repeat(40), checks: { known: true, passed: 2 },
       updatedAt: new Date().toISOString()
     };
-    const save = data => fs.writeFileSync(path.join(store, "publication-" + commit + ".json"),
+    const save = data => fs.writeFileSync(path.join(store, "publication-" + data.commit + ".json"),
       JSON.stringify(data), { mode: 0o600 });
     save(receipt);
     await page.setViewportSize({ width: 480, height: 700 });
@@ -221,10 +221,20 @@ async function test(engine, home, binary) {
     await expect(field("patch")).toContainText("+// revised");
     await press("accept");
     await expect(field("heading")).toHaveText("Accepted locally");
-    await expect(page.locator(".file-handoff")).toContainText("Publishing multi-file handoffs through Workngn is unavailable");
+    await expect(page.locator(".file-handoff")).toContainText("No GitHub result saved");
     await expect(page.locator(".file-handoff .publication")).toHaveCount(0);
     const accepted = await field("commit").textContent();
     assert.notEqual(accepted,reviewed);
+    const multi = { ...receipt, ticketID: "WNG-3", commit: accepted, head: "workngn/WNG-3-" + accepted,
+      url: "https://github.com/sample/project/pull/18" };
+    save(multi);
+    await page.reload();
+    await expect(saved).toContainText(multi.url);
+    await expect(saved.locator("a")).toHaveCount(0);
+    await observer.reload();
+    await expect(observer.locator("#ticket")).toContainText("Private file handoff");
+    await expect(observer.locator("body")).not.toContainText(multi.url);
+    assert(!JSON.stringify(await state()).includes(multi.url));
     const summary = "Project ticket WNG-1 · Git review WNG-3 accepted locally. No merge or push.";
     await expect(field("summary")).toHaveText(summary);
     const thread = () => fetch(origin + "api/workspace").then(r => r.json()).then(w => w.messages);

@@ -47,7 +47,11 @@ func (p *Publisher) validate(a Accepted) error {
 	if !repository.MatchString(p.Repository) || name == "." || name == ".." || strings.HasSuffix(strings.ToLower(name), ".git") || !branch.MatchString(p.Base) || strings.Contains(p.Base, "..") || strings.Contains(p.Base, "//") {
 		return errConfig
 	}
-	if !ticket.MatchString(a.TicketID) || !sha.MatchString(a.Commit) || !sha.MatchString(a.Base) || a.Commit == a.Base || len(a.Patch) == 0 || len(a.Patch) > 128<<10 {
+	maxPatch := 128 << 10
+	if a.manualFiles != nil {
+		maxPatch = 2 << 20
+	}
+	if !ticket.MatchString(a.TicketID) || !sha.MatchString(a.Commit) || !sha.MatchString(a.Base) || a.Commit == a.Base || len(a.Patch) == 0 || len(a.Patch) > maxPatch {
 		return errHistory
 	}
 	for _, path := range []*string{&p.Checkout, &p.Git, &p.GH, &p.GHConfigDir} {
@@ -134,7 +138,7 @@ func (w workspace) git(input string, args ...string) (string, error) {
 
 func (w workspace) url() string { return "https://github.com/" + w.Repository + ".git" }
 
-// Read only the two objects we need. The repository config, checkout,
+// Read only the objects we need. The repository config, checkout,
 // references and any remotes it defines have no role in publication.
 func (w workspace) read(kind, id string) (string, error) {
 	return w.command(w.Git, true, "", "--no-pager", "-c", "core.hooksPath=/dev/null", "cat-file", kind, id)

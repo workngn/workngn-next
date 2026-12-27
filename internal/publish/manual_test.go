@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -59,7 +60,7 @@ func TestManualDraft(t *testing.T) {
 		}
 	}
 	f.draft(t, p)
-	approve := func(_ context.Context, v Preview) bool { return v == p }
+	approve := func(_ context.Context, v Preview) bool { return reflect.DeepEqual(v, p) }
 	r, err := o.Draft(t.Context(), approve)
 	if err != nil || r.Commit != o.Commit || r.Head != p.Head {
 		t.Fatal("draft", err)
