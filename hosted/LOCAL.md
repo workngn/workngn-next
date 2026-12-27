@@ -96,11 +96,14 @@ person and any retained roles. Earlier direct conversations stay sealed.
 
 Keep each backup in a new private folder. It contains unencrypted content,
 including old direct conversations and stable identity mappings. It
-excludes sessions, memberships, invitations, pending requests and which
+excludes sessions, memberships, ownership offers, invitations, pending requests and which
 aliases can sign in. Checksums detect accidental changes. They cannot
-authenticate an archive. Restore only a trusted logical backup from schema 16
-or 15 on PostgreSQL 19. Use the old binary to back up an older schema
-15 directory before restoring into a fresh directory with this binary. Never restore a live folder or a copy of
+authenticate an archive. Restore only a trusted logical backup from schema 15,
+16 or 17 on PostgreSQL 19. Use the matching old binary to back up an older
+directory before restoring into a fresh directory with this binary.
+Reconcile owner changes independently. A transfer still awaiting acceptance
+at backup time grants nothing. Suspending either participant invalidates
+their pending offer. Never restore a live folder or a copy of
 the cluster files.
 
 Independently verify the current roster for **every** workspace. For

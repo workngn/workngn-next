@@ -90,13 +90,14 @@ function messageRow(state, message, inThread, target) {
   </article>`;
 }
 
-export function conversation(state, channel, root, draft, target, fromReview = false) {
+export function conversation(state, channel, root, draft, target, fromReview = false, catchup = false) {
   const messages = state.messages.filter(m => m.channelID === channel.id && (m.parentID || "") === (root?.id || ""));
   const label = root ? "Reply in thread" : "Message #" + channel.name;
   return html`<div class="conversation">
-    ${target && !fromReview ? html`<a href="#search/${channel.projectID}" class="back">${icon("back")}Back to results</a>` :
+    ${catchup ? html`<a href="#inbox/messages/${channel.id}" class="back">${icon("back")}Back to messages</a>` :
+      target && !fromReview ? html`<a href="#search/${channel.projectID}" class="back">${icon("back")}Back to results</a>` :
       root ? html`<a href="#channel/${channel.id}" class="back">${icon("back")}Back to #${channel.name}</a>` : ""}
-    ${readBar(state, channel, target)}
+    ${readBar(state, channel, target, catchup)}
     <div class="history" role="region" tabindex="0" aria-label="Messages">
       ${root ? html`${messageRow(state, root, true, target)}<h2 class="divider">${messages.length} ${messages.length === 1 ? "reply" : "replies"}</h2>` :
         html`<div class="channel-intro">

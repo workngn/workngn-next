@@ -243,7 +243,7 @@ async function walk(engine, width, helper) {
       if (supervision) {
         await expect(el(".inbox-stopped")).toContainText("WNG-2");
         await expect(el(".inbox-item")).toHaveCount(1);
-      } else await expect(el(".empty")).toContainText("Inbox clear");
+      } else await expect(el(".empty")).toContainText("No ticket activity");
       assert(!fs.existsSync(called));
       assert.deepEqual(errors, []);
     } finally {

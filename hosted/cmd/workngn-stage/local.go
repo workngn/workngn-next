@@ -17,7 +17,7 @@ import (
 )
 
 const localIssuer = "operator.local.v1"
-const localVersion = "workngn-local-1-pg19-schema16"
+const localVersion = "workngn-local-1-pg19-schema17"
 
 var errUnsafe = errors.New("unsafe private directory or unexpected local storage")
 
@@ -320,16 +320,21 @@ func (c *cluster) inspect(ctx context.Context) (string, error) {
 
 func validateSchema(ctx context.Context, tx pgx.Tx) error {
 	var ok bool
-	err := tx.QueryRow(ctx, `SELECT (SELECT array_agg(version ORDER BY version) FROM hosted.schema_version)=ARRAY(SELECT generate_series(1,16))
+	err := tx.QueryRow(ctx, `SELECT (SELECT array_agg(version ORDER BY version) FROM hosted.schema_version)=ARRAY(SELECT generate_series(1,17))
  AND NOT EXISTS (SELECT FROM hosted.users u WHERE u.closed_at IS NOT NULL AND (
      EXISTS (SELECT FROM hosted.memberships m WHERE m.user_id=u.id AND m.active)
      OR EXISTS (SELECT FROM hosted.sessions s WHERE s.user_id=u.id AND s.active)))
+ AND (SELECT count(*) FROM pg_trigger WHERE tgenabled='O' AND
+     (tgrelid,tgname) IN (('hosted.memberships'::regclass,'ownership_membership'),
+                          ('hosted.assignment_refs'::regclass,'ownership_name')))=2
  AND (SELECT count(*) FROM pg_trigger WHERE tgenabled='O' AND
      (tgrelid,tgname) IN (('hosted.sessions'::regclass,'require_open_session'),
                           ('hosted.memberships'::regclass,'require_open_member')))=2
  AND NOT EXISTS(SELECT FROM pg_roles WHERE rolname IN ('app','auth') AND (
    has_schema_privilege(oid,'operator','USAGE') OR has_table_privilege(oid,'hosted.sessions','SELECT,INSERT,UPDATE,DELETE')
    OR has_table_privilege(oid,'hosted.identities','SELECT,INSERT,UPDATE,DELETE')
+   OR has_table_privilege(oid,'hosted.ownership_offers','SELECT,INSERT,UPDATE,DELETE')
+   OR has_function_privilege(oid,'hosted.ownership(text,text,uuid,uuid)','EXECUTE')<>(rolname='app')
    OR has_function_privilege(oid,'hosted.prepare_closure()','EXECUTE')<>(rolname='app')
    OR has_function_privilege(oid,'hosted.close_account(uuid)','EXECUTE')<>(rolname='app')
    OR has_function_privilege(oid,'hosted.issue(text,text,text)','EXECUTE')<>(rolname='auth')

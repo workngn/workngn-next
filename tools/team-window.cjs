@@ -101,6 +101,8 @@ async function exercise(){
   await click(owner,"Create workspace");
   await button(owner,"Create channel").waitFor();
   await click(owner,"People");
+  await owner.locator("#roster").waitFor();
+  check(await button(owner,"Manage ownership").count()===0);
   phase="invitation";
   const workspaceID=(await owner.locator(".workspace-reference").textContent()).split(" · ")[1];
   await click(guest,"Request an invitation");

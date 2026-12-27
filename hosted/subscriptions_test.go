@@ -192,7 +192,7 @@ func TestSubscriptionRecovery(t *testing.T) {
 		checkOutcome(t, err, nil)
 		first = fixtureEvent{space, "e1", 1, "paid", "i1", "Test 8"}
 		first.expect(t, db, "applied")
-		tool(t, "pg_dump", "-h", dir, "-U", "migrator", "-Fc", "--exclude-table-data=hosted.sessions", "--exclude-table-data=hosted.memberships", "--exclude-table-data=hosted.invitations", "--exclude-table-data=hosted.invite_requests", "-f", archive, "staging")
+		tool(t, "pg_dump", "-h", dir, "-U", "migrator", "-Fc", "--exclude-table-data=hosted.sessions", "--exclude-table-data=hosted.memberships", "--exclude-table-data=hosted.invitations", "--exclude-table-data=hosted.invite_requests", "--exclude-table-data=hosted.ownership_offers", "-f", archive, "staging")
 	}) {
 		return
 	}

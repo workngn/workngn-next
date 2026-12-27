@@ -130,7 +130,7 @@ function render(live = false, entering = false) {
     renderAgents(agents, context);
   } else if (page === "inbox") {
     heading = "Inbox";
-    body = inbox(groups, id);
+    body = inbox(groups, id, state);
   } else if (page === "start") {
     heading = "Get started";
     body = welcome();
@@ -138,7 +138,7 @@ function render(live = false, entering = false) {
     heading = root ? "Thread" : "#" + channel.name;
     const target = layout && state.messages.find(m => m.id === layout && m.channelID === channel.id &&
       ((m.parentID || "") === (root?.id || "") || (via === "review" && m === root)));
-    body = conversation(state, channel, root, drafts.get(root?.id || channel.id), target, via === "review" || via === "source" || via === "new");
+    body = conversation(state, channel, root, drafts.get(root?.id || channel.id), target, via === "review" || via === "source" || via === "new", !state.reviewAvailable && via === "catchup");
   } else if (current && page === "search") {
     heading = "Search";
     body = messageSearch(state, current);
@@ -165,6 +165,9 @@ function render(live = false, entering = false) {
   if (!live || !updateHistory(view, body)) view.innerHTML = body || "";
   view.scrollTop = scroll;
   if (stopFocused) ($('[data-task="cancel"]') || $("#task-title"))?.focus();
+  if (entering && page === "inbox" && id === "messages" && /^C-[1-9][0-9]*$/.test(layout)) {
+    (view.querySelector('[data-catchup="' + layout + '"] a') || view.querySelector(".inbox-sections [aria-current]"))?.focus();
+  }
   if (entering && page === "project" && layout === "goals" && /^WNG-[1-9][0-9]*$/.test(via)) {
     view.querySelector('[data-subtask="' + via + '"] a')?.focus();
   }

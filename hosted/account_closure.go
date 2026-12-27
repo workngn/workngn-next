@@ -23,7 +23,7 @@ type ClosureReview struct {
 }
 
 func (s Store) PrepareClosure(ctx context.Context, session Session) (ClosureReview, error) {
-	raw, err := s.closureAction(ctx, session, "SELECT hosted.prepare_closure()")
+	raw, err := s.exclusiveAction(ctx, session, "SELECT hosted.prepare_closure()")
 	if err != nil {
 		return ClosureReview{}, err
 	}
@@ -39,7 +39,7 @@ func (s Store) CloseAccount(ctx context.Context, session Session, confirmation s
 	if !validUUID.MatchString(confirmation) {
 		return hosted.ErrDenied
 	}
-	result, err := s.closureAction(ctx, session, "SELECT hosted.close_account($1)", confirmation)
+	result, err := s.exclusiveAction(ctx, session, "SELECT hosted.close_account($1)", confirmation)
 	if err != nil {
 		return err
 	}
@@ -53,9 +53,9 @@ func (s Store) CloseAccount(ctx context.Context, session Session, confirmation s
 	}
 }
 
-// Both operations acquire their own exclusive session locks. A shared lock
+// These operations acquire their own exclusive session locks. A shared lock
 // before close_account would invert its user/session ordering.
-func (s Store) closureAction(ctx context.Context, session Session, query string, args ...any) (string, error) {
+func (s Store) exclusiveAction(ctx context.Context, session Session, query string, args ...any) (string, error) {
 	if s.DB == nil {
 		return "", hosted.ErrUnavailable
 	}
