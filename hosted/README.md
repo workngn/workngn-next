@@ -2,6 +2,8 @@
 
 This staging module exercises the [workspace policy](../internal/hosted/access.go) against PostgreSQL. The [staging HTTPS adapter](HTTP.md) runs only in an explicitly configured server. The local app still builds with the root Go module alone.
 
+For a private staging service with operator-managed TLS, a preconfigured database and OpenID Connect, see [the service runbook](service/README.md).
+
 ## Run locally or in CI
 
 Use a disposable non-root Unix worker with Go 1.27 and a matching set of PostgreSQL server and client programs. Put the directory containing `initdb`, `pg_ctl`, `postgres`, `pg_dump` and `pg_restore` first on PATH. The suite has been run with PostgreSQL 17 and 19. For example, on a worker with PostgreSQL server tools installed and `pg_config` from the same version, run this from the repository root.

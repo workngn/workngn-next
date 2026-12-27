@@ -32,7 +32,7 @@ async function login(page,name) {
   assert.equal((await page.context().cookies(provider)).length,0);
 }
 async function exercise() {
-  assert(/^https:\/\/localhost:\d+$/.test(app)&&/^https:\/\/127\.0\.0\.1:\d+$/.test(provider));
+  assert(/^https:\/\/(?:team-oidc\.)?localhost:\d+$/.test(app)&&/^https:\/\/127\.0\.0\.1:\d+$/.test(provider));
   const first=await open(chromium,1280);
   const second=await open(webkit,390);
   await login(first,"First");
