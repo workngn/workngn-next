@@ -2,6 +2,10 @@
 
 The hosted package provides a staging client for the HTTPS API. The personal app runs independently. No listener or identity provider is enabled by importing this package.
 
+For a staged OpenID Connect flow with a server-side callback, see
+[OpenID Connect sign-in](OIDC.md). That handler mounts the browser and
+API together. The separate wiring below is for an existing proof verifier.
+
 ## Mount the client
 
 Use a dedicated HTTPS origin for both handlers, with the same trusted host including any nonstandard port. Configure the API with separate identity and runtime database pools as described in [the storage guide](README.md). The following wiring assumes a configured API and a trusted sign-in module.
