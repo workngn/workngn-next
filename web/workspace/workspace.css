@@ -286,3 +286,9 @@ body > dialog .team-intro p { margin: 6px 0 0; line-height: 1.45; color: #585d67
 .team-footer { border-top: 1px solid var(--border); margin-top: 18px; padding-top: 16px; justify-content: flex-end }
 .team-footer button:disabled { cursor: default }
 .team-footer { position: sticky; bottom: 0; padding: 12px 0; background: #fff }
+
+#nav .channel-count { margin-left: auto; flex: none; border-radius: 12px; padding: 2px 8px; background: #ffcfba; color: #68240d; font-weight: 650; font-size: 12px }
+.channel-read, .channel-read > div { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px }
+.channel-read { padding: 8px var(--pad); background: #eff7f4; font-size: 13px; color: #334f49; justify-content: space-between; max-height: 30%; overflow: auto; flex-shrink: 0 }
+.channel-read a { text-decoration: underline; text-underline-offset: 3px; padding-block: 9px; font-weight: 600 }
+.channel-read button { font-size: 13px; padding: 7px 10px }

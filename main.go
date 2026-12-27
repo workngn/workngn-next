@@ -254,6 +254,7 @@ func (a *app) handler(authority string) http.Handler {
 		mux.HandleFunc("POST /api/codex/unlock", a.unlock)
 	}
 	if a.repo == "" {
+		mux.HandleFunc("POST /api/workspace/channels/{id}/read", a.markChannelRead)
 		mux.HandleFunc("POST /api/workspace/items/{id}/codex", a.personalTask)
 		mux.HandleFunc("POST /api/workspace/items/{id}/handoff", a.personalHandoff)
 	} else {

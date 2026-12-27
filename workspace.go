@@ -29,6 +29,7 @@ type workspaceStore struct {
 }
 
 type workspaceData struct {
+	ReadThrough    map[string]string        `json:"readThrough,omitempty"`
 	Plans          []ticketPlan             `json:"plans,omitempty"`
 	TicketActivity map[string][]ticketEvent `json:"ticketActivity,omitempty"`
 	ReviewShares   []reviewShare            `json:"reviewShares,omitempty"`
@@ -99,6 +100,9 @@ func (a *app) openWorkspace() error {
 			Handoffs: []personalAnswer{}, TaskResults: []taskResult{}, Checklists: []checklist{}, Projects: []localProject{},
 			Channels: []channel{}, Messages: []message{}, Items: []workItem{}, Agents: []localAgent{},
 		}
+		if a.repo == "" {
+			ws.data.ReadThrough = make(map[string]string)
+		}
 		return nil
 	}
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Sys().(*syscall.Stat_t).Nlink != 1 {
@@ -117,6 +121,17 @@ func (a *app) openWorkspace() error {
 	}
 	ws.last = info
 	ws.data = file.workspaceData
+	// Establish an in-memory baseline before any new posts, including
+	// replies created by sharing. Opening an older file does not rewrite it.
+	if a.repo == "" && ws.data.ReadThrough == nil {
+		ws.data.ReadThrough = make(map[string]string)
+		for _, c := range ws.data.Channels {
+			ws.data.ReadThrough[c.ID] = ""
+		}
+		for _, m := range ws.data.Messages {
+			ws.data.ReadThrough[m.ChannelID] = m.ID
+		}
+	}
 	if ws.data.TaskResults == nil {
 		ws.data.TaskResults = []taskResult{}
 	}
@@ -237,6 +252,16 @@ func (w workspaceData) validate() error {
 		}
 		messages[m.ID] = m
 	}
+	if w.ReadThrough != nil {
+		if len(w.ReadThrough) != len(channels) {
+			return errors.New("Missing channel read positions.")
+		}
+		for id, through := range w.ReadThrough {
+			if channels[id] == "" || (through != "" && messages[through].ChannelID != id) {
+				return errors.New("Invalid channel read position.")
+			}
+		}
+	}
 	assigned := map[string]bool{"": true, "me": true}
 	names = map[string]bool{"me": true, "you": true}
 	for i, a := range w.Agents {
@@ -293,7 +318,7 @@ func decodeWorkspace(raw []byte, repo string) (workspaceFile, error) {
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
 	var file workspaceFile
-	if !utf8.Valid(raw) || d.Decode(&file) != nil || d.Decode(new(any)) != io.EOF || file.Version != 1 || file.Repo != repo || (repo == "" && len(file.ReviewShares) > 0) || file.validate() != nil {
+	if !utf8.Valid(raw) || d.Decode(&file) != nil || d.Decode(new(any)) != io.EOF || file.Version != 1 || file.Repo != repo || (repo != "" && file.ReadThrough != nil) || (repo == "" && len(file.ReviewShares) > 0) || file.validate() != nil {
 		return workspaceFile{}, errors.New("cannot verify this workspace. Its data was left unchanged")
 	}
 

@@ -54,13 +54,14 @@ struct OriginTests {
         let read: [String: Any] = ["workspaceID": "", "path": "/api/workspace", "body": NSNull()]
         precondition(OwnerRequest(read) != nil)
         var change = ["workspaceID": "sample", "body": "{}"]
-        for path in ["/api/codex/check", "/api/workspace/messages", "/api/workspace/agents/A-23",
+        for path in ["/api/codex/check", "/api/workspace/channels/C-2/read", "/api/workspace/messages", "/api/workspace/agents/A-23",
                      "/api/workspace/items/WNG-1/codex", "/api/workspace/items/WNG-2/checklist",
                      "/api/workspace/items/WNG-3/handoff", "/api/workspace/items/WNG-2/plan"] {
             change["path"] = path
             precondition(OwnerRequest(change) != nil)
         }
         for path in ["/api/codex/unlock", "/api/workspace", "/api/workspace/", "/api/workspace?changes",
+                     "/api/workspace/channels/C-0/read", "/api/workspace/channels/C-1/read?x",
                      "/api/workspace/items/WNG-1/plan/run", "/api/workspace/items/WNG-0/plan",
                      "/api/workspace/items/WNG-1/plan?x", "/api/workspace/items/WNG-1/codex?x", "/api/workspace/agents/A-01", "//example.invalid",
                      "/api/workspace/../codex/login", "/api/workspace/items/WNG-1\n", "file:///tmp/local"] {

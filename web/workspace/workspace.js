@@ -1,3 +1,4 @@
+import { setupReadPosition } from "./channel-read.js";
 import { setupLocalTeam } from "./team-setup.js";
 import { setupGoalJobs } from "./goal-jobs.js";
 import { setupPlans } from "./plans.js";
@@ -85,6 +86,7 @@ const context = {
 const messageSearch = setupMessageSearch(view, context);
 const filters = setupTriage(view, context, ticketResults);
 setupPlans({ view, modal, context, error });
+setupReadPosition({ view, request, render, error });
 setupGoalJobs({ view, modal, context, exchange, error });
 setupChecklists({ view, modal, context, request, error });
 setupTicketHistory(view, context);
@@ -136,7 +138,7 @@ function render(live = false, entering = false) {
     heading = root ? "Thread" : "#" + channel.name;
     const target = layout && state.messages.find(m => m.id === layout && m.channelID === channel.id &&
       ((m.parentID || "") === (root?.id || "") || (via === "review" && m === root)));
-    body = conversation(state, channel, root, drafts.get(root?.id || channel.id), target, via === "review" || via === "source");
+    body = conversation(state, channel, root, drafts.get(root?.id || channel.id), target, via === "review" || via === "source" || via === "new");
   } else if (current && page === "search") {
     heading = "Search";
     body = messageSearch(state, current);
