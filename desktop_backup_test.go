@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"flag"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -67,14 +68,17 @@ func TestDesktopBackup(t *testing.T) {
 	defer live.close()
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
+	started := time.Now()
 	cmd := exec.CommandContext(ctx, *backupTest, *desktopHelper, home)
 	cmd.Dir = home
 	cmd.Env = []string{"HOME=" + home, "CFFIXED_USER_HOME=" + home, "PATH=/usr/bin:/bin", "TMPDIR=" + home + "/"}
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("native checks failed: %v %s", err, output)
+	} else {
+		t.Log(string(output))
 	}
 	// Reopen a separate copy without any provider or Git configuration.
-	restored, err := openApp("", filepath.Join(home, "restored"))
+	restored, err := openApp("", filepath.Join(home, "Workngn-Restored-00000000-0000-4000-8000-000000000001"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,4 +86,86 @@ func TestDesktopBackup(t *testing.T) {
 	if !reflect.DeepEqual(restored.workspace.data, live.workspace.data) {
 		t.Fatal("backup lost decisions, replies or ticket links")
 	}
+	t.Logf("personal backup, restore checks and reopen: %s", time.Since(started))
+	workspaceRequest(t, restored, "/messages", `{"channelID":"C-1","body":"Only in restored workspace"}`, 200)
+	original, err := live.root.ReadFile("personal.json")
+	if err != nil || !bytes.Equal(original, raw) || restored.workspaceID == live.workspaceID {
+		t.Fatal("restored edits affected live workspace", err)
+	}
+}
+
+// Only disposable local files. Retain the old checkout, restore into its
+// empty canonical path and check the same accepted changes and source reply.
+func TestDesktopGitRestore(t *testing.T) {
+	a := fileFixture(t)
+	workspaceRequest(t, a, reviewPath, createLinked(t, a), 200)
+	workspaceRequest(t, a, "/items/WNG-1", `{"status":"in_progress","assigneeID":""}`, 200)
+	if post(a, "/api/tickets/WNG-2/run", "{}").Code != 200 {
+		t.Fatal("offline run failed")
+	}
+	commit := a.tickets[1].Commit
+	if post(a, "/api/tickets/WNG-2/accept", fmt.Sprintf(`{"commit":%q}`, commit)).Code != 200 {
+		t.Fatal("accept failed")
+	}
+	workspaceRequest(t, a, reviewPath, shareReviewBody, 200)
+	repo, data := a.repo, a.root.Name()
+	a.close()
+	dirty := filepath.Join(repo, "layout.css")
+	writeEdit(t, dirty, "Pending local change")
+	copyData := func(source, dest string) {
+		t.Helper()
+		for _, file := range []string{"state.json", "workspace.json"} {
+			raw, err := os.ReadFile(filepath.Join(source, file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = os.WriteFile(filepath.Join(dest, file), raw, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	backup := t.TempDir()
+	copyData(data, backup)
+	snapshot := filepath.Join(backup, "checkout")
+	if err := os.CopyFS(snapshot, os.DirFS(repo)); err != nil {
+		t.Fatal(err)
+	}
+	restoredData := t.TempDir()
+	copyData(backup, restoredData)
+	deny := func(repo string) {
+		t.Helper()
+		if b, err := openApp(repo, restoredData); err == nil {
+			b.close()
+			t.Fatal("accepted mismatched checkout")
+		}
+	}
+	deny(snapshot)
+	// An earlier history without the reviewed commit must also be refused.
+	if err := os.Rename(repo, filepath.Join(t.TempDir(), "previous")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.CopyFS(repo, os.DirFS(repository(t))); err != nil {
+		t.Fatal(err)
+	}
+	deny(repo)
+	if err := os.Rename(repo, filepath.Join(t.TempDir(), "unrelated")); err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now()
+	if err := os.CopyFS(repo, os.DirFS(snapshot)); err != nil {
+		t.Fatal(err)
+	}
+	b, err := openApp(repo, restoredData)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.close()
+	checkShared(t, b)
+	if b.workspaceID == a.workspaceID || b.tickets[1].Status != "accepted" || b.tickets[1].Commit != commit || b.tickets[1].Patch != a.tickets[1].Patch {
+		t.Fatal("wrong restored ticket")
+	}
+	if change, err := os.ReadFile(dirty); err != nil || string(change) != "Pending local change" {
+		t.Fatal("uncommitted change lost", err)
+	}
+	t.Logf("Git checkout restore, history validation and reopen: %s", time.Since(started))
 }
