@@ -155,6 +155,7 @@ export function setupPlans({ view, modal, context, error }) {
       const form = modal.querySelector("form");
       if (!modal.open) modal.showModal();
       form.querySelectorAll("[name=title]")[focus].focus();
+      let invalid = false;
       form.oninput = event => {
         const field = event.target;
         const group = field.closest("fieldset");
@@ -168,6 +169,7 @@ export function setupPlans({ view, modal, context, error }) {
           entry.dependsOn = Array.from(group.querySelectorAll("input:checked"), box => Number(box.value));
           group.querySelector("summary span").textContent = entry.dependsOn.length;
         }
+        if (invalid) error(planError(rows));
       };
       form.onclick = event => {
         if (event.target.hasAttribute("data-add")) {
@@ -185,6 +187,7 @@ export function setupPlans({ view, modal, context, error }) {
         form.inert = true;
         try {
           const message = planError(rows);
+          invalid = Boolean(message);
           if (message) throw new Error(message);
           const expectedAgents = {};
           for (const { assigneeID } of rows) {

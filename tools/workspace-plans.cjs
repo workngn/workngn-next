@@ -102,6 +102,7 @@ async function journey(engine, width, tmp, binary, coding) {
       await submit.click();
       await expect(dialog.locator(".form-error")).toContainText("cycle");
       await rows.first().locator("[type=checkbox]").uncheck();
+      await expect(dialog.locator(".form-error")).toBeHidden();
       await submit.press("Enter");
       await expect(title).toBeFocused();
       await expect(title).toHaveText("Subtasks · 0 of 2 done");
