@@ -232,16 +232,32 @@ func brief(t ticket) providers.Brief {
 
 // Resolve the committed source anew for both preview and generation. The
 // approval retains a digest, never a copy of the prompt or source.
-func (t ticket) input(ctx context.Context, repo string) (runner.Source, error) {
+func (t ticket) input(ctx context.Context, repo string) ([]runner.Source, error) {
 	if !t.Edit {
 		base, err := runner.BriefBase(ctx, repo, t.ID)
-		return runner.Source{Base: base}, err
+		return []runner.Source{{Base: base}}, err
 	}
-	source, err := runner.SelectSource(ctx, repo, t.Path)
-	if err != nil || source.Base != t.Base || source.Blob != t.Blob {
-		return runner.Source{}, errors.New("source changed")
+	var paths []string
+	blobs := []string{t.Blob}
+	path := &t.Path
+	if t.Files != nil {
+		path = nil
+		blobs = nil
+		for _, f := range *t.Files {
+			paths = append(paths, f.Path)
+			blobs = append(blobs, f.Blob)
+		}
 	}
-	return source, nil
+	sources, err := selectEdit(ctx, repo, path, paths)
+	if err != nil {
+		return nil, err
+	}
+	for i, s := range sources {
+		if s.Base != t.Base || s.Blob != blobs[i] {
+			return nil, errors.New("source changed")
+		}
+	}
+	return sources, nil
 }
 
 func (t ticket) editRequest(source runner.Source) providers.Edit {
@@ -275,14 +291,16 @@ func (a *app) preview(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	input, err := t.requestSource(r.Context(), a.repo, source)
+	input, err := t.requestSources(r.Context(), a.repo, source)
 	if err != nil {
 		problem(w, 409, "The previous proposal changed. Check the original review.")
 		return
 	}
 	var p providers.Preview
-	if t.Edit {
-		p, err = a.codex.cli.PrepareEdit(r.Context(), t.editRequest(input))
+	if t.Files != nil {
+		p, err = a.codex.cli.PrepareFiles(r.Context(), t.coordinated(input))
+	} else if t.Edit {
+		p, err = a.codex.cli.PrepareEdit(r.Context(), t.editRequest(input[0]))
 	} else {
 		p, err = a.codex.cli.Prepare(r.Context(), brief(t))
 	}
@@ -290,12 +308,14 @@ func (a *app) preview(w http.ResponseWriter, r *http.Request) {
 		problem(w, 409, "Check Codex and your ChatGPT sign-in, then preview the ticket again.")
 		return
 	}
-	pending := &approval{id: rand.Text(), workspace: a.workspaceID, base: source.Base, expires: time.Now().Add(5 * time.Minute), ticket: t, scope: p.Scope, model: p.Model}
+	pending := &approval{id: rand.Text(), workspace: a.workspaceID, base: source[0].Base, expires: time.Now().Add(5 * time.Minute), ticket: t, scope: p.Scope, model: p.Model}
 	a.codex.pending = pending
-	response := map[string]any{"ticketID": t.ID, "approval": pending.id, "expiresAt": pending.expires, "base": source.Base,
+	response := map[string]any{"ticketID": t.ID, "approval": pending.id, "expiresAt": pending.expires, "base": source[0].Base,
 		"prompt": p.Prompt, "instructions": p.Instructions, "version": p.Version, "model": p.Model, "account": p.Account, "plan": p.Plan}
-	if t.Edit {
-		response["source"] = input
+	if t.Files != nil {
+		response["sources"] = input
+	} else if t.Edit {
+		response["source"] = input[0]
 	}
 	a.codex.requests.disclose(response)
 	writeJSON(w, 200, response)
@@ -321,11 +341,11 @@ func (a *app) runCodex(w http.ResponseWriter, r *http.Request, i int, t ticket, 
 		return
 	}
 	source, err := t.input(r.Context(), a.repo)
-	if err != nil || source.Base != p.base || !time.Now().Before(p.expires) {
+	if err != nil || source[0].Base != p.base || !time.Now().Before(p.expires) {
 		problem(w, 409, "The project or approval changed. Preview the ticket again.")
 		return
 	}
-	input, err := t.requestSource(r.Context(), a.repo, source)
+	input, err := t.requestSources(r.Context(), a.repo, source)
 	if err != nil || !time.Now().Before(p.expires) {
 		problem(w, 409, "The proposal or approval changed. Preview the ticket again.")
 		return
@@ -349,9 +369,12 @@ func (a *app) runCodex(w http.ResponseWriter, r *http.Request, i int, t ticket, 
 		return
 	}
 	var text string
+	var texts []string
 	consent := a.requestConsent(p.scope, p.expires)
-	if t.Edit {
-		text, err = a.codex.cli.GenerateEdit(ctx, t.editRequest(input), consent)
+	if t.Files != nil {
+		texts, err = a.codex.cli.GenerateFiles(ctx, t.coordinated(input), consent)
+	} else if t.Edit {
+		text, err = a.codex.cli.GenerateEdit(ctx, t.editRequest(input[0]), consent)
 	} else {
 		text, err = a.codex.cli.Generate(ctx, brief(t), consent)
 	}
@@ -364,7 +387,7 @@ func (a *app) runCodex(w http.ResponseWriter, r *http.Request, i int, t ticket, 
 	switch {
 	case errors.Is(stopped, context.Canceled):
 		t.Log = "Stopped the Codex run. Any usage already sent may count against your plan. Check before approving another request."
-	case err == nil && stopped == nil && t.RevisionOf != "" && text == input.Content:
+	case err == nil && stopped == nil && t.Files == nil && t.RevisionOf != "" && text == input[0].Content:
 		t.Log = "Codex returned the previous proposal unchanged. Check your usage before approving another request."
 	case err != nil || stopped != nil:
 		t.Log = "Could not confirm a Codex result. Check your account and usage before approving another request."
@@ -376,7 +399,10 @@ func (a *app) runCodex(w http.ResponseWriter, r *http.Request, i int, t ticket, 
 		if a.sameFolders() {
 			var result runner.Result
 			if t.Edit {
-				result, err = runner.RecordEdit(saveCtx, a.repo, t.ID, source, text)
+				if t.Files == nil {
+					texts = []string{text}
+				}
+				result, err = runner.RecordEdits(saveCtx, a.repo, t.ID, source, texts)
 			} else {
 				result, err = runner.RecordCodex(saveCtx, a.repo, t.ID, p.base, text)
 			}

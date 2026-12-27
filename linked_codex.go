@@ -6,14 +6,15 @@ import (
 	"github.com/workngn/workngn-next/internal/runner"
 )
 
-// The native owner selects one tracked file. This only binds local Git
-// history. Sending the file still requires a new preview and approval.
+// The native owner selects tracked files. This only binds local Git
+// history. Sending them still requires a new preview and approval.
 func (a *app) selectLinkedEdit(w http.ResponseWriter, r *http.Request) {
 	if !a.requireOwner(w, r) {
 		return
 	}
 	var in struct {
-		Path string `json:"path"`
+		Path  *string  `json:"path"`
+		Paths []string `json:"paths"`
 	}
 	i, t, ok := a.action(w, r, &in, "backlog")
 	if !ok {
@@ -24,12 +25,12 @@ func (a *app) selectLinkedEdit(w http.ResponseWriter, r *http.Request) {
 		problem(w, 409, "Choose an unstarted project review in a connected Mac Git window.")
 		return
 	}
-	source, err := runner.SelectSource(r.Context(), a.repo, in.Path)
+	sources, err := selectEdit(r.Context(), a.repo, in.Path, in.Paths)
 	if err != nil {
-		problem(w, 400, "Choose a tracked, non-sensitive UTF-8 source file of up to 32 KiB.")
+		problem(w, 400, "Choose 1–4 tracked, non-sensitive UTF-8 source files of up to 32 KiB combined.")
 		return
 	}
-	if !a.bindLinkedEdit(i, t, source) {
+	if !a.bindLinkedEdit(i, t, sources) {
 		problem(w, 409, "Check the connection and the original project ticket. Refresh before choosing a file again.")
 		return
 	}
@@ -39,7 +40,7 @@ func (a *app) selectLinkedEdit(w http.ResponseWriter, r *http.Request) {
 	a.state(w, r)
 }
 
-func (a *app) bindLinkedEdit(i int, t ticket, source runner.Source) bool {
+func (a *app) bindLinkedEdit(i int, t ticket, sources []runner.Source) bool {
 	ws := &a.workspace
 	ws.mu.Lock()
 	defer ws.mu.Unlock()
@@ -53,8 +54,8 @@ func (a *app) bindLinkedEdit(i int, t ticket, source runner.Source) bool {
 	if a.codex.stopping || !a.codex.status.Ready || a.tickets[i] != t || !a.sameSnapshot(ws.path, ws.last) {
 		return false
 	}
-	t.Provider, t.Edit = "codex", true
-	t.Path, t.Base, t.Blob = source.Path, source.Base, source.Blob
+	t.Provider = "codex"
+	t.bindSources(sources)
 	return a.replaceLocked(i, t) == nil
 }
 

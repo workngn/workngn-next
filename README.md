@@ -91,7 +91,7 @@ The demo adds a Markdown task brief to a new local branch based on the current c
 
 The built-in brief writer runs one job at a time by default. On Mac you can [enable two offline Git jobs](docs/offline-jobs.md) at startup and stop or review each ticket separately.
 
-**Optional Codex review.** The [Mac checkout window](docs/codex.md#review-one-file-in-the-mac-app) can use an existing Workngn sign-in for one supervised file edit. In the browser, a dedicated CLI profile supports briefs and proposed edits to one tracked file. Review the full committed text before sending it to OpenAI. An approved run may use ChatGPT allowance or credits and incur charges. Read [Codex setup, costs and limitations](docs/codex.md) first. [Claude Code](docs/claude.md) detection checks installation only.
+**Optional Codex review.** The [Mac checkout window](docs/codex.md#review-one-file-in-the-mac-app) can use an existing Workngn sign-in for a supervised edit of one to four tracked files. The browser supports the same selection and can also request briefs. The combined source limit is 32 KiB. Coordinated edits stay local. Review the full committed text before sending it to OpenAI. An approved run may use ChatGPT allowance or credits and incur charges. Read [Codex setup, costs and limitations](docs/codex.md) first. [Claude Code](docs/claude.md) detection checks installation only.
 
 Stop with Ctrl+C. Restart with the same checkout to reopen its ticket history. Workngn saves it outside the checkout in the user configuration directory under `workngn-next`. To choose another location, pass `-data` with a private folder outside the checkout.
 
