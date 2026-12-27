@@ -1,3 +1,4 @@
+import { checkoutGuide } from "./checkout-guide.js";
 import { desktopHandlers } from "./desktop.js";
 import { html, icon } from "./ui.js";
 
@@ -56,21 +57,21 @@ export function reviewPanel(state, item) {
   }
   const review = linked(state, item);
   if (!review && item.status === "done") return "";
+  const guide = checkoutGuide(state, item, review);
   const canShare = review?.status === "accepted" && review.summary && !review.edit && !review.handoff && !review.replyID && !review.stale;
   return html`<section class="checklist" data-review="${item.id}" aria-labelledby="review-title">
     <header><span class="check-icon">${icon("code")}</span>
       <div><h3 id="review-title">Git review</h3>
       <small>${review ? "Git ticket " + review.ticketID + " · " + labels[review.status] : "Separate local ticket"}</small></div>
     </header>
+    ${guide}
     ${!review ? html`
       <p>Copy this title and description to the Git backlog. Anyone with local access can read them. Leave out secrets.</p>
       <div class="check-text" tabindex="0" dir="auto">${item.title}${item.description ? "\n\n" + item.description : ""}</div>
       <small>Your project status and assignment stay the same. This starts no job and posts no reply.</small>
       <button id="review-create">Create Git review</button>` : html`
-      ${review.stale ? html`<p>The project ticket changed. This review uses the original title and description.</p>` : ""}
-      ${state.codex?.desktop && review.status === "backlog" && !review.edit && !review.handoff && !review.stale && item.status !== "done" ?
-        html`<small>For a supervised edit, open this review in the Mac Git window and choose files for Codex before starting the offline brief. Switching and sending require separate confirmation.</small>` : ""}
-      ${review.edit ? html`<small>Private edit. Open the latest review in the connected Mac Git window to view changes or share the summary.</small>` : ""}
+      ${review.stale && (!guide || review.status === "running") ? html`<p>The project ticket changed. This review uses the original title and description.</p>` : ""}
+      ${review.edit && !state.codex?.desktop ? html`<small>Private edit. Open the latest review in the connected Mac Git window to view changes or share the summary.</small>` : ""}
       ${review.handoff ? html`<small>Private file handoff. Use the Mac Git window to review changes or share the summary.</small>` : ""}
       ${canShare ? html`<p>Share just the acceptance summary with the original thread. The diff and ticket contents stay out of the reply.</p>` : ""}
       <div class="check-actions">
@@ -81,11 +82,38 @@ export function reviewPanel(state, item) {
   </section>`;
 }
 
-export function setupReviews({ view, agents, modal, context, error, drafts }) {
+export function setupReviews({ view, agents, modal, context, error, drafts, request, render }) {
   let copying = false;
   agents.addEventListener("click", handleReview);
   view.addEventListener("click", handleReview);
   async function handleReview(event) {
+    const check = event.target.closest("#check-checkout");
+    if (check) {
+      if (check.disabled) return;
+      const id = check.closest("[data-review]").dataset.review;
+      const note = check.closest(".checkout-guide").querySelector("[role=status]");
+      check.disabled = true;
+      note.textContent = "Checking checkout…";
+      try {
+        await request("/api/workspace?checkout");
+        if (!check.isConnected) return;
+        render();
+        if (view.querySelector("[data-review]")?.dataset.review !== id) return;
+        const updated = view.querySelector(".checkout-guide");
+        if (updated) {
+          updated.querySelector("[role=status]").textContent = "Checkout readable. Ticket refreshed.";
+          updated.querySelector("button").focus();
+        } else view.querySelector("#review-open")?.focus();
+      } catch (err) {
+        if (!check.isConnected) return;
+        check.closest(".checkout-guide").firstElementChild.hidden = true;
+        note.textContent = err.name === "WorkspaceChanged" ? err.message :
+          "Couldn’t verify the checkout. Save drafts and check the original folder. If it moved, reopen it with File → Open Git Checkout…";
+        check.disabled = false;
+        check.focus();
+      }
+      return;
+    }
     const copy = event.target.closest("#copy-ticket");
     if (copy && event.isTrusted && !copying && !modal.open) {
       const { workspaceID, items, reviewAvailable, codex } = context.state;

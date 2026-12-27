@@ -304,3 +304,7 @@ body > dialog .team-intro p { margin: 6px 0 0; line-height: 1.45; color: #585d67
 @media (max-width: 760px) {
   .saved-views button, .view-dialog button { min-height: 44px }
 }
+
+.checkout-guide { display: grid; gap: 6px; padding: 14px; background: #f6f7f9; border-radius: 10px; font-size: 14px }
+.checkout-guide .check-actions { margin-top: 5px; gap: 8px }
+.checkout-guide [role=status]:empty { display: none }
