@@ -57,3 +57,31 @@ test("empty, busy and long cross-project lists distinguish work in progress from
   assert.match(view(all), /#item\/WNG-500/);
   assert.match(view(all), /Apples/);
 });
+
+test("Messages stays separate from ticket counts, with bounded links to exact posts and replies", () => {
+  const data = { ...state, readThrough: {"C-1":"M-1","C-2":""},
+    channels:[{id:"C-1",projectID:"P-1",name:"daily"},{id:"C-2",projectID:"P-1",name:"social"}],
+    messages: Array.from({length:504}, (_, i) => ({
+      channelID:i===3?"C-2":"C-1",id:"M-"+(i+1),parentID:i===2?"M-1":"",
+      body:i===2?"<em>Thread reply</em>":"Article "+(i+1),
+    })),
+  };
+  const groups = inboxGroups(data);
+  assert.equal(groups.count,1);
+  const tickets = String(inbox(groups, "all", data));
+  assert.match(tickets,/Messages <span>503/);
+  assert.doesNotMatch(tickets,/Article|Thread reply|data-mark-channel/);
+  const messages = String(inbox(groups, "messages", data));
+  assert.match(messages,/Pears &amp; plums/);
+  assert.match(messages,/&lt;em&gt;Thread reply/);
+  assert.doesNotMatch(messages,/inbox-item|<em>|Article 1\b/);
+  for (const route of ["channel/C-1/M-2","thread/M-1/M-3","channel/C-2/M-4","channel/C-1/M-504"]) {
+    assert(messages.includes("#"+route+"/catchup"));
+  }
+  assert.equal(messages.match(/\/catchup"/g).length,4);
+  assert.equal(messages.match(/data-mark-channel=/g).length,2);
+  data.readThrough={"C-1":"M-504","C-2":"M-4"};
+  assert.match(String(inbox(groups,"messages",data)),/All caught up/);
+  data.reviewAvailable=true;
+  assert.doesNotMatch(String(inbox(groups,"messages",data)),/catchup|inbox\/messages/);
+});

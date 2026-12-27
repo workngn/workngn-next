@@ -1,3 +1,4 @@
+import { newMessages, messageRoute } from "./channel-read.js";
 import { html, icon } from "./ui.js";
 
 const labels = { review: "Ready to review", stopped: "Stopped", reply: "Ready to reply", running: "Running" };
@@ -64,9 +65,51 @@ function entry(row) {
   </li>`;
 }
 
-export function inbox(groups, selected) {
+function channelEntry(channel, messages, project) {
+  const first = messages[0], last = messages.at(-1);
+  const replies = messages.filter(message => message.parentID);
+  function sample(message, label) {
+    const text = [...message.body.trim().replace(/\s+/g, " ")];
+    return html`<a href="${messageRoute(message, "catchup")}">
+      <span>${label}${message.parentID ? " reply" : " post"}</span>
+      <bdi>${text.slice(0, 100).join("")}${text.length > 100 ? "…" : ""}</bdi>
+    </a>`;
+  }
+  return html`<section class="channel-summary" data-catchup="${channel.id}">
+    <h3><a data-inbox-channel="${channel.id}" href="#channel/${channel.id}">${project} · #${channel.name}</a></h3>
+    <p>${messages.length} new${replies.length ? " · " + replies.length + (replies.length === 1 ? " reply" : " replies") : ""}</p>
+    ${sample(first, "First new")}
+    ${replies.length && replies[0] !== first && replies[0] !== last ? sample(replies[0], "First new") : ""}
+    ${last !== first ? sample(last, "Latest") : ""}
+    <button type="button" data-mark-channel="${channel.id}" data-through="${last.id}"
+      aria-label="Mark channel read · ${project} · #${channel.name}">Mark channel read</button>
+  </section>`;
+}
+
+export function inbox(groups, selected, state) {
+  if (!state || state.reviewAvailable) return ticketInbox(groups, selected);
+  const activity = newMessages(state);
+  const total = [...activity.values()].reduce((n, rows) => n + rows.length, 0);
+  const projects = new Map(state.projects.map(p => [p.id, p.name]));
+  const messages = selected === "messages";
+  const navigation = html`<nav class="inbox-sections" aria-label="Inbox sections">
+    <a href="#inbox" ${messages ? "" : "aria-current=page"}>Tickets <span>${groups.count + groups.running.length}</span></a>
+    <a href="#inbox/messages" ${messages ? "aria-current=page" : ""}>Messages <span>${total}</span></a>
+  </nav>`;
+  if (!messages) return html`${navigation}${ticketInbox(groups, selected, total)}`;
+  return html`${navigation}<div class="catchup">
+    ${!total ? html`<div class="empty"><h2>All caught up</h2><p>New posts and thread replies from your projects will appear here.</p></div>` : html`
+      <h2>New in ${activity.size} ${activity.size === 1 ? "channel" : "channels"}</h2>
+      <p>Includes your posts since you last marked each channel read. Opening a message keeps the count. Marking a channel read covers all its new posts and replies.</p>
+      ${state.channels.filter(c => activity.has(c.id)).map(c => channelEntry(c, activity.get(c.id), projects.get(c.projectID)))}
+    `}
+  </div>`;
+}
+
+function ticketInbox(groups, selected, newCount = 0) {
   const filter = Object.hasOwn(labels, selected) ? selected : "all";
   const total = groups.count + groups.running.length;
+  if (!total && newCount) return html`<div class="empty"><h2>No ticket activity</h2><p><a href="#inbox/messages">Catch up on new messages</a></p></div>`;
   if (!total) return html`<div class="empty"><h2>Inbox clear</h2><p>Reviews, stopped tasks and replies from all projects appear here.</p></div>`;
   return html`<div class="inbox">
     <nav aria-label="Filter inbox">

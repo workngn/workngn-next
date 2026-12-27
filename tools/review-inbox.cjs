@@ -36,6 +36,9 @@ async function check(engine, width, tmp, binary) {
       const second = a.locator('.inbox-item[href="#item/WNG-2/handoff"]');
       if (!restart) {
         await expect(a.locator(".empty")).toContainText("Inbox clear");
+        await a.locator('.inbox-sections [href="#inbox/messages"]').press("Enter");
+        await expect(a.locator(".empty")).toContainText("All caught up");
+        await a.locator('.inbox-sections [href="#inbox"]').press("Enter");
         const b = await page("");
         await b.locator(".welcome input").fill("Editorial");
         await b.locator(".welcome input").press("Enter");
@@ -79,6 +82,58 @@ async function check(engine, width, tmp, binary) {
         await expect(a.locator(".inbox-review")).toContainText("Reply to feedback");
         assert(await a.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
           document.querySelector("#view").scrollWidth <= document.querySelector("#view").clientWidth));
+        const b = await page("#inbox/messages");
+        const messages = a.locator('.inbox-sections [href="#inbox/messages"]');
+        await expect(messages).toContainText("2");
+        await messages.press("Enter");
+        await expect(a.locator(".channel-summary")).toHaveCount(2);
+        await expect(a.locator(".catchup")).not.toContainText("Unverified private suggestion");
+        const firstPost = a.locator('[href="#channel/C-1/M-1/catchup"]');
+        await firstPost.press("Enter");
+        await expect(a.locator("#message-M-1")).toBeFocused();
+        const back = a.getByText("Back to messages", {exact:true});
+        await back.press("Enter");
+        const row = id => a.locator('[data-catchup="C-'+id+'"]');
+        await expect(row(1).locator("h3 a")).toBeFocused();
+        const send = async (body, parentID = "") => {
+          const {workspaceID} = await snapshot();
+          const res = await fetch(url+"api/workspace/messages", {method:"POST",
+            headers:{"X-Workspace-ID":workspaceID,"Content-Type":"application/json"},
+            body:JSON.stringify({channelID:"C-1", body, parentID})});
+          assert(res.ok);
+        };
+        await send("Check heading", "M-1");
+        for(let i=0;i<25;i++) await send("Long post " + i + " " + "x".repeat(130));
+        await expect(messages).toContainText("28");
+        await expect(a.locator("#nav .inbox-count")).toHaveText("2");
+        await expect(row(1).locator("a[href$='/catchup']")).toHaveCount(3);
+        await expect(row(1).locator("h3 a")).toBeFocused();
+        assert(await a.locator("#view").evaluate(el=>el.scrollWidth<=el.clientWidth));
+        if(process.env.WORKNGN_INBOX_SHOTS) await a.screenshot({path:path.join(process.env.WORKNGN_INBOX_SHOTS,engine.name()+".png")});
+        await row(1).locator('[href="#thread/M-1/M-3/catchup"]').press("Enter");
+        await expect(a.locator("#message-M-3")).toBeFocused();
+        await expect(a.locator("#message-M-3")).toContainText("Check heading");
+        await a.getByText("Next new", {exact:true}).press("Enter");
+        await expect(a.locator("#message-M-4")).toBeFocused();
+        await back.press("Enter");
+        const mark = id => row(id).locator("button");
+        await a.route("**/api/workspace/channels/C-1/read", async route => {
+          assert.equal(route.request().postDataJSON().through,"M-28");
+          await send("Later reply","M-1");
+          await route.continue();
+        },{times:1});
+        await mark(1).press("Enter");
+        await expect(row(1)).toContainText("1 new");
+        await expect(row(1)).toContainText("Later reply");
+        await expect(b.locator('[data-catchup="C-1"]')).toContainText("1 new");
+        await mark(1).press("Enter");
+        await expect(row(2).locator("h3 a")).toBeFocused();
+        await mark(2).press("Enter");
+        await expect(a.locator(".catchup")).toContainText("All caught up");
+        await expect(messages).toBeFocused();
+        await expect(b.locator(".catchup")).toContainText("All caught up");
+        await expect(a.locator("#nav .inbox-count")).toHaveText("2");
+        await a.locator('.inbox-sections [href="#inbox"]').press("Enter");
         await a.locator('.inbox nav [href="#inbox/reply"]').press("Enter");
         await expect(second).toHaveCount(0);
         await a.locator(".inbox-thread").click();
@@ -95,7 +150,7 @@ async function check(engine, width, tmp, binary) {
         await a.locator("[data-handoff=accept]").click();
         await a.keyboard.press("Escape");
         await expect(a.locator("[data-handoff=accept]")).toBeVisible();
-        assert.equal((await snapshot()).messages.length, 3);
+        assert.equal((await snapshot()).messages.length, 30);
         // Fill the inbox with additional small, local human reviews.
         const { workspaceID } = await snapshot();
         for (let i = 0; i < 32; i++) {
