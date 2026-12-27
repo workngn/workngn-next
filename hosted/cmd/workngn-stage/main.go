@@ -1,4 +1,4 @@
-// Command workngn-stage runs one disposable, operator-approved team exercise.
+// Command workngn-stage runs operator-approved team exercises on loopback.
 package main
 
 import (
@@ -78,8 +78,13 @@ func serve(ctx context.Context, c *cluster) error {
 	defer listener.Close()
 	host := fmt.Sprintf("%s:%d", name, listener.Addr().(*net.TCPAddr).Port)
 	p := newPairing(os.Stdout)
+	p.accounts = c.accounts
 	mux := http.NewServeMux()
-	mux.Handle("/team/", hosteddb.TeamBrowser(host, identityModule))
+	module := identityModule
+	if c.local != "" {
+		module = strings.Replace(module, "Use only a disposable account and invented data.", "This local server retains team content across restarts. Use only invented data.", 1)
+	}
+	mux.Handle("/team/", hosteddb.TeamBrowser(host, module))
 	mux.Handle("/stage/pair", p.handler(host))
 	store := hosteddb.Store{DB: c.runtime}
 	runners := hosteddb.NewRunnerHub(host, store)
@@ -107,7 +112,11 @@ func serve(ctx context.Context, c *cluster) error {
 	done := make(chan error, 1)
 	go func() { done <- server.ServeTLS(listener, "", "") }()
 	defer server.Close()
-	fmt.Println("Disposable local staging. Invented data only. All work is removed on exit.")
+	if c.local != "" {
+		fmt.Println("Persistent local staging. Invented data only. Data stays on this Mac after exit.")
+	} else {
+		fmt.Println("Disposable local staging. Invented data only. All work is removed on exit.")
+	}
 	fmt.Println("Certificate SHA-256", fingerprint)
 	fmt.Println("Compare each reference with your own browser. Use approve REFERENCE ALIAS, deny REFERENCE or quit.")
 	fmt.Printf("https://%s/team/\n", host)
@@ -122,9 +131,12 @@ func serve(ctx context.Context, c *cluster) error {
 	return nil
 }
 
-func run(bin string) (err error) {
+func run(bin string, opt localOptions) (err error) {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer cancel()
+	if opt.mode != "" {
+		return runLocal(ctx, bin, opt)
+	}
 	c := &cluster{bin: bin}
 	defer func() {
 		if closeErr := c.close(); closeErr != nil {
@@ -145,12 +157,18 @@ func run(bin string) (err error) {
 
 func main() {
 	bin := flag.String("pg-bin", "", "absolute path to trusted PostgreSQL server tools")
+	var opt localOptions
+	flag.StringVar(&opt.mode, "local", "", "Mac only: init, open, disable, enable, backup or restore")
+	flag.StringVar(&opt.dir, "dir", "", "private absolute local cluster folder")
+	flag.StringVar(&opt.accounts, "accounts", "", "comma-separated synthetic aliases (init), or one alias (enable or disable)")
+	flag.StringVar(&opt.archive, "archive", "", "private absolute backup folder (new for backup)")
+	flag.StringVar(&opt.grants, "grants", "", "independently verified workspace:alias:role entries, comma-separated for restore")
 	flag.Parse()
-	if *bin == "" || flag.NArg() != 0 {
+	if *bin == "" || flag.NArg() != 0 || !opt.valid() {
 		flag.Usage()
 		os.Exit(2)
 	}
-	if err := run(*bin); err != nil {
+	if err := run(*bin, opt); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
