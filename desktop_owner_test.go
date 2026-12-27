@@ -7,12 +7,14 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -242,7 +244,17 @@ func TestNativeOwner(t *testing.T) {
 	}
 	a, err := openApp("", data)
 	if err != nil {
-		t.Fatal("workspace did not unlock after EOF")
+		// Distinguish a live lock from storage or validation errors without
+		// printing the fixture path, profile, task text or native capability.
+		var errno syscall.Errno
+		switch {
+		case errors.Is(err, errDataBusy):
+			t.Fatal("workspace lock still held after EOF and clean helper exit")
+		case errors.As(err, &errno):
+			t.Fatalf("workspace reopen failed after EOF (filesystem errno %d)", errno)
+		default:
+			t.Fatal("workspace failed validation after EOF and clean helper exit")
+		}
 	}
 	defer a.close()
 	if len(a.workspace.data.TaskResults) != 1 || a.workspace.data.TaskResults[0].Status != "failed" {
