@@ -254,3 +254,18 @@ func TestVerifyReviewAndHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestPinnedDemoGuard(t *testing.T) {
+	dir := fixture(t)
+	base := git(t, dir, "rev-parse", "HEAD")
+	if _, err := RunPinned(t.Context(), dir, "WNG-1", "First", "", base, func() bool { return false }); err != context.Canceled {
+		t.Fatal("late cancellation was ignored")
+	}
+	git(t, dir, "commit", "--allow-empty", "-qm", "Advance checkout")
+	if _, err := RunPinned(t.Context(), dir, "WNG-2", "Second", "", base, func() bool { return true }); err == nil {
+		t.Fatal("accepted another base")
+	}
+	if git(t, dir, "branch", "--list", "workngn/*") != "" {
+		t.Fatal("created an unapproved branch")
+	}
+}

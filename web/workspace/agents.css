@@ -120,3 +120,14 @@
 }
 .desktop-connection > div { flex: 1 1 280px }
 .agents .desktop-connection h3 { margin: 0 0 4px }
+
+.agents .task-activity {
+  max-width: 1040px;
+  margin: 0 auto 24px;
+  padding: 16px 19px;
+  background: #f7f8fa;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.agents .task-activity h3 { margin-top: 0 }
+.task-activity .agent-ticket { background: white }

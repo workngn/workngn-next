@@ -66,9 +66,17 @@ This command starts a personal workspace on a free local port. For Git code revi
 1. Open **Agents** and create a profile using Codex. Enter its role and instructions. In a project, write “The book club starts at noon” and create a ticket from that message. Give it a title such as “Draft a short reminder” and assign the open ticket to the Codex agent.
 2. On the ticket, choose **Check connection** if needed, then **Prepare request**. Select up to five messages from the linked thread. You can also choose none. A ticket without a linked conversation can request text, but has no original thread to share it in.
 3. Choose **Preview request**. Check the account fingerprint, plan, model, instructions, title, description, agent identity, role and selected messages. Expand **Exact task JSON**. No files or project tools are included. Cancel if any information should stay private or the account is wrong.
-4. **Approve and run Codex** permits a single attempt within five minutes. A new preview or connection check invalidates the previous approval. Each attempt may incur usage or charges. **Stop run** cancels the local request. If interrupted, check provider usage before trying again.
+4. **Approve and run Codex** permits a single attempt within five minutes. A new preview replaces the previous one for that ticket. Checking the connection or restarting clears all previews. Each attempt may incur usage or charges. **Stop run** cancels the local request. If interrupted, check provider usage before trying again.
 5. Review the result. To make a change, choose **Request revision**, enter feedback and check the previous result and selected messages in a new preview. Each revision needs fresh approval. A failed revision leaves the earlier draft available.
 6. **Accept result** records your decision and ends revision on that ticket. **Share in original thread** separately posts the full accepted text as a reply from you, linked to the ticket. Verify the content before sharing.
+
+### Supervise several tickets
+
+Choose **Keep preview** to leave a request open while preparing another ticket. In **Agents**, open **Codex activity** to find the ticket, then choose **Review preview** to check the details before approving. Each ticket has its own five-minute deadline and review history. Keeping a preview starts no work.
+
+The dedicated CLI profile handles one operation at a time, including previews and connection checks. There is no queue. If you try to approve another ticket while the profile is busy, wait for the active request to finish, then preview and approve that ticket again.
+
+While a request runs, you can review, accept or share a saved result on another ticket. **Stop run** targets the specific running request. It leaves other tickets and their unexpired previews alone. Workngn records interrupted requests as failed and never restarts them automatically. Parallel runs would require separate isolated profiles and are not available in this version.
 
 The separate **Local checklist** tool only formats selected lines on this device. It cannot call Codex or apply agent instructions.
 

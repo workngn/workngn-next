@@ -18,7 +18,21 @@ An individual should be able to restart offline and find their work intact. Shar
 
 ## What you can try today
 
-[Start locally](../README.md#start-a-personal-workspace) without Git or sign-in. Create a project, post messages and replies, link a conversation to a ticket, set priority and status, and assign the ticket to yourself or a saved agent. Restart offline to reopen your work. This workspace is for one person. The Mac preview and browser can format selected thread messages into a local checklist without a model. Both offer optional [personal Codex requests](codex.md#run-a-personal-task) with approval for each attempt. The [Mac setup](codex.md#connect-in-the-mac-app) uses a dedicated profile and has been tested with a simulated CLI. Live sign-in still needs owner verification. Review the result, ask for a revision or accept it. Posting to a linked thread requires a separate choice. Assignment alone never starts a run.
+### Personal workspace
+
+[Start locally](../README.md#start-a-personal-workspace) in a browser or [build the Mac app](../desktop/macos/README.md#build-locally) without Git or sign-in. Search a project’s messages and replies, create a linked ticket and find it on the board. Set priority, status and an assignee. Restart offline to reopen your work. Assignment alone never starts a run.
+
+- **Local checklist.** Turn selected thread messages into tasks and open questions without a model.
+- **[Manual handoff](manual-handoff.md).** Review a prompt, use your own tool independently and paste an answer. Saved prompts and answers are visible to anyone with local workspace access.
+- **[Optional Codex tasks](codex.md#run-a-personal-task).** Review the account, scope and possible cost before each request. The [Mac setup](codex.md#connect-in-the-mac-app) uses a dedicated profile and has been tested with a simulated CLI. Live sign-in still needs owner verification.
+
+Review the result, request a revision or accept it. Posting to the original thread requires a separate choice.
+
+### Two-person staging test
+
+The [shared workspace walkthrough](../hosted/BROWSER.md#try-two-people-locally) uses a local HTTPS server, PostgreSQL and two synthetic identities. We tested invitation review, joining with a role, replies, tickets linked to messages, competing edits and removal followed by read-only access through a new invitation. This separate client requires an operator-supplied identity integration outside the test. Shared agent execution, public signup and a hosted service remain future work.
+
+### Local Git review
 
 With [a Git checkout](../README.md#try-a-local-review), the separate review screen turns ticket text into a Markdown brief on a separate Git branch. You can review the diff, accept the exact commit and reopen the ticket after restarting. The demo uses no model. The default indicators check installation only. [Optional Codex setup](codex.md) lets you approve one request for a brief or an edit to a single tracked file. Review the complete committed file before sharing it with OpenAI. Acceptance stays local. There is no hosted signup or published binary yet.
 

@@ -98,6 +98,7 @@ func TestTeamChannels(t *testing.T) {
 	if !slices.Equal(read, all) {
 		t.Fatal("unstable pagination")
 	}
+	alternate := otherIssuerSession(t, identity)
 	dump := filepath.Join(dir, "messages.dump")
 	tool(t, "pg_dump", "-h", dir, "-U", "fixture", "-Fc", "--exclude-table-data=hosted.sessions", "--exclude-table-data=hosted.memberships", "--exclude-table-data=hosted.invitations", "-f", dump, "staging")
 	checkOutcome(t, s.RemoveMember(ctx, owner, a, guest), nil)
@@ -120,15 +121,19 @@ func TestTeamChannels(t *testing.T) {
 	s.DB = pool(t, dir, "restored", "app")
 	fresh := signedIn(t, identity, "first")
 	removed := signedIn(t, identity, "second")
+	otherIssuer := otherIssuerSession(t, identity)
 	_, err = s.Messages(ctx, fresh, a, c.ID, "", 100)
 	checkOutcome(t, err, hosted.ErrDenied)
-	if _, err := db.Exec(ctx, `INSERT INTO hosted.memberships SELECT $1,user_id,'owner',true FROM hosted.identities WHERE subject='first'`, a); err != nil {
-		t.Fatal(err)
+	restoreOwner(t, db, a, Subject{"test.provider", "first"})
+	if spaces, err := s.Workspaces(ctx, otherIssuer); err != nil || len(spaces) != 0 {
+		t.Fatal("other issuer discovered restored workspace", err)
 	}
-	for _, session := range []Session{owner, second, removed} {
+	for _, session := range []Session{owner, second, removed, alternate, otherIssuer} {
 		_, err = s.Messages(ctx, session, a, c.ID, "", 100)
 		checkOutcome(t, err, hosted.ErrDenied)
 	}
+	_, err = s.PostMessage(ctx, otherIssuer, a, c.ID, "", "must be refused")
+	checkOutcome(t, err, hosted.ErrDenied)
 	restored, err := s.Messages(ctx, fresh, a, c.ID, "", 100)
 	if err != nil || !slices.Equal(restored, all) {
 		t.Fatal("history changed after recovery", err)

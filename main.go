@@ -24,6 +24,13 @@ import (
 var assets embed.FS
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "-validate-personal-backup" {
+		os.Exit(backupStatus(os.Stdin, io.Discard))
+	}
+	if len(os.Args) == 2 && os.Args[1] == "-check-personal-backup" {
+		os.Exit(backupStatus(os.Stdin, os.Stdout))
+	}
+	jobs := flag.Int("local-jobs", 1, "maximum simultaneous built-in offline Git jobs (1 or 2)")
 	repo := flag.String("repo", "", "optional absolute Git checkout path for code review")
 	data := flag.String("data", "", "private data directory outside the checkout (default: user configuration directory per project)")
 	listen := flag.String("listen", "127.0.0.1:8787", "IPv4 loopback address and port")
@@ -33,7 +40,7 @@ func main() {
 	signIn := flag.Bool("codex-login", false, "sign in with ChatGPT through the system browser, then exit")
 	desktop := flag.Bool("desktop", false, "report the personal workspace URL and stop when standard input closes")
 	flag.Parse()
-	if err := start(*repo, *data, *listen, providers.Codex{Binary: *binary, Home: *profile}, *signIn, *receipts, *desktop); err != nil {
+	if err := start(*repo, *data, *listen, providers.Codex{Binary: *binary, Home: *profile}, *signIn, *receipts, *desktop, *jobs); err != nil {
 		if *desktop {
 			switch {
 			case errors.Is(err, errDataBusy):
@@ -50,10 +57,13 @@ func main() {
 }
 
 func serve(repo, data, listen string) error {
-	return start(repo, data, listen, providers.Codex{}, false, false, false)
+	return start(repo, data, listen, providers.Codex{}, false, false, false, 1)
 }
 
-func start(repo, data, listen string, cli providers.Codex, signIn, receipts, desktop bool) error {
+func start(repo, data, listen string, cli providers.Codex, signIn, receipts, desktop bool, jobs int) error {
+	if jobs < 1 || jobs > 2 || (repo == "" && jobs != 1) {
+		return errors.New("use -local-jobs 1 or 2 with a Git checkout. Two jobs require -repo")
+	}
 	if desktop && repo != "" {
 		return errors.New("-desktop is available only for a personal workspace")
 	}
@@ -75,6 +85,7 @@ func start(repo, data, listen string, cli providers.Codex, signIn, receipts, des
 	defer app.close()
 	app.receiptsOnly = receipts
 	app.desktop = desktop
+	app.localJobLimit = jobs
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	var owner [32]byte
@@ -144,15 +155,7 @@ func start(repo, data, listen string, cli providers.Codex, signIn, receipts, des
 	case err := <-done:
 		return err
 	case <-ctx.Done():
-		app.mu.Lock()
-		app.codex.stopping = true
-		if native {
-			app.codex.owner = [32]byte{}
-		}
-		if app.codex.active != nil {
-			app.codex.active.cancel()
-		}
-		app.mu.Unlock()
+		app.stopRuns(native)
 		shutdown, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
 		return server.Shutdown(shutdown)
@@ -197,7 +200,7 @@ func (a *app) handler(authority string) http.Handler {
 		mux.HandleFunc("GET /api/state", a.state)
 		mux.HandleFunc("POST /api/tickets", a.create)
 		mux.HandleFunc("POST /api/tickets/{id}/preview", a.preview)
-		mux.HandleFunc("POST /api/tickets/{id}/cancel", a.cancelCodex)
+		mux.HandleFunc("POST /api/tickets/{id}/cancel", a.cancelRun)
 		mux.HandleFunc("POST /api/tickets/{id}/run", a.run)
 		mux.HandleFunc("POST /api/tickets/{id}/accept", a.accept)
 		mux.HandleFunc("POST /api/tickets/{id}/revise", a.revise)

@@ -102,11 +102,9 @@ func (a *app) openWorkspace() error {
 	if err != nil {
 		return err
 	}
-	d := json.NewDecoder(bytes.NewReader(raw))
-	d.DisallowUnknownFields()
-	var file workspaceFile
-	if !utf8.Valid(raw) || d.Decode(&file) != nil || d.Decode(new(any)) != io.EOF || file.Version != 1 || file.Repo != a.repo || file.validate() != nil {
-		return errors.New("cannot verify this workspace. Its data was left unchanged")
+	file, err := decodeWorkspace(raw, a.repo)
+	if err != nil {
+		return err
 	}
 	if file.Checklists == nil {
 		file.Checklists = []checklist{}
@@ -145,7 +143,11 @@ func (a *app) workspaceState(w http.ResponseWriter, r *http.Request) {
 
 func (a *app) writeWorkspace(w http.ResponseWriter, r *http.Request, data workspaceData) {
 	owner := a.repo == "" && a.owner(r)
-	codex := map[string]bool{"desktop": a.desktop, "enabled": a.repo == "" && a.codex.cli.Binary != ""}
+	enabled := a.repo == "" && a.codex.cli.Binary != ""
+	codex := map[string]any{"desktop": a.desktop, "enabled": enabled}
+	if enabled {
+		codex["taskLimit"] = 1
+	}
 	if owner {
 		a.mu.RLock()
 		codex["ready"] = a.codex.status.Ready
@@ -159,7 +161,7 @@ func (a *app) writeWorkspace(w http.ResponseWriter, r *http.Request, data worksp
 		data.TaskResults = redacted
 	}
 	writeJSON(w, 200, struct {
-		Codex           map[string]bool   `json:"codex"`
+		Codex           map[string]any    `json:"codex"`
 		WorkspaceID     string            `json:"workspaceID"`
 		ReviewAvailable bool              `json:"reviewAvailable"`
 		User            map[string]string `json:"user"`
@@ -250,4 +252,56 @@ func (w workspaceData) validate() error {
 		return err
 	}
 	return w.validateChecklists(messages)
+}
+
+func decodeWorkspace(raw []byte, repo string) (workspaceFile, error) {
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	var file workspaceFile
+	if !utf8.Valid(raw) || d.Decode(&file) != nil || d.Decode(new(any)) != io.EOF || file.Version != 1 || file.Repo != repo || file.validate() != nil {
+		return workspaceFile{}, errors.New("cannot verify this workspace. Its data was left unchanged")
+	}
+
+	return file, nil
+}
+
+// The desktop passes only an open snapshot on stdin. Do not open a workspace,
+// recover running tasks, initialize providers or print diagnostics here.
+func backupStatus(input io.Reader, output io.Writer) int {
+	const limit = 128 << 20
+	raw, err := io.ReadAll(io.LimitReader(input, limit+1))
+	if err != nil || len(raw) > limit {
+		return 1
+	}
+	file, err := decodeWorkspace(raw, "")
+	if err != nil {
+		return 1
+	}
+	counts := struct {
+		Messages  int `json:"messages"`
+		Tickets   int `json:"tickets"`
+		Decisions int `json:"decisions"`
+	}{Messages: len(file.Messages), Tickets: len(file.Items)}
+	for _, result := range file.TaskResults {
+		if result.Status == "running" {
+			return 2
+		}
+		if result.AcceptedAt != nil {
+			counts.Decisions++
+		}
+	}
+	for _, result := range file.Checklists {
+		if result.AcceptedAt != nil {
+			counts.Decisions++
+		}
+	}
+	for _, result := range file.Handoffs {
+		if result.AcceptedAt != nil {
+			counts.Decisions++
+		}
+	}
+	if json.NewEncoder(output).Encode(counts) != nil {
+		return 1
+	}
+	return 0
 }

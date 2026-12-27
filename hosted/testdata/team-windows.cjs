@@ -1,0 +1,202 @@
+// Disposable identities. Only launched by TestTeamBrowserWalkthrough.
+const { chromium, webkit, expect } = require("@playwright/test");
+const url = new URL(process.argv[2]);
+if (url.protocol !== "https:" || url.hostname !== "127.0.0.1") throw Error("Expected the local TLS fixture");
+const errors = [];
+const by = (p, name) => p.getByRole("button", { name, exact: true });
+const click = (p, name) => by(p, name).click();
+const form = (p, name) => p.locator("form").filter({ has: by(p, name) });
+async function fill(p, name, data) {
+  const target = form(p, name);
+  for (const [key,value] of Object.entries(data)) await target.locator("[name=" + key + "]").fill(value);
+}
+async function open(browser, subject, width) {
+  const p = await browser.newPage({ ignoreHTTPSErrors:true, viewport:{ width, height:780 } });
+  p.setDefaultTimeout(6000);
+  p.on("pageerror", e => errors.push(e.message));
+  await p.route("**/*", r => new URL(r.request().url()).origin === url.origin ? r.continue() : r.abort());
+  await p.addInitScript(id => { window.testSubject=id; }, subject);
+  await p.goto(url.href);
+  await by(p,"Sign in").focus();
+  await p.keyboard.press("Enter");
+  await by(p,"Create workspace").waitFor();
+  return p;
+}
+async function usage(page, seats, counts) {
+  await by(page,"View usage").focus();
+  await page.keyboard.press("Enter");
+  const summary = page.locator("#usage-summary");
+  await expect(summary).toContainText("Example");
+  await expect(summary).toContainText(seats);
+  await expect(summary.locator(".capacity")).toHaveCount(seats === "2 of 2" ? 1 : 0);
+  await expect(summary.locator("dd")).toHaveText(counts.map(String));
+  await click(page,"Refresh usage");
+  await expect(summary.locator("dd")).toHaveText(counts.map(String));
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+  if (process.env.TEAM_SCREENSHOTS) await page.screenshot({path:process.env.TEAM_SCREENSHOTS + "/usage-" + page.viewportSize().width + ".png"});
+  await click(page,"Hide usage");
+  await expect(summary).toBeHidden();
+}
+
+async function walkthrough(owner, member) {
+  await fill(owner,"Create workspace",{name:"Design studio"});
+  await click(owner,"Create workspace");
+  await fill(owner,"Create channel",{name:"planning"});
+  await click(owner,"Create channel");
+  await fill(owner,"Send",{body:"Can we publish the timeline?"});
+  await owner.locator("#composer textarea").press("Enter");
+  await by(owner,"Reply").waitFor();
+  await click(owner,"People");
+  const recipient = {recipientIssuer:"test.provider",recipientID:"second"};
+  await fill(owner,"Create invitation",recipient);
+  await usage(owner,"1 of 2",[1,1,0,0]);
+  await expect(form(owner,"Create invitation").locator("[name=recipientID]")).toHaveValue("second");
+  async function reviewMemberInvite() {
+    await fill(owner,"Create invitation",recipient);
+    await owner.locator("select[name=role]").selectOption("member");
+    await click(owner,"Create invitation");
+    await expect(owner.locator("code")).toHaveCount(2);
+    const [workspaceID,inviteID] = await owner.locator("code").allTextContents();
+    await fill(member,"Review invitation",{workspaceID,inviteID});
+    await click(member,"Review invitation");
+    await expect(member.locator("h2")).toHaveText("Design studio");
+    await expect(member.locator(".panel")).toContainText("Your role will be member.");
+    return workspaceID;
+  }
+  await reviewMemberInvite();
+  await click(owner,"Revoke invitation");
+  await expect(owner.locator("#status")).toHaveText("Invitation revoked.");
+  await click(member,"Accept invitation");
+  await expect(member.locator("#error")).toContainText("Access denied");
+  await expect(by(member,"Accept invitation")).toHaveCount(0);
+  await expect(member.locator("body")).not.toContainText("Design studio");
+  await expect(member.locator("body")).not.toContainText("Your role will be");
+  await expect(member.locator("input[name=workspaceID]")).toHaveValue("");
+  await expect(member.locator("input[name=inviteID]")).toHaveValue("");
+  const workspaceID = await reviewMemberInvite();
+  await click(member,"Accept invitation");
+  await fill(member,"Send",{body:"Draft"});
+  await click(member,"Reply");
+  await fill(member,"Send reply",{body:"Yes, after review."});
+  await click(member,"Send reply");
+  await expect(member.locator(".reply p")).toHaveText("Yes, after review.");
+  await expect(member.locator("#composer textarea")).toHaveValue("Draft");
+  await click(owner,"Revoke invitation");
+  await expect(owner.locator("#error")).toContainText("Access denied");
+  await expect(owner.locator("code")).toHaveCount(0);
+  await expect(by(owner,"Revoke invitation")).toHaveCount(0);
+  await click(owner,"# planning");
+  await expect(owner.locator(".reply p")).toHaveText("Yes, after review.");
+  for (const p of [owner,member]) {
+    expect(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+    expect(await p.locator("nav button").evaluateAll(nodes=>nodes.every(el=>el.clientWidth>=el.scrollWidth))).toBeTruthy();
+    if (process.env.TEAM_SCREENSHOTS) await p.screenshot({path:process.env.TEAM_SCREENSHOTS + "/" + p.viewportSize().width + ".png"});
+    await expect(by(p,"Tickets")).toBeVisible();
+  }
+  await expect(by(member,"People")).toHaveCount(0);
+  await expect(by(member,"View usage")).toHaveCount(0);
+  await expect(by(member,"+ New channel")).toHaveCount(0);
+  await expect(member.getByLabel("Switch channel")).toBeVisible();
+  await click(member,"Workspaces");
+  await member.getByRole("button",{name:/Design studio.*member/}).click();
+  for (const p of [owner,member]) {
+    await click(p.locator(".reply"),"Make ticket");
+    await expect(p.locator("textarea")).toHaveValue("Yes, after review.");
+  }
+  await fill(member,"Create ticket",{body:"Review release timing"});
+  await click(member,"Create ticket");
+  await expect(member.locator(".text")).toHaveText("Review release timing");
+  await click(owner,"Create ticket");
+  await expect(owner.locator("#error")).toContainText("already has a ticket");
+  await expect(owner.locator("textarea")).toHaveValue("Yes, after review.");
+  await click(owner,"Open existing ticket");
+  await expect(owner.locator(".text")).toHaveText("Review release timing");
+  await click(owner,"Tickets");
+  await owner.getByRole("button",{name:/Review release timing/}).click();
+  await expect(owner.locator("blockquote")).toHaveText("Yes, after review.");
+  await click(owner,"Open conversation");
+  await expect(owner.locator(".reply")).toBeFocused();
+  await click(owner,"Tickets");
+  const ticketID="WNG-1", body="Review <img src=x> before release.";
+  await fill(owner,"Create ticket",{ticketID,body});
+  await click(owner,"Create ticket");
+  await expect(owner.locator(".text")).toHaveText(body);
+  await click(member,"Tickets");
+  await member.getByRole("button",{name:/WNG-1/}).click();
+  await expect(member.locator(".text")).toHaveText(body);
+  await expect(member.locator("img")).toHaveCount(0);
+  await click(owner,"Edit ticket");
+  await fill(owner,"Save changes",{body:"Unsent changes"});
+  await click(member,"Edit ticket");
+  await fill(member,"Save changes",{body:"Approved"});
+  await click(member,"Save changes");
+  await expect(member.locator(".text")).toHaveText("Approved");
+  await click(owner,"Save changes");
+  await expect(owner.locator("#error")).toContainText("ticket changed");
+  await expect(owner.locator("textarea")).toHaveValue("Unsent changes");
+  await expect(owner.locator(".text")).toHaveText("Approved");
+  await fill(owner,"Save reviewed changes",{body:"Approved after review"});
+  await click(owner,"Save reviewed changes");
+  await expect(owner.locator(".text")).toHaveText("Approved after review");
+  await click(owner,"People");
+  await usage(owner,"2 of 2",[1,1,1,2]);
+  await fill(owner,"Review removal",recipient);
+  await click(owner,"Review removal");
+  await click(owner,"Remove member");
+  await expect(owner.locator("#status")).toHaveText("Member removed.");
+  await fill(owner,"Review removal",recipient);
+  await click(owner,"Review removal");
+  await click(owner,"Remove member");
+  await expect(owner.locator("#error")).toContainText("Access denied");
+  await expect(by(owner,"Remove member")).toHaveCount(0);
+  await expect(owner.locator("body")).not.toContainText("test.provider");
+  await expect(member.locator("#error")).toContainText("access could not be verified",{timeout:9500});
+  await expect(member.locator("body")).not.toContainText("Approved");
+  await expect(member.locator("#choices")).toContainText("No active memberships");
+  await expect(member.locator("body")).not.toContainText("Design studio");
+  await fill(owner,"Create invitation",recipient);
+  await click(owner,"Create invitation");
+  await expect(owner.locator("code")).toHaveCount(2);
+  const viewerInvite = await owner.locator("code").last().textContent();
+  await fill(member,"Review invitation",{workspaceID,inviteID:viewerInvite});
+  await click(member,"Review invitation");
+  await expect(member.locator(".panel")).toContainText("viewer");
+  await click(member,"Accept invitation");
+  await expect(member.locator(".reply p")).toHaveText("Yes, after review.");
+  for (const control of ["Reply","Make ticket","Send"]) await expect(by(member,control)).toHaveCount(0);
+  await click(member,"Tickets");
+  await expect(by(member,"Create ticket")).toHaveCount(0);
+  await member.getByRole("button",{name:/Review release timing/}).click();
+  await expect(member.locator("blockquote")).toHaveText("Yes, after review.");
+  await expect(by(member,"Edit ticket")).toHaveCount(0);
+  await click(member,"Workspaces");
+  await expect(member.getByRole("button",{name:/Design studio.*viewer/})).toBeVisible();
+  await fill(member,"Create workspace",{name:"Private workspace"});
+  await click(member,"Create workspace");
+  await by(member,"Create channel").waitFor();
+  await click(member,"People");
+  await usage(member,"1 of 2",[0,0,0,0]);
+  await click(owner,"Workspaces");
+  await fill(owner,"Create workspace",{name:"Design studio"});
+  await click(owner,"Create workspace");
+  await by(owner,"Create channel").waitFor();
+  await click(owner,"Workspaces");
+  await expect(owner.locator("#choices small")).toHaveCount(2);
+  expect(new Set(await owner.locator("#choices small").allTextContents()).size).toBe(2);
+  for (const p of [owner,member]) {
+    expect(await p.evaluate(()=>!localStorage.length && !sessionStorage.length && !document.cookie)).toBeTruthy();
+    await click(p,"Sign out");
+    await by(p,"Sign in").waitFor();
+  }
+  expect(errors).toEqual([]);
+}
+(async () => {
+  const browsers = [];
+  try {
+    browsers.push(await chromium.launch());
+    browsers.push(await webkit.launch());
+    await walkthrough(await open(browsers[0],"first",1320),await open(browsers[1],"second",390));
+  } finally {
+    await Promise.all(browsers.map(b => b.close()));
+  }
+})().catch(e=>{console.error(e);process.exitCode=1;});

@@ -111,9 +111,9 @@ func TestPersonalTaskScope(t *testing.T) {
 	f := taskFixture(t)
 	preview := func() response { return f.call(t, f.owner, taskEndpoint, taskPreview, 200) }
 	p := preview()
-	f.app.worker.Lock()
-	f.app.codex.task.expires = time.Now().Add(-time.Minute)
-	f.app.worker.Unlock()
+	f.app.mu.Lock()
+	f.app.codex.tasks["WNG-1"].expires = time.Now().Add(-time.Minute)
+	f.app.mu.Unlock()
 	f.call(t, f.owner, taskEndpoint, approveTask(p), 409)
 	p = preview()
 	f.call(t, "", "workspace/items/WNG-1", `{"status":"in_progress"}`, 200)
@@ -130,6 +130,20 @@ func TestPersonalTaskScope(t *testing.T) {
 	}
 }
 
+func waitForTask(t *testing.T, f *codexTest) {
+	t.Helper()
+	until := time.Now().Add(8 * time.Second)
+	for {
+		if _, err := os.Stat(filepath.Join(f.app.codex.cli.Home, "called")); err == nil {
+			break
+		}
+		if time.Now().After(until) {
+			t.Fatal("provider never started")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 func TestPersonalTaskCancellation(t *testing.T) {
 	f := taskFixture(t)
 	f.mode(t, "hang")
@@ -141,16 +155,7 @@ func TestPersonalTaskCancellation(t *testing.T) {
 	}
 	done := make(chan result, 1)
 	go func() { r, e := f.server.Client().Do(req); done <- result{r, e} }()
-	until := time.Now().Add(8 * time.Second)
-	for {
-		if _, err := os.Stat(filepath.Join(f.app.codex.cli.Home, "called")); err == nil {
-			break
-		}
-		if time.Now().After(until) {
-			t.Fatal("provider never started")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	waitForTask(t, f)
 	current := f.call(t, f.owner, "workspace", "", 200).TaskResults[0]
 	if current.Status != "running" {
 		t.Fatal("missing active run")
@@ -200,5 +205,135 @@ func TestPersonalTaskInterrupted(t *testing.T) {
 	saved := a.workspace.data.TaskResults[0]
 	if saved.Status != "failed" || !strings.Contains(saved.Log, "Interrupted") {
 		t.Fatal("lost interrupted work")
+	}
+}
+
+const secondTask = "workspace/items/WNG-2/codex"
+const plainPreview = `{"action":"preview"}`
+
+func twoTaskFixture(t *testing.T) *codexTest {
+	t.Helper()
+	f := taskFixture(t)
+	f.call(t, "", "workspace/items", `{"projectID":"P-1","title":"Draft a follow-up","assigneeID":"A-1"}`, 200)
+	return f
+}
+
+func TestPersonalIndependentPreviews(t *testing.T) {
+	f := twoTaskFixture(t)
+	preview := func(endpoint string) response {
+		t.Helper()
+		return f.call(t, f.owner, endpoint, plainPreview, 200)
+	}
+	first := preview(taskEndpoint)
+	second := preview(secondTask)
+	if first.Approval == second.Approval || !strings.Contains(second.Prompt, "Draft a follow-up") || strings.Contains(first.Prompt, "Draft a follow-up") {
+		t.Fatal("previews not separated")
+	}
+	// Sending the wrong token cannot discard either ticket's current preview.
+	f.call(t, f.owner, secondTask, approveTask(first), 409)
+	replacement := preview(secondTask)
+	f.call(t, f.owner, secondTask, approveTask(second), 409)
+	f.call(t, f.owner, taskEndpoint, approveTask(first), 200)
+	f.call(t, f.owner, taskEndpoint, approveTask(first), 409)
+	state := f.call(t, f.owner, secondTask, approveTask(replacement), 200)
+	if len(state.TaskResults) != 2 || state.TaskResults[0].ItemID != "WNG-1" || state.TaskResults[1].ItemID != "WNG-2" || state.TaskResults[0].Status != "review" || state.TaskResults[1].Status != "review" {
+		t.Fatal("independent reviews lost")
+	}
+}
+
+func TestPersonalApprovalsInvalidated(t *testing.T) {
+	f := twoTaskFixture(t)
+	one, two := f.call(t, f.owner, taskEndpoint, plainPreview, 200), f.call(t, f.owner, secondTask, plainPreview, 200)
+	f.call(t, f.owner, "codex/check", "{}", 200)
+	f.call(t, f.owner, taskEndpoint, approveTask(one), 409)
+	f.call(t, f.owner, secondTask, approveTask(two), 409)
+	one, two = f.call(t, f.owner, taskEndpoint, plainPreview, 200), f.call(t, f.owner, secondTask, plainPreview, 200)
+	data := f.app.root.Name()
+	f.server.Close()
+	f.app.close()
+	g := fixtureAt(t, "", data)
+	g.call(t, g.owner, "codex/unlock", `{"code":"`+g.code+`"}`, 200)
+	g.call(t, g.owner, taskEndpoint, approveTask(one), 409)
+	g.call(t, g.owner, secondTask, approveTask(two), 409)
+	if _, err := os.Stat(filepath.Join(g.app.codex.cli.Home, "called")); !os.IsNotExist(err) {
+		t.Fatal("stale approval reached provider")
+	}
+}
+
+func TestPersonalReviewWhileRunning(t *testing.T) {
+	f := twoTaskFixture(t)
+	p := f.call(t, f.owner, taskEndpoint, plainPreview, 200)
+	result := f.call(t, f.owner, taskEndpoint, approveTask(p), 200).TaskResults[0]
+	called := filepath.Join(f.app.codex.cli.Home, "called")
+	if err := os.Remove(called); err != nil {
+		t.Fatal(err)
+	}
+	f.call(t, "", "workspace/items", `{"projectID":"P-1","title":"Third task","assigneeID":"A-1"}`, 200)
+	const third = "workspace/items/WNG-3/codex"
+	pending := f.call(t, f.owner, third, plainPreview, 200)
+	f.call(t, "", "workspace/items", `{"projectID":"P-1","title":"Fourth task","assigneeID":"A-1"}`, 200)
+	const fourth = "workspace/items/WNG-4/codex"
+	untouched := f.call(t, f.owner, fourth, plainPreview, 200)
+	f.mode(t, "hang")
+	second := f.call(t, f.owner, secondTask, plainPreview, 200)
+	req := f.request(t, f.owner, secondTask, approveTask(second))
+	done := make(chan *http.Response, 1)
+	go func() { res, _ := f.server.Client().Do(req); done <- res }()
+	waitForTask(t, f)
+	state := f.call(t, f.owner, "workspace", "", 200)
+	if state.Codex.TaskLimit != 1 || len(state.TaskResults) != 2 || state.TaskResults[1].Status != "running" {
+		t.Fatal("missing active task")
+	}
+	active := state.TaskResults[1]
+	cancel := `{"action":"cancel","resultID":"` + active.ID + `"}`
+	f.call(t, f.owner, taskEndpoint, cancel, 409)
+	f.call(t, f.owner, third, approveTask(pending), 409)
+	f.call(t, f.owner, third, plainPreview, 409)
+	decision := func(action string) string {
+		return fmt.Sprintf(`{"action":"%s","approved":true,"resultID":"%s","textDigest":"%x"}`, action, result.ID, sha256.Sum256([]byte(result.Text)))
+	}
+	f.call(t, f.owner, secondTask, decision("accept"), 409)
+	f.call(t, f.owner, taskEndpoint, decision("accept"), 200)
+	state = f.call(t, f.owner, taskEndpoint, decision("share"), 200)
+	if state.TaskResults[1].Status != "running" || state.TaskResults[0].Status != "shared" {
+		t.Fatal("review affected another task")
+	}
+	f.call(t, f.owner, secondTask, cancel, 200)
+	select {
+	case res := <-done:
+		if res == nil {
+			t.Fatal("missing response")
+		}
+		state = f.read(t, res, 200)
+	case <-time.After(6 * time.Second):
+		t.Fatal("task did not stop")
+	}
+	if len(state.TaskResults) != 2 || state.TaskResults[1].Status != "failed" || state.TaskResults[0].Status != "shared" || len(state.Messages) != 4 {
+		t.Fatal("cancellation lost a decision or enqueued a request")
+	}
+	f.mode(t, "task")
+	f.call(t, f.owner, third, approveTask(pending), 409)
+	state = f.call(t, f.owner, fourth, approveTask(untouched), 200)
+	if len(state.TaskResults) != 3 || state.TaskResults[2].ItemID != "WNG-4" || state.TaskResults[2].Status != "review" {
+		t.Fatal("cancellation invalidated an unrelated preview")
+	}
+}
+
+func TestPersonalAccountChangeBeforeTurn(t *testing.T) {
+	f := twoTaskFixture(t)
+	first := f.call(t, f.owner, taskEndpoint, taskPreview, 200)
+	second := f.call(t, f.owner, secondTask, plainPreview, 200)
+	f.mode(t, "changed")
+	state := f.call(t, f.owner, taskEndpoint, approveTask(first), 200)
+	if len(state.TaskResults) != 1 || state.TaskResults[0].Status != "failed" {
+		t.Fatal("accepted changed account")
+	}
+	f.mode(t, "api")
+	state = f.call(t, f.owner, secondTask, approveTask(second), 200)
+	if len(state.TaskResults) != 2 || state.TaskResults[1].Status != "failed" {
+		t.Fatal("accepted billing change")
+	}
+	if _, err := os.Stat(filepath.Join(f.app.codex.cli.Home, "called")); !os.IsNotExist(err) {
+		t.Fatal("sent a task to a different account")
 	}
 }

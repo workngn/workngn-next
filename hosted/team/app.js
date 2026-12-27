@@ -1,0 +1,606 @@
+import identify from "./identity.js";
+
+const $ = id => document.getElementById(id);
+const drafts = new Map();
+const view = $("view");
+let membership;
+let csrf, space, channel, channels, messages, busy = false, generation = 0;
+
+// The server remains the authority on every operation. Never use names,
+// invitation references or ticket IDs as grants.
+async function post(path, data = {}) {
+  const start = generation;
+  const headers = { "Content-Type": "application/json" };
+  if (csrf) headers["X-Workngn-CSRF"] = csrf;
+  const res = await fetch("/api/" + path, {
+    method: "POST", headers, body: JSON.stringify(data), credentials: "same-origin",
+    mode: "same-origin", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(16000),
+  });
+  if (start !== generation) throw Error("View changed");
+  if (!res.ok) throw res.status;
+  const result = await res.json();
+  if (start !== generation) throw Error("View changed");
+  return result;
+}
+
+function notice(text = "", failure = false) {
+  $("error").hidden = !failure;
+  $("error").textContent = failure ? text : "";
+  $("status").textContent = failure ? "" : text;
+}
+
+async function action(fn) {
+  if (busy) return;
+  busy = true;
+  const stamp = ++generation;
+  notice();
+  try {
+    await fn();
+  } catch (err) {
+    if (stamp !== generation) return;
+    if (err === 403 && space && !await access(stamp)) return;
+    notice(err === 403 ? "Access denied. Check your session, role and references." :
+      err === 400 ? "Check the fields and try again." :
+        "Could not confirm the result. Check the workspace before trying again.", true);
+  } finally {
+    busy = false;
+  }
+}
+
+function node(tag, text, className = "") {
+  const element = document.createElement(tag);
+  element.className = className;
+  if (text !== undefined) element.textContent = text;
+  return element;
+}
+
+function button(text, fn, style = "") {
+  const result = node("button", text, style);
+  result.type = "button";
+  result.onclick = () => action(fn);
+  return result;
+}
+
+function field(name, caption, max = 512, value = "") {
+  const label = node("label", caption);
+  const input = node(name === "body" ? "textarea" : "input");
+  input.name = name;
+  input.value = value;
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  input.maxLength = max;
+  input.required = true;
+  label.append(input);
+  return label;
+}
+
+function form(fields, label, submit) {
+  const element = node("form");
+  element.autocomplete = "off";
+  const save = node("button", label, "primary");
+  element.append(...fields, save);
+  element.onsubmit = event => {
+    event.preventDefault();
+    const data = Object.fromEntries(new FormData(element));
+    action(async () => {
+      element.inert = true;
+      try { await submit(data); }
+      finally { element.inert = false; }
+    });
+  };
+  return element;
+}
+
+function screen(title, ...children) {
+  $("refresh").hidden = true;
+  channel = null;
+  messages = [];
+  $("title").textContent = title;
+  view.className = "";
+  const panel = node("div", undefined, "panel");
+  panel.append(...children);
+  view.replaceChildren(panel);
+  view.scrollTop = 0;
+  $("title").focus();
+  return panel;
+}
+
+function clear() {
+  drafts.clear();
+  membership = space = channel = null;
+  channels = [];
+  messages = [];
+  $("refresh").hidden = true;
+  $("nav").replaceChildren();
+  view.replaceChildren();
+  notice();
+}
+
+function signedOut() {
+  generation++;
+  clear();
+  csrf = undefined;
+  $("logout").hidden = true;
+  const enter = button("Sign in", async () => {
+    const at = generation;
+    const proof = await identify();
+    if (at !== generation) return;
+    if (typeof proof !== "string" || !proof) return;
+    const result = await post("sign-in", { proof });
+    if (!result.csrf) throw 403;
+    csrf = result.csrf;
+    await choose();
+  }, "primary");
+  enter.disabled = !identify;
+  screen("Shared workspace", node("h2", "Work together in one place"),
+    node("p", "Use your team’s verified identity to open channels, reply to teammates and review tickets."),
+    enter, node("small", identify ? "Reloading requires a fresh sign-in." : "Your operator needs to configure sign-in."));
+}
+
+async function directory() {
+  try { return (await post("workspaces/list")).workspaces; }
+  catch (error) {
+    if (error === 403) {
+      signedOut();
+      notice("Session expired. Sign in again.", true);
+    }
+    throw error;
+  }
+}
+
+function showChoices(container, entries) {
+  // Keep invitation fields and keyboard focus intact during polling.
+  const previous = container.querySelectorAll("button");
+  const names = new Set(), repeated = new Set();
+  for (const entry of entries) {
+    if (names.has(entry.name)) repeated.add(entry.name);
+    names.add(entry.name);
+  }
+  if (previous.length && previous.length === entries.length && entries.every((entry, i) =>
+    previous[i].value === entry.id && previous[i].dataset.role === entry.role &&
+    previous[i].firstChild.textContent === entry.name)) return;
+  const focused = container.contains(document.activeElement) && document.activeElement.value;
+  const options = entries.map(entry => {
+    const option = button(undefined, () => enterSpace(entry.id), "choice");
+    option.value = entry.id;
+    option.dataset.role = entry.role;
+    option.append(node("strong", entry.name), node("span", entry.role));
+    if (repeated.has(entry.name)) option.append(node("small", entry.id));
+    return option;
+  });
+  container.replaceChildren(...options);
+  if (!options.length) container.append(node("p", "No active memberships yet."));
+  if (focused) options.find(item => item.value === focused)?.focus();
+}
+
+async function choose() {
+  clear();
+  $("logout").hidden = false;
+  const choices = node("section");
+  choices.id = "choices";
+  choices.append(node("p", "Loading memberships…"));
+  const reference = () => field("workspaceID", "Workspace ID");
+  screen("Workspaces", node("h2", "Open a shared workspace"), choices,
+    form([node("h3", "Have an invitation?"), reference(), field("inviteID", "Invitation ID")],
+      "Review invitation", async data => {
+        const invite = await post("invites/read", data);
+        screen("Invitation", node("h2", invite.name), node("p", "Your role will be " + invite.role + "."),
+          node("small", "Workspace ID · " + data.workspaceID),
+          button("Accept invitation", async () => {
+            // Consume the preview before sending. Even an uncertain response
+            // requires a fresh review and must not leave invitation details up.
+            const stamp = generation;
+            screen("Workspaces", node("p", "Checking invitation…"));
+            try {
+              await post("invites/accept", data);
+              await enterSpace(data.workspaceID);
+            } catch (error) {
+              if (stamp === generation) await choose();
+              throw error;
+            }
+          }, "primary"), button("Back", choose));
+      }),
+    form([node("h3", "Start a team"), field("name", "New workspace name", 120)],
+      "Create workspace", async data => {
+        const result = await post("workspaces/create", data);
+        await enterSpace(result.workspaceID);
+      }));
+  showChoices(choices, await directory());
+}
+
+async function list(kind, workspaceID, channelID, after = "") {
+  const items = [];
+  for (;;) {
+    const query = { workspaceID, after, limit: "100" };
+    if (channelID) query.channelID = channelID;
+    const page = (await post(kind + "/list", query))[kind];
+    items.push(...page);
+    if (page.length < 100) return items;
+    after = page.at(-1).id;
+  }
+}
+
+async function enterSpace(id) {
+  const current = (await directory()).find(item => item.id === id);
+  if (!current) {
+    await choose();
+    notice("This workspace is no longer available.", true);
+    return;
+  }
+  const result = await list("channels", id);
+  clear();
+  membership = current;
+  space = id;
+  channels = result;
+  sidebar();
+  if (channels.length) await openChannel(channels[0]);
+  else if (membership.role === "owner") newChannel();
+  else screen("Channels", node("h2", "No channels yet"), node("p", "An owner can add the first channel."));
+}
+
+function sidebar() {
+  const nav = $("nav");
+  nav.replaceChildren(node("strong", membership.name + " · " + membership.role, "workspace-name"),
+    button("Workspaces", choose), button("Tickets", tickets));
+  if (membership.role === "owner") nav.append(button("People", people), button("+ New channel", newChannel));
+  if (!channels.length) return;
+  nav.append(node("strong", "Channels"));
+  const picker = node("select");
+  picker.setAttribute("aria-label", "Switch channel");
+  picker.add(new Option("Channels", ""));
+  picker.firstChild.disabled = true;
+  nav.append(picker);
+  for (const entry of channels) {
+    const open = button("# " + entry.name, () => openChannel(entry), "channel-link");
+    if (channel?.id === entry.id) open.setAttribute("aria-current", "page");
+    picker.add(new Option("# " + entry.name, entry.id));
+    nav.append(open);
+  }
+  picker.value = channel?.id || "";
+  picker.onchange = () => {
+    const target = channels.find(entry => entry.id === picker.value);
+    picker.value = channel?.id || "";
+    if (target) action(() => openChannel(target));
+  };
+}
+
+function newChannel() {
+  screen("Channels", form([node("h2", "Start a channel"),
+    node("p", "Workspace owners can create channels for the whole team."), field("name", "Channel name", 60)],
+    "Create channel", async data => {
+      const created = await post("channels/create", { workspaceID: space, ...data });
+      channels = await list("channels", space);
+      await openChannel(created.channel);
+    }), node("small", "Workspace ID · " + space));
+  sidebar();
+}
+
+function usagePanel() {
+  const panel = node("div", undefined, "usage");
+  const summary = node("div");
+  summary.id = "usage-summary";
+  summary.hidden = true;
+  const toggle = button("View usage", () => summary.hidden ? load() : hide());
+  toggle.setAttribute("aria-controls", summary.id);
+  toggle.setAttribute("aria-expanded", "false");
+  panel.append(toggle, summary);
+
+  function hide() {
+    summary.hidden = true;
+    summary.replaceChildren();
+    toggle.textContent = "View usage";
+    toggle.setAttribute("aria-expanded", "false");
+  }
+
+  async function load() {
+    const refreshing = !summary.hidden;
+    const stamp = generation;
+    let data;
+    try {
+      data = await post("workspaces/usage", { workspaceID: space });
+    } catch (error) {
+      hide();
+      if (stamp === generation && error === 403) await choose();
+      throw error;
+    }
+    const { activeSeats, seatLimit } = data;
+    const full = seatLimit !== null && activeSeats >= seatLimit;
+    const plan = seatLimit === null ? "No plan configured" : data.plan + " · Staging plan";
+    const seats = seatLimit === null ? String(activeSeats) : activeSeats + " of " + seatLimit;
+    const seatLabel = (seatLimit ?? activeSeats) === 1 ? " seat in use" : " seats in use";
+    const counts = node("dl");
+    for (const [field, name] of [["channels", "Channels"], ["messages", "Messages"], ["replies", "Replies"], ["tickets", "Tickets"]]) {
+      const stat = node("div");
+      stat.append(node("dt", name), node("dd", String(data[field])));
+      counts.append(stat);
+    }
+    const update = button("Refresh usage", load);
+    summary.replaceChildren(node("h3", plan), node("strong", seats + seatLabel),
+      node("p", "Owners, members and viewers each use one seat. Pending invitations do not reserve seats."));
+    if (full) summary.append(node("p", "New members cannot join until a seat opens. They can retry a pending invitation before it expires.", "capacity"));
+    summary.append(counts, node("small", "Stored records only. Provider usage and charges are separate."), update);
+    summary.hidden = false;
+    toggle.textContent = "Hide usage";
+    toggle.setAttribute("aria-expanded", "true");
+    if (refreshing) update.focus();
+  }
+  return panel;
+}
+
+function people() {
+  const recipient = () => [field("recipientIssuer", "Identity issuer"), field("recipientID", "Recipient ID")];
+  const role = node("label", "Access");
+  const select = node("select");
+  select.name = "role";
+  select.add(new Option("Viewer · Read", "viewer"));
+  select.add(new Option("Member · Read and contribute", "member"));
+  role.append(select);
+  const panel = screen("People", node("h2", "Manage access"),
+    node("p", "Only owners can invite or remove people. Verify the recipient’s identity with your provider first."),
+    node("small", "Workspace ID · " + space), usagePanel(),
+    form([...recipient(), role], "Create invitation", async data => {
+      const invitation = await post("invites/create", { workspaceID: space, ...data });
+      screen("Invitation created", node("h2", "Send both IDs privately"),
+        node("p", "Only the intended recipient can use this invitation. It expires in seven days."),
+        node("strong", "Workspace ID"), node("code", space), node("strong", "Invitation ID"), node("code", invitation.inviteID),
+        button("Revoke invitation", async () => {
+          try {
+            await post("invites/revoke", { workspaceID: space, inviteID: invitation.inviteID });
+          } catch (error) {
+            if (error === 403) people();
+            throw error;
+          }
+          people();
+          notice("Invitation revoked.");
+        }, "danger"), button("Back to people", people));
+    }));
+  panel.append(form([node("h3", "Remove a member"), ...recipient()], "Review removal", data => {
+    screen("Remove access", node("h2", "Remove this person?"),
+      node("p", data.recipientIssuer + " · " + data.recipientID),
+      node("p", "They will lose access to this workspace. Any copies they already have remain with them."),
+      button("Remove member", async () => {
+        people();
+        await post("members/remove", { workspaceID: space, ...data });
+        notice("Member removed.");
+      }, "danger"), button("Cancel", people));
+  }));
+  sidebar();
+}
+
+async function tickets() {
+  const items = await list("tickets", space);
+  const collection = node("section");
+  for (const ticket of items.reverse()) {
+    const option = button(undefined, () => readTicket(ticket), "choice");
+    option.append(node("strong", ticket.body.slice(0, 120)),
+      node("small", (ticket.messageID ? "From conversation · " : "") + ticket.id));
+    collection.append(option);
+  }
+  if (!items.length) collection.append(node("p", "No tickets yet."));
+  const panel = screen("Tickets", node("h2", "Shared tickets"), collection);
+  if (membership.role !== "viewer") panel.append(
+    form([node("h3", "Create a ticket"), field("ticketID", "Unique ticket ID", 120),
+      field("body", "Ticket text", 32768)], "Create ticket", async data => {
+      await post("tickets/create", { workspaceID: space, ...data });
+      await readTicket({ id: data.ticketID });
+    }));
+  sidebar();
+}
+
+async function makeTicket(msg) {
+  const origin = channel;
+  const source = { workspaceID: space, channelID: origin.id, messageID: msg.id };
+  const existing = async () => (await list("tickets", space))
+    .find(item => item.channelID === origin.id && item.messageID === msg.id);
+  const known = await existing();
+  if (known) return readTicket(known);
+  const editor = form([field("body", "Ticket text", 32768, msg.body)], "Create ticket", async data => {
+    try {
+      const { ticket } = await post("tickets/from-message", { ...source, ...data });
+      await readTicket(ticket);
+    } catch (error) {
+      if (error !== 403) throw error;
+      const duplicate = await existing();
+      if (!duplicate) throw error;
+      notice("This message already has a ticket. Your draft has not been saved.", true);
+      editor.querySelector(".primary").replaceWith(button("Open existing ticket", () => readTicket(duplicate)));
+    }
+  });
+  screen("New ticket", node("h2", "Review ticket text"), node("p", "Linked to #" + origin.name),
+    node("blockquote", msg.body), editor, button("Cancel", () => openChannel(origin, msg.id)));
+  sidebar();
+}
+
+async function readTicket(ticket) {
+  const target = { workspaceID: space, ticketID: ticket.id };
+  const current = await post("tickets/read", target);
+  const source = ticket.messageID ? await post("tickets/source", target) : null;
+  const panel = screen("Ticket", node("h2", ticket.id), node("div", current.body, "text"));
+  if (membership.role !== "viewer") {
+    panel.append(button("Edit ticket", () => editTicket(ticket, current)));
+  }
+  if (source) {
+    const context = node("section");
+    context.append(node("h3", "From #" + source.channel.name));
+    if (source.message.id !== source.root.id) context.append(node("p", source.root.body));
+    context.append(node("blockquote", source.message.body), button("Open conversation",
+      () => openChannel(source.channel, source.message.id)));
+    panel.append(context);
+  }
+  panel.append(button("Reload ticket", () => readTicket(ticket)), button("All tickets", tickets));
+  sidebar();
+}
+
+function editTicket(ticket, current, draft = current.body, conflict = false) {
+  const target = { workspaceID: space, ticketID: ticket.id };
+  const panel = screen("Edit ticket", node("h2", ticket.id));
+  if (conflict) {
+    notice("This ticket changed. Compare both versions before saving again.", true);
+    panel.append(node("h3", "Latest saved text"), node("div", current.body, "text"));
+  }
+  const editor = form([field("body", conflict ? "Your draft" : "Ticket text", 32768, draft)],
+    conflict ? "Save reviewed changes" : "Save changes", async data => {
+      try {
+        await post("tickets/edit", { ...target, ...data, version: current.version });
+      } catch (error) {
+        if (error !== 409) throw error;
+        return editTicket(ticket, await post("tickets/read", target), data.body, true);
+      }
+      await readTicket(ticket);
+    });
+  panel.append(editor, button("Cancel", () => readTicket(ticket)));
+  editor.elements.body.focus();
+}
+
+function drawMessages() {
+  const history = $("messages");
+  const wasAtBottom = history.scrollHeight - history.scrollTop - history.clientHeight < 6;
+  const top = history.scrollTop;
+  const focused = history.contains(document.activeElement) ? document.activeElement.id : "";
+  const replies = new Map();
+  for (const msg of messages) {
+    if (!replies.has(msg.parentID)) replies.set(msg.parentID, []);
+    replies.get(msg.parentID).push(msg);
+  }
+  function line(msg) {
+    const article = node("article", undefined, msg.parentID ? "reply" : "message");
+    article.id = "message-" + msg.id;
+    article.append(node("strong", "Member " + msg.authorID.slice(0, 8)),
+      node("small", " · " + new Date(msg.createdAt).toLocaleString()), node("p", msg.body));
+    if (membership.role !== "viewer") {
+      const create = button("Make ticket", () => makeTicket(msg));
+      create.id = "make-" + msg.id;
+      article.append(create);
+    }
+    return article;
+  }
+  const roots = replies.get("") || [];
+  history.replaceChildren(...roots.map(msg => {
+    const article = line(msg);
+    const replyButton = button("Reply", () => composer(msg));
+    replyButton.id = "reply-" + msg.id;
+    if (membership.role !== "viewer") article.append(replyButton);
+    for (const reply of replies.get(msg.id) || []) article.append(line(reply));
+    return article;
+  }));
+  if (!roots.length) history.append(node("p", "Start the conversation.", "empty"));
+  if (focused) $(focused)?.focus({ preventScroll:true });
+  history.scrollTop = wasAtBottom ? history.scrollHeight : top;
+}
+
+function composer(parent) {
+  const label = parent ? "Reply in thread" : "Message #" + channel.name;
+  const old = $("composer");
+  const key = channel.id + "/" + (parent?.id || "");
+  const submit = form([field("body", label, 16000, drafts.get(key))], parent ? "Send reply" : "Send", async data => {
+    await post("messages/create", { workspaceID: space, channelID: channel.id, parentID: parent?.id || "", ...data });
+    drafts.delete(key);
+    composer();
+    await refresh();
+    $("composer")?.elements.body.focus();
+  });
+  submit.id = "composer";
+  submit.elements.body.oninput = event => drafts.set(key, event.target.value);
+  submit.elements.body.onkeydown = event => {
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+    event.preventDefault();
+    submit.requestSubmit();
+  };
+  if (parent) {
+    submit.prepend(node("blockquote", parent.body), button("Cancel reply", () => composer()));
+  }
+  if (old) old.replaceWith(submit);
+  else view.append(submit);
+  submit.elements.body.focus();
+}
+
+async function openChannel(entry, targetID) {
+  const result = await list("messages", space, entry.id);
+  screen("# " + entry.name);
+  $("refresh").hidden = false;
+  channel = entry;
+  messages = result;
+  view.className = "chat";
+  const history = node("div");
+  history.id = "messages";
+  history.tabIndex = 0;
+  history.setAttribute("role", "region");
+  history.setAttribute("aria-label", "Messages");
+  view.replaceChildren(history);
+  if (membership.role !== "viewer") composer();
+  sidebar();
+  drawMessages();
+  const target = targetID && $("message-" + targetID);
+  if (target) {
+    target.tabIndex = -1;
+    target.focus();
+    target.scrollIntoView({ block: "center" });
+  }
+}
+
+async function access(stamp) {
+  if (stamp !== generation) return false;
+  try {
+    await post("channels/list", { workspaceID: space, after: "", limit: "1" });
+    return stamp === generation;
+  } catch {
+    if (stamp === generation) {
+      try { await choose(); } catch { return false; }
+      notice("Workspace access could not be verified. Open a workspace you can access or sign in again.", true);
+    }
+    return false;
+  }
+}
+
+async function refresh() {
+  if (!space) return;
+  const stamp = generation;
+  try {
+    const latest = (await directory()).find(item => item.id === space);
+    if (stamp !== generation) return;
+    if (!latest || latest.role !== membership.role) {
+      await choose();
+      notice("Workspace access could not be verified. Check your current memberships.", true);
+      return;
+    }
+    const added = await list("channels", space, undefined, channels.at(-1)?.id);
+    const received = channel ? await list("messages", space, channel.id, messages.at(-1)?.id) : [];
+    if (stamp !== generation) return;
+    if (added.length) { channels.push(...added); sidebar(); }
+    if (received.length) { messages.push(...received); drawMessages(); }
+  } catch {
+    if (await access(stamp)) notice("Could not refresh the workspace. Try again.", true);
+  }
+}
+
+$("refresh").onclick = () => action(refresh);
+$("logout").onclick = () => action(async () => {
+  try { await post("sign-out"); }
+  catch {
+    signedOut();
+    notice("Cleared this view. Could not confirm sign-out on the server.", true);
+    return;
+  }
+  signedOut();
+});
+let updating = false;
+async function sync() {
+  const choices = $("choices");
+  if (busy || updating || (!space && !choices) || document.hidden) return;
+  updating = true;
+  const stamp = generation;
+  try {
+    if (choices) showChoices(choices, await directory());
+    else await refresh();
+  } catch {
+    if (stamp === generation) {
+      choices?.replaceChildren();
+      notice("Could not verify memberships. Please try again.", true);
+    }
+  }
+  finally { updating = false; }
+}
+setInterval(sync, 4000);
+document.addEventListener("visibilitychange", sync);
+window.addEventListener("pagehide", signedOut);
+signedOut();

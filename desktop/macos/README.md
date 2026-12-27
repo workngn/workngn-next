@@ -24,9 +24,29 @@ The script builds for this Mac's architecture and refuses to overwrite an existi
 
 Double-click **Workngn Next**. The default offline mode works without an account, terminal, development tools, Git checkout or internet connection. Open a project, post a message and create a ticket from it. Use **Agents** to set up a local profile. Quit with Command-Q or close the window.
 
-The app shares `~/Library/Application Support/workngn-next/personal` with the personal workspace server. Stop other copies before opening the app. If another copy owns the folder, close it and select **Try again**. The app keeps the data folder when you quit or replace the bundle. Back up the folder with the app closed before changing builds.
+The app shares `~/Library/Application Support/workngn-next/personal` with the personal workspace server. Stop other copies before opening the app. If another copy owns the folder, close it and select **Try again**. The app keeps the data folder when you quit or replace the bundle. Save a backup before changing builds.
 
 Each launch starts the bundled helper on a fresh loopback port and obtains its address through a private pipe. WKWebView uses an ephemeral browser store. Main-frame navigation is limited to that local root and its fragment routes. Closing the app closes the server's input pipe, including when the parent process crashes. This is a single-user workspace. Local processes running as your user are trusted.
+
+## Open the workspace in a browser
+
+Choose **File → Open Workspace in Browser…** (Shift-Command-B), then **Open in Browser**. Your default browser opens the same saved workspace at its local home page. The Mac window stays open with its unsent drafts. Edits saved in either window appear in the other. The browser cannot use the Mac app’s Codex connection or view private results.
+
+Keep the app open. Quitting or closing its last window stops the server. Connecting or disconnecting Codex restarts it. After a restart, use the File menu again to open the current address. The command is disabled until the local workspace is ready.
+
+## Back up your personal workspace
+
+Choose **File → Back Up Workspace…** while the workspace is open. Read the privacy notice, choose **Choose Folder…**, then select a private local folder and click **Save Backup**. Use a folder outside the Workngn data directory, without symbolic links. Keep it away from shared or synced locations. Each backup gets a new name beginning with `Workngn-` and ending in `.json`.
+
+**Anyone with the unencrypted file can read its contents.** It includes saved messages, replies, linked tickets, agent instructions, manual handoffs and results, including unshared answers. It excludes the dedicated Codex sign-in, session credentials and Git data. Unsent drafts stay in the current window. Save a project first and let active tasks finish. If a write overlaps the backup, try again when the workspace is idle.
+
+### Check a copy offline
+
+Choose **File → Check Workspace Backup…**, select a saved JSON file and choose **Check Backup**. Cancel leaves your unsent drafts in place. The app uses its bundled validator offline. It never imports the file, changes your workspace or starts an agent.
+
+The result shows message and ticket counts and the number of acceptance decisions. Messages include replies. Each accepted checklist, handoff answer or Codex result counts once, even if you also shared it. The check verifies the saved format and internal links. It cannot tell you whether the copy is the latest version or who made it.
+
+Choose a fully downloaded private file on local storage outside the app’s data folder, up to 128 MiB. Avoid aliases, symbolic links, hard links and files readable by other accounts. If a task was still running or the file changed during the check, save a fresh backup after work finishes. Keep the original if validation fails. Try the version of Workngn that saved it.
 
 ## Optional Codex text tasks
 
@@ -35,6 +55,8 @@ Each launch starts the bundled helper on a fresh loopback port and obtains its a
 3. If prompted, choose whether to open the browser to sign in with ChatGPT. Workngn uses a separate profile at `~/Library/Application Support/workngn-next/mac-codex`. Connecting checks the account. It sends no task.
 4. Assign a ticket to a Codex agent, preview the request and approve only the text you want to send. A run may use your plan allowance or incur charges. Stopping cannot undo usage or charges.
 5. Use **Manage Codex** to disconnect. Quitting also ends this connection. Reopening starts offline. Disconnecting leaves the dedicated CLI sign-in on disk.
+
+The dedicated profile runs one request at a time. You can [review other tickets](../../docs/codex.md#supervise-several-tickets) while it runs. Disconnecting stops the active request and clears pending previews. Reconnecting never starts work automatically.
 
 The native process keeps a temporary owner key in memory and supplies it to the helper through its private input pipe. The app checks the active window, server origin and permitted operation before forwarding a request. The page receives the response without the owner key.
 
@@ -52,4 +74,4 @@ The macOS job runs this check on pull requests and pushes to main. It tests URL 
 desktop/macos/test.sh
 ```
 
-Run this in a signed-in macOS desktop session. The tests check launch messages and URL restrictions, build and verify the app, then compile a separate test entry point and bundle identifier with disposable data. The invisible test window opens the real embedded page, saves a sample project, checks route restrictions, quits and reopens. The test also checks a busy workspace, retries after lock release and kills the test app before reopening the saved project. A `Killed: 9` diagnostic at the simulated crash is expected. The test also cancels native setup with an unsent draft, then uses the simulated CLI to connect, run an approved sample task, check isolation and disconnect. The final line should be `Passed owner`.
+Run this in a signed-in macOS desktop session. The tests check launch messages and URL restrictions, build and verify the app, then compile a separate test entry point and bundle identifier with disposable data. The invisible test window opens the real embedded page, saves a sample project, checks route restrictions, quits and reopens. The test also checks a busy workspace, retries after lock release and kills the test app before reopening the saved project. A `Killed: 9` diagnostic at the simulated crash is expected. The test also cancels native setup with an unsent draft, then uses the simulated CLI to connect, run an approved sample task, check isolation and disconnect. It cancels a backup, saves a second attempt to a disposable folder and checks cancellation, a damaged file and the valid counts while preserving a draft. It reopens the copy offline to check the thread, ticket links and decisions. The final line should be `Passed restore`.

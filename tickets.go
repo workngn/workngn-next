@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -116,8 +115,8 @@ func (a *app) create(w http.ResponseWriter, r *http.Request) {
 	a.state(w, r)
 }
 
-// Mutations of Git history run one at a time. GET and ticket creation stay
-// available while a worker prepares its result.
+// Provider operations and revisions require exclusive access. Built-in jobs
+// use independent indexes and may overlap with a read-only Git verification.
 func (a *app) action(w http.ResponseWriter, r *http.Request, target any, allowed ...string) (int, ticket, bool) {
 	if !a.decode(w, r, target) {
 		return 0, ticket{}, false
@@ -126,34 +125,43 @@ func (a *app) action(w http.ResponseWriter, r *http.Request, target any, allowed
 		problem(w, http.StatusConflict, "Another Git operation is in progress. Try again when it finishes.")
 		return 0, ticket{}, false
 	}
+	i, t, ok := a.ticketForAction(w, r, allowed...)
+	if !ok {
+		a.worker.Unlock()
+	}
+	return i, t, ok
+}
+
+func (a *app) ticketForAction(w http.ResponseWriter, r *http.Request, allowed ...string) (int, ticket, bool) {
 	owner := a.owner(r)
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	i := slices.IndexFunc(a.tickets, func(t ticket) bool { return t.ID == r.PathValue("id") })
 	if i < 0 {
-		a.worker.Unlock()
 		problem(w, http.StatusNotFound, "Ticket not found.")
 		return 0, ticket{}, false
 	}
 	item := a.tickets[i]
 	if item.Provider == "codex" && !owner {
-		a.worker.Unlock()
 		problem(w, 403, "Open the private link from the terminal that started Workngn.")
 		return 0, ticket{}, false
 	}
 	if !slices.Contains(allowed, item.Status) {
-		a.worker.Unlock()
 		problem(w, http.StatusConflict, "The ticket has changed. Refresh to see its current status.")
 		return 0, ticket{}, false
 	}
 	return i, item, true
 }
 
-func (a *app) replace(w http.ResponseWriter, i int, t ticket) bool {
-	a.mu.Lock()
+func (a *app) replaceLocked(i int, t ticket) error {
 	next := slices.Clone(a.tickets)
 	next[i] = t
-	err := a.save(next)
+	return a.save(next)
+}
+
+func (a *app) replace(w http.ResponseWriter, i int, t ticket) bool {
+	a.mu.Lock()
+	err := a.replaceLocked(i, t)
 	a.mu.Unlock()
 	if err != nil {
 		problem(w, http.StatusInternalServerError, "Cannot save the ticket. Check the data folder and local Git branches before restarting Workngn.")
@@ -164,38 +172,30 @@ func (a *app) replace(w http.ResponseWriter, i int, t ticket) bool {
 
 func (a *app) run(w http.ResponseWriter, r *http.Request) {
 	var in confirmation
-	i, t, ok := a.action(w, r, &in, "backlog", "failed")
+	if !a.decode(w, r, &in) {
+		return
+	}
+	i, t, ok := a.ticketForAction(w, r, "backlog", "failed")
 	if !ok {
 		return
 	}
-	defer a.worker.Unlock()
-	if t.Provider == "codex" {
-		a.runCodex(w, r, i, t, in)
-		return
-	}
-	if in.Approval != "" || in.Approved {
-		problem(w, 400, "The local demo does not take an approval.")
-		return
-	}
-	t.Status, t.Log = "running", "Preparing a local change."
-	if !a.replace(w, i, t) {
-		return
-	}
-	// Reloading the page must not cancel an already recorded local run.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), time.Minute)
-	defer cancel()
-	result, err := runner.Run(ctx, a.repo, t.ID, t.Title, t.Description, t.Provider)
-	if err != nil {
-		t.Status, t.Log = "failed", err.Error()
-		if errors.Is(err, context.DeadlineExceeded) {
-			t.Log = "The local run timed out. Check the Git branches before retrying."
+	if t.Provider == "demo" {
+		if in.Approval != "" || in.Approved {
+			problem(w, 400, "The local demo does not take an approval.")
+			return
 		}
-	} else {
-		t.Status, t.Log = "review", result.Log
-		t.Base, t.Commit, t.Patch = result.Base, result.Commit, result.Patch
+		a.runLocal(w, r, i, t)
+		return
 	}
-	if a.replace(w, i, t) {
-		a.state(w, r)
+	if !a.worker.TryLock() {
+		problem(w, 409, "Another Git operation is in progress. Try again when it finishes.")
+		return
+	}
+	defer a.worker.Unlock()
+	// Another action could have completed while acquiring the exclusive lease.
+	i, t, ok = a.ticketForAction(w, r, "backlog", "failed")
+	if ok {
+		a.runCodex(w, r, i, t, in)
 	}
 }
 
@@ -204,11 +204,18 @@ func (a *app) accept(w http.ResponseWriter, r *http.Request) {
 		Commit      string `json:"commit"`
 		PatchDigest string `json:"patchDigest"`
 	}
-	i, t, ok := a.action(w, r, &in, "review")
+	if !a.decode(w, r, &in) {
+		return
+	}
+	if !a.worker.TryRLock() {
+		problem(w, 409, "Another Git operation is in progress. Try again when it finishes.")
+		return
+	}
+	defer a.worker.RUnlock()
+	i, t, ok := a.ticketForAction(w, r, "review")
 	if !ok {
 		return
 	}
-	defer a.worker.Unlock()
 	if t.RevisedBy != "" || in.Commit == "" || in.Commit != t.Commit {
 		problem(w, http.StatusConflict, "The commit changed. Refresh and review the current diff before accepting.")
 		return
@@ -225,8 +232,18 @@ func (a *app) accept(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusConflict, err.Error())
 		return
 	}
-	t.Status = "accepted"
-	if a.replace(w, i, t) {
-		a.state(w, r)
+	a.mu.Lock()
+	if a.tickets[i] != t {
+		a.mu.Unlock()
+		problem(w, 409, "The ticket has changed. Refresh to see its current status.")
+		return
 	}
+	t.Status = "accepted"
+	saved := a.replaceLocked(i, t)
+	a.mu.Unlock()
+	if saved != nil {
+		problem(w, 500, "Cannot save the ticket. Check the data folder and local Git branches before restarting Workngn.")
+		return
+	}
+	a.state(w, r)
 }

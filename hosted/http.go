@@ -8,6 +8,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -22,6 +23,8 @@ type API struct {
 	Issuer Issuer
 	Store  Store
 }
+
+var validTicketVersion = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 var errMalformed = errors.New("invalid request")
 
@@ -41,6 +44,9 @@ func (a API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, errMalformed):
 		w.WriteHeader(http.StatusBadRequest)
 		out = map[string]string{"error": "Invalid request."}
+	case errors.Is(err, ErrTicketConflict):
+		w.WriteHeader(http.StatusConflict)
+		out = map[string]string{"error": "Ticket changed. Read it again before saving."}
 	case errors.Is(err, hosted.ErrDenied):
 		w.WriteHeader(http.StatusForbidden)
 		out = map[string]string{"error": "Access denied."}
@@ -157,6 +163,17 @@ func (a API) execute(ctx context.Context, session Session, path string, in map[s
 	recipient := Subject{Issuer: in["recipientIssuer"], ID: in["recipientID"]}
 	target := hosted.Target{WorkspaceID: workspace, TicketID: in["ticketID"]}
 	switch path {
+	case "/api/workspaces/usage":
+		if !fields(in, "workspaceID") {
+			return nil, errMalformed
+		}
+		return a.Store.Usage(ctx, session, workspace)
+	case "/api/workspaces/list":
+		if !fields(in) {
+			return nil, errMalformed
+		}
+		entries, err := a.Store.Workspaces(ctx, session)
+		return map[string][]Workspace{"workspaces": entries}, err
 	case "/api/workspaces/create":
 		if !fields(in, "name") {
 			return nil, errMalformed
@@ -197,14 +214,18 @@ func (a API) execute(ctx context.Context, session Session, path string, in map[s
 		}
 		message, err := a.Store.PostMessage(ctx, session, workspace, in["channelID"], in["parentID"], in["body"])
 		return map[string]any{"message": message}, err
-	case "/api/channels/list", "/api/messages/list":
+	case "/api/channels/list", "/api/messages/list", "/api/tickets/list":
 		limit, err := strconv.Atoi(in["limit"])
 		if err != nil || strconv.Itoa(limit) != in["limit"] || limit < 1 || limit > 100 {
 			return nil, errMalformed
 		}
-		if path == "/api/channels/list" {
+		if path == "/api/channels/list" || path == "/api/tickets/list" {
 			if !fields(in, "workspaceID", "after", "limit") {
 				return nil, errMalformed
+			}
+			if path == "/api/tickets/list" {
+				tickets, err := a.Store.Tickets(ctx, session, workspace, in["after"], limit)
+				return map[string]any{"tickets": tickets}, err
 			}
 			channels, err := a.Store.Channels(ctx, session, workspace, in["after"], limit)
 			return map[string]any{"channels": channels}, err
@@ -214,20 +235,32 @@ func (a API) execute(ctx context.Context, session Session, path string, in map[s
 		}
 		messages, err := a.Store.Messages(ctx, session, workspace, in["channelID"], in["after"], limit)
 		return map[string]any{"messages": messages}, err
-	case "/api/tickets/create", "/api/tickets/edit":
+	case "/api/tickets/from-message":
+		if !fields(in, "workspaceID", "channelID", "messageID", "body") || !validLinkedBody(in["body"]) {
+			return nil, errMalformed
+		}
+		ticket, err := a.Store.TicketFromMessage(ctx, session, workspace, in["channelID"], in["messageID"], in["body"])
+		return map[string]any{"ticket": ticket}, err
+	case "/api/tickets/source":
+		if !fields(in, "workspaceID", "ticketID") {
+			return nil, errMalformed
+		}
+		return a.Store.TicketSource(ctx, session, target)
+	case "/api/tickets/create":
 		if !fields(in, "workspaceID", "ticketID", "body") || len(in["body"]) < 1 || len(in["body"]) > 32768 {
 			return nil, errMalformed
 		}
-		if path == "/api/tickets/create" {
-			return nil, a.Store.Create(ctx, session, target, in["body"])
+		return nil, a.Store.Create(ctx, session, target, in["body"])
+	case "/api/tickets/edit":
+		if !fields(in, "workspaceID", "ticketID", "body", "version") || len(in["body"]) < 1 || len(in["body"]) > 32768 || !validTicketVersion.MatchString(in["version"]) {
+			return nil, errMalformed
 		}
-		return nil, a.Store.Edit(ctx, session, target, in["body"])
+		return a.Store.Edit(ctx, session, target, in["body"], in["version"])
 	case "/api/tickets/read":
 		if !fields(in, "workspaceID", "ticketID") {
 			return nil, errMalformed
 		}
-		body, err := a.Store.Read(ctx, session, target)
-		return map[string]string{"body": body}, err
+		return a.Store.Read(ctx, session, target)
 	default:
 		return nil, errMalformed
 	}

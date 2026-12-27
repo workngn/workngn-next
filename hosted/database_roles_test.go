@@ -1,11 +1,22 @@
 package hosteddb
 
 import (
-	"github.com/jackc/pgx/v5/pgxpool"
 	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func stagingDB(t *testing.T) (dir string, admin, migration, runtime *pgxpool.Pool) {
+	t.Helper()
+	dir, admin, migration, runtime = emptyStagingDB(t)
+	if err := Migrate(t.Context(), migration); err != nil {
+		t.Fatal(err)
+	}
+	return
+}
+
+// A restore needs a fresh database and roles, without an initialized schema.
+func emptyStagingDB(t *testing.T) (dir string, admin, migration, runtime *pgxpool.Pool) {
 	t.Helper()
 	dir = cluster(t)
 	admin = pool(t, dir, "postgres", "fixture")
@@ -17,9 +28,6 @@ func stagingDB(t *testing.T) (dir string, admin, migration, runtime *pgxpool.Poo
  CREATE ROLE auth LOGIN IN ROLE workngn_identity;`)
 	executeSQL(t, admin, "CREATE DATABASE staging OWNER migrator")
 	migration = pool(t, dir, "staging", "migrator")
-	if err := Migrate(t.Context(), migration); err != nil {
-		t.Fatal(err)
-	}
 	runtime = pool(t, dir, "staging", "app")
 	return
 }

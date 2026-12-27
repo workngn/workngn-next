@@ -11,10 +11,16 @@ struct OriginTests {
                       "file:///tmp/index.html", base + "api/state", base + "?x", base + "\n", "busy", ""] {
             precondition(Origin(value) == nil)
             precondition(!launch.permits(URL(string: value)))
+            precondition(launch.browserURL(for: URL(string: value)) == nil)
         }
         precondition(launch.permits(URL(string: base)))
         precondition(launch.permits(URL(string: base + "#item/WNG-1")))
         precondition(!launch.permits(URL(string: "http://127.0.0.1:4322/")))
+        precondition(launch.browserURL(for: nil) == nil)
+        precondition(launch.browserURL(for: URL(string: "http://127.0.0.1:4322/")) == nil)
+        for suffix in ["", "#agents", "#connect=untrusted", "#//example.invalid/?query"] {
+            precondition(launch.browserURL(for: URL(string: base + suffix))?.absoluteString == base)
+        }
         for value in [base + "\n", "busy\n", String(repeating: "x", count: 65) + "\n", base] {
             let pipe = Pipe()
             try pipe.fileHandleForWriting.write(contentsOf: Data(value.utf8))

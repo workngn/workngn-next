@@ -16,7 +16,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 12
+    timeout-minutes: ${{ matrix.os == 'macos-latest' && 25 || 12 }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -31,6 +31,46 @@ jobs:
       - name: Build and verify the Mac app and test its local server
         if: runner.os == 'macOS'
         run: desktop/macos/test.sh --headless
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: runner.os == 'macOS'
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: Select PostgreSQL and isolate browser tools
+        if: runner.os == 'macOS'
+        run: |
+          prefix="$(brew --prefix)"
+          for formula in postgresql@19 postgresql@18 postgresql@17 postgresql; do
+            bindir="$prefix/opt/$formula/bin"
+            if test -x "$bindir/initdb"; then break; fi
+          done
+          if ! test -x "$bindir/initdb"; then
+            brew install postgresql@19
+            bindir="$(brew --prefix postgresql@19)/bin"
+          fi
+          test -x "$bindir/pg_ctl"
+          "$bindir/postgres" --version
+          echo "$bindir" >> "$GITHUB_PATH"
+          echo "NODE_PATH=$GITHUB_WORKSPACE/tools/browser-ci/node_modules" >> "$GITHUB_ENV"
+          echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/browsers" >> "$GITHUB_ENV"
+      - name: Install locked Playwright tools and Mac browsers
+        if: runner.os == 'macOS'
+        run: |
+          npm ci --prefix tools/browser-ci --include=dev --ignore-scripts --no-audit --no-fund
+          "$NODE_PATH/.bin/playwright" install chromium webkit
+      - name: Exercise the personal workspace across two windows
+        if: runner.os == 'macOS'
+        run: node tools/workspace-windows.cjs
+      - name: Exercise the team workspace with two identities over HTTPS
+        if: runner.os == 'macOS'
+        working-directory: hosted
+        shell: bash
+        run: |
+          go mod download
+          go mod verify
+          go test -race -tags teamsmoke -count=1 -v -run '^TestTeamBrowserWalkthrough$' . | tee "$RUNNER_TEMP/team.log"
+          # Go can return success when the test is missing or skipped.
+          grep -q '^--- PASS: TestTeamBrowserWalkthrough ' "$RUNNER_TEMP/team.log"
 
   hosted:
     name: Hosted ticket storage

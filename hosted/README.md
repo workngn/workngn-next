@@ -19,19 +19,39 @@ Run these checks separately from the root module. Missing tools fail the test. N
 
 ## Database roles and migration
 
-The disposable cluster gives a non-superuser migration owner a new database. The owner applies [001](migrations/001_tickets.sql), [002](migrations/002_runtime.sql), [003](migrations/003_invitations.sql), [004](migrations/004_channels.sql) and [005](migrations/005_invitation_preview.sql) together. The second migration invalidates legacy sessions. The cluster administrator creates the following two separate group roles before migration. Both are non-login roles with no administrative powers.
+Use a non-superuser migration owner for the staging database. The cluster administrator creates the following two separate group roles before migration. Both are non-login roles with no administrative powers.
 
 - `workngn_identity` can issue a session after trusted verification. Its login has no ticket access.
 - `workngn_runtime` can read and create tickets and update their body, subject to PostgreSQL row policies. It can resolve the current session, check membership, create a workspace for that session and revoke the session. It cannot list sessions, change membership directly, alter a ticket's workspace or issue sessions.
 
 Neither login may own the schema, inherit the other role or bypass row security. The setup uses separate identity, runtime and migration pools. Tests also check direct SQL grants independently of the Go policy.
 
+### Initialize or upgrade
+
+For an empty database, `Migrate` applies all nine migrations in one transaction. It runs once during setup. Never call it at request time or against an existing schema.
+
+1. [001](migrations/001_tickets.sql) creates the workspace and ticket tables.
+2. [002](migrations/002_runtime.sql) separates runtime and identity access and invalidates legacy sessions.
+3. [003](migrations/003_invitations.sql) adds invitations and membership changes.
+4. [004](migrations/004_channels.sql) adds channels, messages and replies.
+5. [005](migrations/005_invitation_preview.sql) lets the intended recipient preview an invitation.
+6. [006](migrations/006_ticket_sources.sql) links tickets to messages and orders existing tickets.
+7. [007](migrations/007_workspace_directory.sql) lists a signed-in user’s current workspaces.
+8. [008](migrations/008_ticket_versions.sql) assigns a version to every ticket.
+9. [009](migrations/009_workspace_usage.sql) adds an owner usage summary and optional staging seat limits.
+
+For an existing staging database, pause writes and take a protected backup. Check the full history in `hosted.schema_version` against the sequence above. Stop and investigate any gaps or unexpected versions. As the migration owner, apply only the remaining scripts once in numerical order, each in a transaction. Allow for locks and a table rewrite in 008. Verify the history and test access, ticket links and conflict handling before reopening writes with matching service and browser builds.
+
+### Rollback limits
+
+There are no reverse migrations. A failed transaction leaves earlier committed migrations in place. Preserve the current database and restore the matching pre-upgrade backup into a separate database. Use the matching older service and client in isolation. Changes made after the backup need separate reconciliation. Do not restore stale access grants. Follow the [recovery checks](#recovery-rehearsal-and-limits) below. Keep ticket edits disabled on any build that allows unconditional writes.
+
 ## Staging request flow
 
 1. A trusted server calls `Issuer.SignIn` with evidence validated by its configured verifier. The verifier must check issuer, signature, audience, expiry and replay protection. Only the issuer and subject pair identifies a user. The test verifier recognizes invented identities only. No real verifier, browser callback or deployment is included.
 2. The HTTPS handler sets the returned host-only, secure, HTTP-only, strict SameSite cookie. It returns the separate request value to same-origin code with caching disabled. Keep this value in memory. Never log either value or put them in URLs. The database stores a digest of the pair. Sessions last at most one hour.
 3. Call `Gate.Resolve` on every same-origin HTTPS POST, including reads. Configure the exact trusted host and require the separate value in `X-Workngn-CSRF`. The resulting reference grants nothing on its own. Store methods bind it to one transaction, resolve current server records and hold row locks across the operation. The database enforces membership and ticket scope as well as the Go checks.
-4. `CreateWorkspace` creates a new workspace and its initial owner together. Only the display name comes from the client. Equal names produce separate tenants. Ticket keys always include the workspace. Concurrent edits serialize and the last committed text wins. Reconcile uncertain commits before retrying.
+4. `CreateWorkspace` creates a new workspace and its initial owner together. Only the display name comes from the client. Equal names produce separate tenants. Ticket keys always include the workspace. Each edit requires the version the editor read. Only the first save for that version succeeds. Reconcile uncertain commits before retrying.
 5. On sign-out, call `Store.SignOut` to invalidate the server session before clearing both browser values. If a reload loses the in-memory request value, return to verified sign-in and replace the cookie and request value together. A cookie alone cannot resume access. The abandoned pair expires at its original deadline. There is no recovery from local storage or an unverified client claim.
 
 ## Joining a workspace
@@ -44,14 +64,54 @@ The intended recipient can check the workspace name and offered role before join
 
 ## Channels and replies
 
-Migration 004 adds workspace channels and one level of replies. Apply it once as the migration owner to a version 3 staging database, inside a transaction, before enabling [channel requests](HTTP.md#requests). The empty database fixture runs all four migrations together. To roll back, disable channel requests and use the earlier application with a separate pre-migration backup. Preserve the newer data for recovery.
+Migration 004 adds workspace channels and one level of replies.
 
 Every active workspace role can read the full channel history. Owners create channels. Members and owners can post or reply. There are no private channels or direct messages. The runtime role reads rows under membership policies. It has no direct write grant on either table. Restricted functions assign author IDs from the session and check membership before writes. Posts in one channel serialize through commit so a later page cannot skip an earlier pending post.
 
 From this directory run `go test -race -count=1 -run 'TestTeamChannel|TestChannelDatabasePolicy' .` with the disposable fixture prerequisites above. These tests cover two independent sign-ins, cross-workspace and cross-channel rejection, direct database permissions, a role change while writing, 20 simultaneous replies and pagination. They restore channels and messages to a fresh database without restoring sessions, invitations or memberships. Access stays closed until a fresh sign-in and independent membership reconciliation. A removed member stays locked out.
 
+## Tickets from conversations
+
+[Migration 006](migrations/006_ticket_sources.sql) adds optional source references and a stable position to every ticket. Older tickets keep their text and IDs. They have no source and appear in ID order within each workspace. New tickets follow in insertion order. A database trigger serializes inserts per workspace through commit, including independent tickets. Editing text leaves the source and list position unchanged.
+
+Only an owner or member can create a ticket from a message. The [request](HTTP.md#requests) names the workspace, channel and message together. Foreign keys enforce the same relationship on restore. Each message or reply can have one linked ticket. Teammates with read access can follow the ticket back to the original thread. No other channel text is copied into the ticket.
+
+Run `go test -race -count=1 -run 'TestTicketFromMessage|TestUpgradeTicketSources|TestLinkedTicketAPI' .` to exercise concurrent creation, permissions, a staged upgrade from existing tickets, loopback HTTPS and backup recovery.
+
+## Concurrent ticket edits
+
+[Migration 008](migrations/008_ticket_versions.sql) adds an opaque version to existing and new tickets. Older clients that omit the version cannot save.
+
+The store checks current membership and locks the ticket before checking its version. A conflict reveals no body, version or editor identity. Fetch the latest text through a separate authorized read. The [HTTPS protocol](HTTP.md#requests) describes how to compare and resubmit drafts. Backups preserve the version with the corresponding text. Reconcile current access and start fresh sessions before reopening restored data.
+
+## Workspace usage and seats
+
+Current owners can read the [usage summary](HTTP.md#requests). It counts active owners, members and viewers as one seat each. Pending invitations reserve no seats. The channel, top-level message, reply and ticket counts describe stored records. These counts exclude model usage and provider charges. There is no checkout or billing integration.
+
+Migration 009 leaves plan and limit unset. For an isolated staging fixture, the migration owner can set both fields with a parameterized update. Bind the workspace ID, an illustrative label and a positive integer. The runtime cannot set these fields.
+
+```sql
+UPDATE hosted.workspaces SET plan_name = $2, seat_limit = $3 WHERE id = $1;
+```
+
+Acceptance checks the cap while holding the same workspace lock as membership and plan changes. Reducing a limit keeps current access and blocks joins until a seat is available. A refused invitation can be reviewed and accepted again while it is still pending and unexpired. The recipient receives the usual denial without plan details.
+
+After recovery, compare restored limits with current operator configuration before accepting invitations. Usage is recalculated from restored content and reconciled memberships. Keep joins paused when reverting to a schema without the seat check. Run `go test -race -count=1 -run 'Usage|IndependentClusterRecovery' .` for the isolated admission and recovery tests.
+
 ## Recovery rehearsal and limits
 
-The rehearsal creates a ticket and backs up the database without session, membership or invitation rows. It revokes a membership after the backup, restores into a different database and checks that old sessions and fresh sessions both lack access. The test then imports a separate synthetic list of current memberships. The revoked user stays locked out, and an invitation revoked after backup cannot be accepted after recovery. Issue fresh invitations only after reconciling ownership. Both databases exercise overlapping ticket numbers, concurrent reads and writes, pending revocations and rollback at commit.
+On a trusted disposable worker, follow the [PostgreSQL prerequisites](#run-locally-or-in-ci) and run this from the repository root. Use matching PostgreSQL binaries for both clusters. No database connection details or real identities are needed.
 
-Keep deployment disabled. Real recovery needs an independent, authenticated membership source, reconciliation of identity changes and protected backups. When current access cannot be established, keep restored tickets unavailable. A production service also needs sign-in integration, abuse controls, session lifecycle handling and independent recovery infrastructure. There is no billing, runner enrollment or publishing authority here.
+```sh
+cd hosted
+go test -race -count=1 -v -run '^TestIndependentClusterRecovery$' .
+```
+
+1. The test creates a private, socket-only PostgreSQL cluster. It backs up a channel, message, reply and linked ticket with `pg_dump`, excluding session, membership and invitation rows. It then removes one member, demotes another to viewer and revokes a pending invitation.
+2. The test shuts down and removes the source cluster. It initializes a second cluster with a different system identifier and fresh database roles, then uses `pg_restore` in a single transaction. The archive includes the schema, so this step skips `Migrate`.
+3. It checks role restrictions and verifies that old sessions fail and new sign-ins have no workspace access. An unresolved identity or a missing owner must roll back the whole roster import.
+4. The test applies a separate synthetic roster by exact issuer and subject. It verifies that the owner can edit, the viewer can only read, and the removed member and a second issuer’s user with the same subject stay locked out. The old invitation must fail. It compares the restored conversation, ticket version and source link with the originals and rejects a stale edit.
+
+Record the PostgreSQL version and the timing lines printed by the test. Backup is measured separately. Total recovery runs from destination initialization through role setup, restore, access checks, reconciliation and final verification. A failure blocks reopening. Preserve the original backup, investigate and repeat in a fresh isolated environment.
+
+Keep deployment disabled. The rehearsal uses a tiny dataset on one machine and recreates roles from a fixture. Its timings do not establish recovery objectives. It does not test a clean host, encrypted off-site backup retrieval, point-in-time recovery, cross-version upgrades or a real identity provider. In a real recovery, keep restored workspaces isolated until a trusted, current membership source confirms each identity, role and owner. Require fresh sign-in, check revoked access and issue new invitations only after reconciliation.

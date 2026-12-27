@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -167,6 +168,19 @@ func (p *project) diff(base, head string) (string, error) {
 
 // Run adds a new file using a private index. No checkout, filters, hooks or network.
 func Run(ctx context.Context, repo, ticketID, title, description, provider string) (Result, error) {
+	return runDemo(ctx, repo, ticketID, title, description, provider, "", nil)
+}
+
+// RunPinned prepares a built-in brief against an already recorded checkout
+// revision. A stop can still prevent branch creation until beginRefUpdate.
+func RunPinned(ctx context.Context, repo, ticketID, title, description, base string, beginRefUpdate func() bool) (Result, error) {
+	if !oid.MatchString(base) || beginRefUpdate == nil {
+		return Result{}, errors.New("missing local run base or branch guard")
+	}
+	return runDemo(ctx, repo, ticketID, title, description, "demo", base, beginRefUpdate)
+}
+
+func runDemo(ctx context.Context, repo, ticketID, title, description, provider, base string, beginRefUpdate func() bool) (Result, error) {
 	if provider != "demo" {
 		return Result{}, errors.New("only the local demo can run")
 	}
@@ -178,7 +192,7 @@ func Run(ctx context.Context, repo, ticketID, title, description, provider strin
 	if text := strings.TrimSpace(description); text != "" {
 		brief += "\n" + text + "\n"
 	}
-	return record(ctx, repo, ticketID, "", brief)
+	return record(ctx, repo, ticketID, base, brief, false, beginRefUpdate)
 }
 
 // BriefBase checks the destination before the owner agrees to a paid request.
@@ -207,10 +221,10 @@ func RecordCodex(ctx context.Context, repo, ticketID, expected, text string) (Re
 	if !ticket.MatchString(ticketID) || !oid.MatchString(expected) || !utf8.ValidString(text) || strings.ContainsRune(text, 0) || len(text) > 32<<10 || strings.TrimSpace(text) == "" {
 		return Result{}, errors.New("invalid generated brief")
 	}
-	return record(ctx, repo, ticketID, expected, strings.TrimSpace(text)+"\n")
+	return record(ctx, repo, ticketID, expected, strings.TrimSpace(text)+"\n", true, nil)
 }
 
-func record(ctx context.Context, repo, ticketID, expected, brief string) (Result, error) {
+func record(ctx context.Context, repo, ticketID, expected, brief string, generated bool, beginRefUpdate func() bool) (Result, error) {
 	p, err := open(ctx, repo)
 	if err != nil {
 		return Result{}, err
@@ -223,7 +237,7 @@ func record(ctx context.Context, repo, ticketID, expected, brief string) (Result
 	if expected != "" && expected != base {
 		return Result{}, errors.New("the checkout changed during generation")
 	}
-	p.generated = expected != ""
+	p.generated = generated
 	path := "docs/tasks/" + ticketID + ".md"
 	if _, err := p.git("", "read-tree", base); err != nil {
 		return Result{}, err
@@ -253,6 +267,15 @@ func record(ctx context.Context, repo, ticketID, expected, brief string) (Result
 	commit, err := p.git(message, "commit-tree", tree, "-p", base)
 	if err != nil {
 		return Result{}, err
+	}
+	if beginRefUpdate != nil {
+		if !beginRefUpdate() {
+			return Result{}, context.Canceled
+		}
+		// Never kill a ref transaction halfway through creating a local branch.
+		final, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		p.ctx = final
 	}
 	if _, err = p.git("", "update-ref", "--no-deref", "refs/heads/"+branch, commit, strings.Repeat("0", len(base))); err != nil {
 		return Result{}, err

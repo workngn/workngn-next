@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Workngn · Shared workspace</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#content">Skip to content</a>
+  <aside>
+    <div class="brand">
+      <svg width="33" height="29" viewBox="0 0 35 29" aria-hidden="true">
+        <path fill="currentColor" d="M1 5h7l4 14 4-11h5l3 10 4-16h7l-7 25h-7l-3-9-3 9H8z"/>
+        <circle cx="18.5" cy="3" r="3"/>
+      </svg>
+      Workngn
+      <span>Staging</span>
+    </div>
+    <nav id="nav" aria-label="Workspace"></nav>
+    <button id="logout" hidden>Sign out</button>
+  </aside>
+  <main id="content" tabindex="-1">
+    <header><h1 id="title" tabindex="-1">Shared workspace</h1><button id="refresh" hidden>Refresh</button></header>
+    <div id="error" role="alert" hidden></div>
+    <div id="status" role="status"></div>
+    <div id="view"></div>
+    <noscript>Enable JavaScript to use the shared workspace.</noscript>
+  </main>
+</body>
+</html>

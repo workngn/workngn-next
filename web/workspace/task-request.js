@@ -25,7 +25,7 @@ export async function digest(text) {
   return Array.from(new Uint8Array(bytes), n => n.toString(16).padStart(2, "0")).join("");
 }
 
-export function personalSession() {
+export function personalSession(onRestart = () => {}) {
   const desktop = desktopHandlers();
   const storageKey = "workngn.personal.owner";
   let workspaceID, owner, connection, stale;
@@ -56,6 +56,7 @@ export function personalSession() {
     if (!response.ok) throw new Error(next.error || "Workngn could not save this change.");
     if (!next.workspaceID || (workspaceID && next.workspaceID !== workspaceID)) {
       owner = undefined;
+      onRestart();
       stale = new Error("Workngn restarted. Copy your drafts, then reload to reopen the workspace.");
       stale.name = "WorkspaceChanged";
       throw stale;
