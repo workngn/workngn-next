@@ -102,6 +102,7 @@ type app struct {
 	root              *os.Root
 	dir               *os.File
 	last              os.FileInfo
+	publishing        bool // guarded by mu
 	worker            sync.RWMutex
 	localJobLimit     int
 	localJobs         [2]*activeRun
@@ -217,6 +218,10 @@ func openData(repo, data string, checkout, gitDir os.FileInfo) (*app, error) {
 	}
 	a := &app{localJobLimit: 1, repo: repo, workspaceID: rand.Text(), root: root, dir: dir, checkout: checkout, gitDir: gitDir, tickets: []ticket{}}
 	if repo != "" {
+		if err := publish.CheckPublisher(root); err != nil {
+			a.close()
+			return nil, err
+		}
 		if err := a.load(); err != nil {
 			a.close()
 			return nil, err
@@ -365,6 +370,9 @@ func ticketID(index int) string { return fmt.Sprintf("WNG-%d", index+1) }
 // Publish each complete snapshot only after its replacement is durable on disk.
 // Callers hold mu while changing an open project.
 func (a *app) save(next []ticket) error {
+	if a.publishing {
+		return errPublishing
+	}
 	return a.replaceSnapshot("state.json", &a.last, history{Version: 1, Repo: a.repo, Tickets: next}, func() {
 		for i, t := range next {
 			if t.Origin != nil && (i >= len(a.tickets) || t != a.tickets[i]) {

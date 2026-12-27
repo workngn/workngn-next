@@ -52,6 +52,7 @@ type PublishedFile struct {
 type Approval struct {
 	Scope    string
 	Approved bool
+	desktop  *Preview
 }
 
 type Preview struct {
@@ -157,13 +158,17 @@ func (p Publisher) run(ctx context.Context, a Accepted, approval *Approval, rech
 	}
 	// Destination checks can take time. The workspace lock does not stop an
 	// external editor from changing a handoff after confirmation.
+	supervised := approval != nil && approval.desktop != nil
+	if supervised && v.ExistingURL != approval.desktop.ExistingURL {
+		return empty, errDestination
+	}
 	livePreview := approval == nil && recheck != nil
-	if livePreview {
+	if livePreview || supervised {
 		if current, err := w.lookup(v); err != nil || current != v.ExistingURL {
 			return empty, errDestination
 		}
 	}
-	if livePreview || approval != nil && a.manualFiles != nil && v.ExistingURL == "" {
+	if livePreview || supervised || approval != nil && a.manualFiles != nil && v.ExistingURL == "" {
 		if visibility, err := w.visibility(); err != nil || visibility != v.Visibility {
 			return empty, errDestination
 		}
@@ -191,6 +196,17 @@ func (p Publisher) run(ctx context.Context, a Accepted, approval *Approval, rech
 	}
 	if ok, err := w.refs(v); err != nil || !ok {
 		return empty, errDelivery
+	}
+	if supervised {
+		if visibility, err := w.visibility(); err != nil || visibility != v.Visibility {
+			return empty, errDelivery
+		}
+		if existing, err := w.lookup(v); err != nil || existing != "" {
+			return empty, errDelivery
+		}
+		if err := recheck(ctx); err != nil {
+			return empty, errDelivery
+		}
 	}
 	v.ExistingURL, err = w.create(v)
 	if err != nil {

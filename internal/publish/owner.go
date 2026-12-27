@@ -92,6 +92,10 @@ func (o Owner) open(ctx context.Context, requireBranch bool) (*locked, error) {
 		l.close()
 		return nil, errors.New("stop Workngn before reading or publishing from this workspace")
 	}
+	if err := CheckPublisher(l.root); err != nil {
+		l.close()
+		return nil, err
+	}
 	if err := l.verify(ctx, requireBranch); err != nil {
 		l.close()
 		return nil, err
