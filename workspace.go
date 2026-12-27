@@ -29,15 +29,16 @@ type workspaceStore struct {
 }
 
 type workspaceData struct {
-	ReviewShares []reviewShare    `json:"reviewShares,omitempty"`
-	Handoffs     []personalAnswer `json:"handoffs,omitempty"`
-	TaskResults  []taskResult     `json:"taskResults"`
-	Checklists   []checklist      `json:"checklists"`
-	Projects     []localProject   `json:"projects"`
-	Channels     []channel        `json:"channels"`
-	Messages     []message        `json:"messages"`
-	Items        []workItem       `json:"items"`
-	Agents       []localAgent     `json:"agents"`
+	TicketActivity map[string][]ticketEvent `json:"ticketActivity,omitempty"`
+	ReviewShares   []reviewShare            `json:"reviewShares,omitempty"`
+	Handoffs       []personalAnswer         `json:"handoffs,omitempty"`
+	TaskResults    []taskResult             `json:"taskResults"`
+	Checklists     []checklist              `json:"checklists"`
+	Projects       []localProject           `json:"projects"`
+	Channels       []channel                `json:"channels"`
+	Messages       []message                `json:"messages"`
+	Items          []workItem               `json:"items"`
+	Agents         []localAgent             `json:"agents"`
 }
 
 type workspaceFile struct {
@@ -93,7 +94,10 @@ func (a *app) openWorkspace() error {
 	}
 	info, err := a.root.Lstat(ws.path)
 	if errors.Is(err, os.ErrNotExist) {
-		ws.data = workspaceData{nil, []personalAnswer{}, []taskResult{}, []checklist{}, []localProject{}, []channel{}, []message{}, []workItem{}, []localAgent{}}
+		ws.data = workspaceData{
+			Handoffs: []personalAnswer{}, TaskResults: []taskResult{}, Checklists: []checklist{}, Projects: []localProject{},
+			Channels: []channel{}, Messages: []message{}, Items: []workItem{}, Agents: []localAgent{},
+		}
 		return nil
 	}
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Sys().(*syscall.Stat_t).Nlink != 1 {
@@ -240,7 +244,7 @@ func (w workspaceData) validate() error {
 		if t.ID != ticketID(i) || !projects[t.ProjectID] || !label(t.Title, 200) || !validField(t.Description, 16000, true) {
 			return errors.New("Choose a project, a title of up to 200 characters and a description of up to 16,000 characters.")
 		}
-		if !assigned[t.AssigneeID] || !slices.Contains([]string{"backlog", "in_progress", "review", "done"}, t.Status) || !slices.Contains([]string{"low", "normal", "high", "urgent"}, t.Priority) {
+		if !assigned[t.AssigneeID] || !validTicketValue("status", t.Status, assigned) || !validTicketValue("priority", t.Priority, assigned) {
 			return errors.New("Choose a valid status, priority and assignee.")
 		}
 		if t.MessageID != "" {
@@ -252,6 +256,9 @@ func (w workspaceData) validate() error {
 			}
 			linked[t.MessageID] = true
 		}
+	}
+	if err := w.validateTicketActivity(assigned); err != nil {
+		return err
 	}
 	if err := w.validateHandoffs(messages); err != nil {
 		return err

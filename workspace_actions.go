@@ -149,12 +149,14 @@ func (w *workspaceData) apply(kind, id string, in map[string]string) (string, bo
 			if t.ID != id {
 				continue
 			}
+			before := *t
 			update("title", &t.Title)
 			update("description", &t.Description)
 			update("status", &t.Status)
 			update("priority", &t.Priority)
 			update("assigneeID", &t.AssigneeID)
 			t.Title = strings.TrimSpace(t.Title)
+			w.recordTicket(before, *t, created != "")
 			return created, true
 		}
 	case "agents":
