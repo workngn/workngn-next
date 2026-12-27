@@ -189,3 +189,19 @@
   .git-activity li { grid-template-columns: minmax(0, 1fr); gap: 4px }
   .git-activity a { min-height: 40px }
 }
+
+.agents .agent-toolbar { flex-wrap: wrap }
+.agents .agent-library { display: grid; gap: 12px }
+.agents .agent-template {
+  display: grid;
+  gap: 3px;
+  text-align: left;
+  padding: 12px 15px;
+  white-space: normal;
+}
+.agents .agent-template:hover, .agents .agent-template:focus-visible {
+  background: #fff3ec;
+  border-color: #ffd5bf;
+}
+.agents #agent-tool-note:empty { display: none }
+.agents #agent-tool-note, .agents #agent-name-error { margin-top: -10px; font-size: 14px }
