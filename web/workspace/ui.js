@@ -14,6 +14,7 @@ export function html(parts, ...values) {
 }
 
 const paths = {
+  search: "M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0ZM16 16l5 5",
   plus: "M5 12h14M12 5v14",
   menu: "M3 6h18M3 12h18M3 18h18",
   refresh: "M20 11a8 8 0 1 0-2 6m2-13v7h-7",

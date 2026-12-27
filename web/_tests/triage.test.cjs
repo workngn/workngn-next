@@ -1,0 +1,51 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { tickets } = require("../workspace/screens.js");
+const { matches } = require("../workspace/triage.js");
+
+const project = { id: "P-1", name: "Garden" };
+const item = {
+  id: "WNG-1", projectID: project.id, title: "Order roses", description: "Ask the café",
+  assigneeID: "A-1", priority: "high", status: "review",
+};
+const state = {
+  user: { id: "me", name: "You" }, agents: [{ id: "A-1", name: "Mira" }],
+  items: [
+    item,
+    { ...item, id: "WNG-2", assigneeID: "" },
+    { ...item, id: "WNG-3", assigneeID: "me", status: "done" },
+    { ...item, id: "WNG-4", priority: "normal" },
+    { ...item, id: "WNG-5", projectID: "P-2" },
+  ],
+  channels: [{ id: "C-1", projectID: project.id }],
+};
+
+test("search spans ticket ID, title and description and combines every filter", () => {
+  const filters = { query: "  ROSES   cafe\u0301 wng-1 ", assignee: "A-1", status: "review", priority: "high" };
+  assert.equal(matches(item, filters), true);
+  for (const [name, value] of Object.entries({ query: "not present", assignee: "me", status: "done", priority: "low" })) {
+    assert.equal(matches(item, { ...filters, [name]: value }), false);
+  }
+  assert.equal(matches(item, { query: "  " }), true);
+  assert.equal(matches(item, { query: ".*" }), false);
+});
+
+test("board and list count matching tickets only in this project", () => {
+  for (const board of [true, false]) {
+    const filtered = String(tickets(state, project, board, { assignee: "unassigned" }));
+    assert.match(filtered, /1 of 4 tickets/);
+    assert.match(filtered, /href="#item\/WNG-2"/);
+    assert.doesNotMatch(filtered, /href="#item\/WNG-[1345]"/);
+    const all = String(tickets(state, project, board));
+    assert.match(all, /4 of 4 tickets/);
+    assert.doesNotMatch(all, /WNG-5/);
+    const none = String(tickets(state, project, board, { query: '"><script>alert(1)<\/script>' }));
+    assert.match(none, /No matching tickets/);
+    assert.match(none, /0 of 4 tickets/);
+    assert.doesNotMatch(none, /<script>|No tickets yet/);
+    assert.doesNotMatch(String(tickets({ ...state, items: [] }, project, board)), /No matching tickets/);
+  }
+  const board = String(tickets(state, project, true, { priority: "high", status: "review" }));
+  assert.match(board, /Review<\/span><span class="count">2/);
+  assert.match(board, /Done<\/span><span class="count">0/);
+});

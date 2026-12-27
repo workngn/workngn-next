@@ -1,0 +1,80 @@
+import { html, icon, options, priorities, statuses } from "./ui.js";
+
+const normalized = text => text.normalize().toLowerCase();
+
+export function matches(item, filters) {
+  const { assignee, priority, status, query } = filters;
+  if (assignee && assignee !== (item.assigneeID || "unassigned")) return false;
+  if (priority && priority !== item.priority) return false;
+  if (status && status !== item.status) return false;
+  if (!query?.trim()) return true;
+  const text = normalized([item.id, item.title, item.description].join(" "));
+  return normalized(query.trim()).split(/\s+/).every(word => text.includes(word));
+}
+
+function active(filters) {
+  return Object.values(filters).some(value => value.trim());
+}
+
+export function ticketControls(state, filters, count, total) {
+  const agents = Object.fromEntries(state.agents.map(agent => [agent.id, agent.name + " (agent)"]));
+  const assignees = { [state.user.id]: state.user.name, unassigned: "Unassigned", ...agents };
+  function select(name, label, values) {
+    return html`<label>${label}
+      <select name="${name}" id="ticket-${name}">${options({ "": "Any", ...values }, filters[name])}</select>
+    </label>`;
+  }
+  return html`<div class="triage" role="search" aria-label="Filter project tickets">
+    <label>Search
+      <span>${icon("search")}<input type="search" id="ticket-search" name="query" autocomplete="off"
+        placeholder="Find tickets" value="${filters.query}" aria-describedby="ticket-hint"></span>
+    </label>
+    <span id="ticket-hint" class="sr">Search by ID, title or description. Press Enter to focus the first match.</span>
+    ${select("assignee", "Assignee", assignees)}
+    ${select("status", "Status", statuses)}
+    ${select("priority", "Priority", priorities)}
+    <div class="result-count">
+      <span id="ticket-count" role="status" aria-atomic="true">${summary(count, total)}</span>
+      <button type="button" id="ticket-reset" ${active(filters) ? "" : "hidden"}>Clear filters</button>
+    </div>
+  </div>`;
+}
+
+function summary(count, total) {
+  return count + " of " + total + (total === 1 ? " ticket" : " tickets");
+}
+
+// Keep the current search in this tab, separate from drafts and shared state.
+// Update only results so typing never replaces the active input or selection.
+export function setupTriage(view, context, renderResults) {
+  const byProject = new Map();
+  function update(controls) {
+    const { project, layout } = controls.closest(".tickets").dataset;
+    const filters = Object.fromEntries([...controls.querySelectorAll("[name]")].map(el => [el.name, el.value]));
+    byProject.set(project, filters);
+    const { state } = context;
+    const items = state.items.filter(item => item.projectID === project);
+    const visible = items.filter(item => matches(item, filters));
+    controls.querySelector("#ticket-count").textContent = summary(visible.length, items.length);
+    controls.querySelector("#ticket-reset").hidden = !active(filters);
+    view.querySelector(".ticket-results").innerHTML = renderResults(state, visible, layout === "board");
+  }
+  view.addEventListener("input", event => {
+    const controls = event.target.closest(".triage");
+    if (controls) update(controls);
+  });
+  view.addEventListener("click", event => {
+    if (event.target.id !== "ticket-reset") return;
+    const controls = event.target.closest(".triage");
+    for (const field of controls.querySelectorAll("[name]")) field.value = "";
+    update(controls);
+    controls.querySelector("#ticket-search").focus();
+  });
+  view.addEventListener("keydown", event => {
+    if (event.target.id === "ticket-search" && event.key === "Enter" && !event.isComposing) {
+      event.preventDefault();
+      view.querySelector(".ticket")?.focus();
+    }
+  });
+  return byProject;
+}
