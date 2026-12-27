@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -13,7 +14,6 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
-	"unicode"
 
 	"github.com/workngn/workngn-next/internal/publish"
 )
@@ -32,6 +32,9 @@ func main() {
 }
 
 func run(ctx context.Context, args []string) error {
+	if len(args) == 1 && args[0] == "desktop-session" {
+		return publish.DesktopSession(ctx)
+	}
 	action := "preview"
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		action, args = args[0], args[1:]
@@ -39,10 +42,11 @@ func run(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("workngn-publish", flag.ContinueOnError)
 	flags.Usage = func() {
 		fmt.Fprintln(os.Stderr, "Usage: workngn-publish [preview|draft|refresh|status] [flags]")
-		fmt.Fprintln(os.Stderr, "Stop Workngn first unless using preview -while-open. Only status is offline. Draft requires interactive approval.")
+		fmt.Fprintln(os.Stderr, "Use -while-open for read-only preview, status or refresh. Otherwise stop Workngn first. Only status is offline. Draft requires interactive approval.")
 		flags.PrintDefaults()
 	}
-	whileOpen := flags.Bool("while-open", false, "preview a saved decision while Workngn stays open (read only)")
+	whileOpen := flags.Bool("while-open", false, "read a decision or GitHub result without modifying the workspace")
+	snapshot := flags.String("snapshot", "", "snapshot from status -while-open, required for refresh -while-open")
 	var o publish.Owner
 	flags.StringVar(&o.Checkout, "repo", "", "absolute checkout path")
 	flags.StringVar(&o.Data, "data", "", "absolute private folder containing state.json")
@@ -62,8 +66,33 @@ func run(ctx context.Context, args []string) error {
 	if flags.NArg() != 0 {
 		return errors.New("unexpected argument")
 	}
-	if *whileOpen && action != "preview" {
-		return errors.New("use -while-open only with preview")
+	if *snapshot != "" && (!*whileOpen || action != "refresh") {
+		return errors.New("use -snapshot only with refresh -while-open")
+	}
+	if *whileOpen {
+		switch action {
+		case "preview":
+		case "status":
+			saved, err := o.StatusWhileOpen(ctx)
+			if err != nil {
+				return err
+			}
+			return json.NewEncoder(os.Stdout).Encode(saved)
+		case "refresh":
+			if *snapshot == "" {
+				return errors.New("review status -while-open first and supply -snapshot")
+			}
+			fresh, err := o.RefreshWhileOpen(ctx, *snapshot)
+			if err != nil {
+				return err
+			}
+			var text strings.Builder
+			fmt.Fprintln(&text, "Temporary GitHub result for the accepted head. The saved result has not changed.")
+			printReceipt(&text, fresh)
+			return writeFull(os.Stdout, text.String())
+		default:
+			return errors.New("use -while-open only with preview, status or refresh")
+		}
 	}
 	var receipt publish.Receipt
 	var err error
@@ -75,8 +104,10 @@ func run(ctx context.Context, args []string) error {
 			if err != nil {
 				return fmt.Errorf("preview unavailable. Check the saved decision and destination, then retry when the workspace is stable: %w", err)
 			}
-			if err := writeFull(os.Stdout, "Read-only snapshot. Close the workspace and review again before publishing.\n"); err != nil {
-				return err
+			if !p.Coordinated {
+				if err := writeFull(os.Stdout, "Read-only snapshot. Close the workspace and review again before publishing.\n"); err != nil {
+					return err
+				}
 			}
 		} else {
 			p, err = o.Preview(ctx)
@@ -108,49 +139,11 @@ func run(ctx context.Context, args []string) error {
 }
 
 func display(w io.Writer, p publish.Preview) error {
-	// Writing untrusted terminal escapes can hide the request being approved.
-	files := p.Files
-	if files == nil {
-		files = []publish.PublishedFile{{Path: p.Path, Content: p.Content}}
+	text, err := publish.Disclosure(p)
+	if err != nil {
+		return err
 	}
-	fields := []string{p.Metadata, p.Patch, p.Body, p.Title}
-	for _, file := range files {
-		fields = append(fields, file.Path, file.Content)
-	}
-	for _, text := range fields {
-		for _, r := range text {
-			if r != '\n' && r != '\t' && (!unicode.IsPrint(r) || unicode.Is(unicode.Cf, r)) {
-				return errors.New("the review contains unsafe terminal characters. Cannot approve it here")
-			}
-		}
-	}
-	var output strings.Builder
-	fmt.Fprintf(&output, `GitHub destination  https://github.com/%s (%s)
-Base                %s at %s
-New branch          %s
-Accepted commit     %s
-Draft title         %s
-Draft body          %s
-
-Publishing shares each changed file in full and the commit below,
-including the ticket ID, timestamps and timezone. Manual edits list every
-selected path, even unchanged files. Anyone can read a public repository.
-The branch can stay visible if creating the draft fails. Nothing is merged.
-
-Commit metadata
-%s`, p.Repository, p.Visibility, p.Base, p.BaseSHA, p.Head, p.Commit, p.Title, p.Body, p.Metadata)
-	for _, file := range files {
-		ending := "ends in a newline"
-		if !strings.HasSuffix(file.Content, "\n") {
-			ending = "no final newline"
-		}
-		fmt.Fprintf(&output, "\nResulting file      %s (%d bytes, %s)\n%s\n", file.Path, len(file.Content), ending, file.Content)
-	}
-	fmt.Fprintf(&output, "\nExact diff\n%s", p.Patch)
-	if p.ExistingURL != "" {
-		fmt.Fprintln(&output, "Matching draft", p.ExistingURL)
-	}
-	return writeFull(w, output.String())
+	return writeFull(w, text)
 }
 
 func writeFull(w io.Writer, text string) error {
@@ -162,7 +155,7 @@ func writeFull(w io.Writer, text string) error {
 }
 
 func confirm(ctx context.Context, in io.Reader, out io.Writer, p publish.Preview, challenge string) bool {
-	if display(out, p) != nil || ctx.Err() != nil {
+	if p.Coordinated || display(out, p) != nil || ctx.Err() != nil {
 		return false
 	}
 	expected := "PUBLISH " + challenge

@@ -23,6 +23,18 @@ type Owner struct {
 	Data, TicketID, Commit string
 }
 
+type ownerTicket struct {
+	Files                                                         json.RawMessage
+	ID, Provider, Status, Commit, Base, Patch, RunID, Path, Blob  string
+	Edit                                                          bool
+	Title, Description, Log, AgentID, LocalRunID                  string
+	RevisionOf, PreviousCommit, PreviousBlob, RevisedBy, Feedback string
+	Handoff                                                       *struct {
+		ID, Scope string
+		Files     []runner.HandoffFile
+	}
+}
+
 var (
 	handoffID = regexp.MustCompile(`^[A-Z2-7]{26}$`)
 
@@ -49,7 +61,14 @@ func private(info os.FileInfo) bool {
 }
 
 func (o Owner) snapshot() (*snapshot, error) {
-	if !filepath.IsAbs(o.Checkout) || !filepath.IsAbs(o.Data) || !ticket.MatchString(o.TicketID) || !sha.MatchString(o.Commit) {
+	if !sha.MatchString(o.Commit) {
+		return nil, errStore
+	}
+	return o.ticketSnapshot()
+}
+
+func (o Owner) ticketSnapshot() (*snapshot, error) {
+	if !filepath.IsAbs(o.Checkout) || !filepath.IsAbs(o.Data) || !ticket.MatchString(o.TicketID) {
 		return nil, errStore
 	}
 	checkout, err := filepath.EvalSymlinks(o.Checkout)
@@ -91,6 +110,10 @@ func (o Owner) open(ctx context.Context, requireBranch bool) (*locked, error) {
 	if syscall.Flock(int(l.dir.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
 		l.close()
 		return nil, errors.New("stop Workngn before reading or publishing from this workspace")
+	}
+	if err := CheckPublisher(l.root); err != nil {
+		l.close()
+		return nil, err
 	}
 	if err := l.verify(ctx, requireBranch); err != nil {
 		l.close()
@@ -135,21 +158,13 @@ func (l *snapshot) verify(ctx context.Context, requireBranch bool) error {
 	var h struct {
 		Version int
 		Repo    string
-		Tickets []struct {
-			Files                                                         json.RawMessage
-			ID, Provider, Status, Commit, Base, Patch, RunID, Path, Blob  string
-			Edit                                                          bool
-			Title, Description, Log, AgentID, LocalRunID                  string
-			RevisionOf, PreviousCommit, PreviousBlob, RevisedBy, Feedback string
-			Handoff                                                       *struct {
-				ID, Scope string
-				Files     []runner.HandoffFile
-			}
-		}
+		Tickets []ownerTicket
 	}
 	if json.Unmarshal(raw, &h) != nil || h.Version != 1 || h.Repo != l.Checkout {
 		return errStore
 	}
+	verify, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
 	var a Accepted
 	var provider string
 	for i, t := range h.Tickets {
@@ -157,12 +172,13 @@ func (l *snapshot) verify(ctx context.Context, requireBranch bool) error {
 			return errStore
 		}
 		if t.ID == l.TicketID && t.Status == "accepted" && t.Commit == l.Commit && t.RunID == "" {
-			// Coordinated Codex proposals require their own public-byte review.
-			if len(t.Files) != 0 {
-				return errStore
-			}
 			a = Accepted{TicketID: t.ID, Base: t.Base, Commit: t.Commit, Patch: t.Patch, Path: t.Path, Blob: t.Blob}
-			if t.Handoff != nil {
+			if len(t.Files) != 0 {
+				a.codexFiles, err = coordinatedFiles(verify, l.Checkout, h.Tickets[:i], t)
+				if err != nil {
+					return err
+				}
+			} else if t.Handoff != nil {
 				if t.Provider != "demo" || t.Edit || t.Patch != "" || t.Log != "" || t.AgentID != "" || t.LocalRunID != "" ||
 					t.RevisionOf != "" || t.PreviousCommit != "" || t.PreviousBlob != "" || t.RevisedBy != "" || t.Feedback != "" ||
 					!handoffID.MatchString(t.Handoff.ID) || t.Handoff.Scope == "" {
@@ -188,8 +204,6 @@ func (l *snapshot) verify(ctx context.Context, requireBranch bool) error {
 			provider = t.Provider
 		}
 	}
-	verify, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
 	switch {
 	case a.isEdit():
 		a.Patch, err = a.editPatch(verify, l.Checkout, requireBranch)
@@ -221,6 +235,13 @@ func (a Accepted) handoff(repo string) runner.Handoff {
 // Edit history stores the selected blob ID, never source or diff text.
 // The runner independently verifies the selected changes and Git receipt.
 func (a Accepted) editPatch(ctx context.Context, repo string, requireBranch bool) (string, error) {
+	if a.codexFiles != nil {
+		if a.manualScope != "" || a.manualFiles != nil || a.Path != "" || a.Blob != "" {
+			return "", errHistory
+		}
+		patch, _, err := runner.CoordinatedPatch(ctx, repo, a.TicketID, a.Base, a.Commit, a.codexFiles, requireBranch)
+		return patch, err
+	}
 	if a.manualFiles != nil {
 		if a.manualScope == "" || a.Path != "" || a.Blob != "" {
 			return "", errHistory
@@ -255,6 +276,10 @@ func (o Owner) PreviewWhileOpen(ctx context.Context) (Preview, error) {
 	if err := view.verify(ctx, true); err != nil {
 		return Preview{}, err
 	}
+	return view.readOnly(ctx)
+}
+
+func (view *snapshot) readOnly(ctx context.Context) (Preview, error) {
 	p, err := view.Publisher.run(ctx, view.accepted, nil, func(ctx context.Context) error {
 		if err := view.verify(ctx, true); err != nil {
 			return err
@@ -284,6 +309,9 @@ func (o Owner) Preview(ctx context.Context) (Preview, error) {
 		return Preview{}, err
 	}
 	defer l.close()
+	if l.accepted.codexFiles != nil {
+		return l.readOnly(ctx)
+	}
 	return l.Publisher.Preview(ctx, l.accepted)
 }
 
@@ -295,6 +323,9 @@ func (o Owner) Draft(ctx context.Context, confirm func(context.Context, Preview)
 		return Receipt{}, err
 	}
 	defer l.close()
+	if l.accepted.codexFiles != nil {
+		return Receipt{}, errCoordinated
+	}
 	if confirm == nil {
 		return Receipt{}, errApproval
 	}
@@ -338,6 +369,9 @@ func (o Owner) Status(ctx context.Context) (Receipt, error) {
 		return Receipt{}, err
 	}
 	defer l.close()
+	if l.accepted.codexFiles != nil {
+		return Receipt{}, errCoordinated
+	}
 	return ReadReceipt(l.root, o.TicketID, o.Commit)
 }
 
@@ -347,6 +381,9 @@ func (o Owner) Refresh(ctx context.Context) (Receipt, error) {
 		return Receipt{}, err
 	}
 	defer l.close()
+	if l.accepted.codexFiles != nil {
+		return Receipt{}, errCoordinated
+	}
 	r, err := ReadReceipt(l.root, o.TicketID, o.Commit)
 	if err != nil {
 		return Receipt{}, err

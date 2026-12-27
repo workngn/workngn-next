@@ -62,16 +62,32 @@ Sharing requires an original thread and matching project text. Later edits to th
 
 To work on two tickets, prepare the second ticket separately. Each has its own copy folder. Reopen the checkout and select the ticket by ID to continue. Only the Mac checkout window shows handoff details. If a check fails, refresh and inspect the task, file, branch and base before retrying. **Cancel handoff…** closes the ticket and preserves files and commits. If interrupted, inspect any partial copy and use a new ticket. Keep the checkout, its branches and its matching data folder together.
 
+### Check a pull request without closing the workspace
+
+Select the accepted ticket in **Git Review** and choose **View GitHub status…**. This works in the offline Mac build without a model connection. It reads the last verified result from this Mac. A pull request created elsewhere has no saved receipt. Coordinated Codex edits support preview only.
+
+Choose **Refresh…** for a temporary update. Pick your private GitHub CLI configuration folder. Check the repository, pull request, base branch, accepted head, trusted CLI and folder before choosing **Read GitHub**. GitHub receives the repository, pull request number and commit ID. **Stop** cancels waiting. A request may already have reached GitHub.
+
+The Mac sheet shows the state, check counts and any merge commit for that exact accepted head at the time shown. Missing checks and zero checks do not mean success. If the head or saved data changed, reopen the ticket and check the original result. The refresh cannot publish, merge or replace the saved snapshot. To persist a new result, close this checkout and use [the separate refresh command](../../cmd/workngn-publish/README.md#other-commands).
+
 ### Preview a GitHub draft
 
-Open an accepted local brief, single-file Codex edit or manual handoff of one to eight files in **Git Review**. Choose **Preview GitHub draft…** to inspect the proposed draft while the checkout stays open. This option belongs to the Mac Git window. A browser cannot start it.
+Open an accepted local brief, Codex edit of one to four files or manual handoff of one to eight files in **Git Review**. Choose **Preview GitHub draft…** to inspect the proposed draft while the checkout stays open. This option belongs to the Mac Git window. A browser cannot start it.
 
 1. Use a trusted Homebrew installation of GitHub CLI 2 in `/opt/homebrew` or `/usr/local`. The app checks the resolved Homebrew package location, executable permissions, ownership and macOS signature. An ad hoc signature checks integrity only. Continue only if you trust the installation. For other installations use the [separate preview command](../../cmd/workngn-publish/README.md#preview-with-the-workspace-open).
 2. Sign in separately with GitHub CLI using a private `GH_CONFIG_DIR` you own outside the checkout. Choose a folder without symbolic links or group or other permissions. In the folder picker press Command-Shift-G to enter its path. Never paste credentials into Workngn.
 3. Enter the exact GitHub owner/repository and base branch and choose that configuration folder. Check the checkout, ticket, commit, destination, CLI and folder before choosing **Read GitHub**. The separate publisher uses this profile for GitHub reads. GitHub may see the ticket number and commit reference in a branch lookup. **Stop** cancels the check. A request already sent may have reached GitHub.
 4. Inspect the destination, visibility, draft text, commit metadata, full changed files and exact diff in the native sheet. Check for private content, including the names of selected files you left unchanged. The page receives none of this preview. No branch is pushed, draft created or result saved.
 
-This is a snapshot. A changed workspace, mismatched remote base, missing review branch or unavailable profile can prevent verification. Keep the original checkout and handoff folder, check access and retry while the workspace is idle. Close the Git window before creating a draft or refreshing a saved result with the separate command. Publishing requires another review and explicit approval.
+For a coordinated Codex edit the sheet also shows each unchanged context file in full. Keep the Git objects for any earlier proposals. Publishing these edits is disabled, including in Terminal.
+
+This is a snapshot. A changed workspace, mismatched remote base, missing review branch or unavailable profile can prevent verification. Keep the original checkout and handoff folder, check access and retry while the workspace is idle. For supported tickets, close the Git window before using the separate command to create a draft or replace a saved result. Publishing requires another review and explicit approval.
+
+### Why publication still needs Terminal
+
+Current Mac builds have no approved Developer ID signing team for in-app publishing. The app keeps GitHub preview read-only. Use the [terminal publisher](../../cmd/workngn-publish/README.md) for supported accepted changes. Coordinated Codex edits remain preview-only everywhere.
+
+Developers can run `WORKNGN_DRAFT_VERIFY=1 desktop/macos/test.sh --headless` to compile the Mac signature verifier and check that an ad hoc launch refuses the private publishing session. This switch does not enable delivery. The [private session notes](../../internal/publish/SESSION.md) describe the missing signing evidence and simulated tests.
 
 ### Read a saved GitHub result
 

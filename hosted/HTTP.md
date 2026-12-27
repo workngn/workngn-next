@@ -2,6 +2,10 @@
 
 This adapter is for isolated staging tests. It starts no listener. The [local app](../README.md) does not use this service.
 
+The optional [OpenID Connect handler](OIDC.md) replaces the proof exchange
+at `/api/sign-in` with separate `/auth/` routes. Session resume, sign-out
+and authorized workspace requests use the same API below.
+
 ## Trusted boundary
 
 Configure `hosteddb.API` with all three fields before serving requests.
