@@ -54,3 +54,6 @@
   .goals li { grid-template-columns: minmax(0, 1fr) }
   .goals li > div:nth-child(2) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px }
 }
+
+.plan-editor [data-candidates] { margin-block: 12px; max-height: 35vh; overflow-y: auto; padding: 4px }
+.plan-editor [data-selection] li { margin-bottom: 12px }

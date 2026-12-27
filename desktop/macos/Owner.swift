@@ -86,7 +86,7 @@ final class Owner {
                               try fields.map { try JSONSerialization.data(withJSONObject: $0) }, origin)
     }
 
-    private func send(_ path: String, _ expected: String, _ payload: Data?, _ origin: Origin) async throws -> [String: Any] {
+    func verifyWorkspace(_ expected: String, at origin: Origin) async throws -> String {
         guard !key.isEmpty, process.isRunning else { throw Failure.unavailable }
         let root = origin.url.absoluteString
         let probe = URL(string: root + "api/workspace?changes")!
@@ -98,6 +98,12 @@ final class Owner {
               workspaceID == nil || workspaceID == id,
               expected.isEmpty || expected == id else { throw Failure.unavailable }
         workspaceID = id
+        return id
+    }
+
+    private func send(_ path: String, _ expected: String, _ payload: Data?, _ origin: Origin) async throws -> [String: Any] {
+        let id = try await verifyWorkspace(expected, at: origin)
+        let root = origin.url.absoluteString
 
         let url = URL(string: root + path.dropFirst())!
         var request = URLRequest(url: url)

@@ -115,7 +115,34 @@ module.exports = async function({owner,guest,workspaceID,url,fp,button,click,ste
         await button(owner,"Mark reviewed").press("Enter");
         await line("Request ended: reviewed");
         await expect(owner.locator("article h3")).toHaveText("Reviewed");
+        step("review remains private");
+        await guest.locator("#choices button").click();
+        await click(guest,"Tickets");
+        await guest.locator(".ticket-card").first().click();
+        await button(guest,"Reload ticket").waitFor();
+        await expect(guest.locator(".checklist-history")).toHaveCount(0);
+        await expect(guest.locator(".panel > .text")).toHaveText(text);
+        step("explicit owner save");
+        await expect(button(owner,"Save to ticket")).toBeDisabled();
+        await owner.getByRole("checkbox").press("Space");
+        await shot("save-confirmation");
+        await button(owner,"Save to ticket").press("Enter");
+        await line("Request ended: saved");
+        await expect(owner.locator("article h3")).toHaveText("Saved to ticket");
         await expect(owner.locator("pre")).toHaveCount(0);
+        step("member history");
+        await button(guest,"Reload ticket").press("Enter");
+        const history=guest.locator(".checklist-history");
+        await expect(history.locator("summary")).toHaveText(/Current version/);
+        await history.locator("summary").press("Enter");
+        await expect(history).toContainText(version);
+        await expect(history).toContainText("Saved by a workspace owner");
+        await expect(history.locator(".text")).toContainText("[ ] Check <button> labels.");
+        await expect(history.locator(".text button")).toHaveCount(0);
+        await expect(guest.locator(".panel > .text")).toHaveText(text);
+        await expect(guest.locator(".ticket-activity li")).toHaveCount(1);
+        await history.scrollIntoViewIfNeeded();
+        if(process.env.TEAM_SCREENSHOTS)await guest.screenshot({path:process.env.TEAM_SCREENSHOTS+"/saved-mobile.png"});
       }
       if(["revoke","deny","review"].includes(scenario)){
         await button(owner,"Revoke connection").press("Enter");
@@ -140,5 +167,22 @@ module.exports = async function({owner,guest,workspaceID,url,fp,button,click,ste
       await exit;
     }
   }
+  step("saved history after revocation and later edit");
+  await button(guest,"Edit ticket").press("Enter");
+  await guest.getByLabel("Ticket text").fill("Schedule a second review.");
+  await click(guest,"Save changes");
+  await expect(guest.locator(".checklist-history summary")).toHaveText(/Earlier version/);
+  await owner.setViewportSize({width:1280,height:800});
   await owner.goto(url.href);
+  await owner.locator("#choices button").click();
+  await click(owner,"Tickets");
+  await owner.locator(".ticket-card").first().click();
+  const history=owner.locator(".checklist-history");
+  await expect(history.locator("summary")).toHaveText(/Earlier version/);
+  await history.locator("summary").press("Enter");
+  await expect(history).toContainText("Saved by a workspace owner · You");
+  await expect(history.locator(".text")).toContainText("[ ] Check <button> labels.");
+  await expect(owner.locator(".panel > .text")).toHaveText("Schedule a second review.");
+  await history.scrollIntoViewIfNeeded();
+  if(process.env.TEAM_SCREENSHOTS)await owner.screenshot({path:process.env.TEAM_SCREENSHOTS+"/saved-earlier.png"});
 };

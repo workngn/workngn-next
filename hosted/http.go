@@ -190,11 +190,24 @@ func (a API) execute(ctx context.Context, session Session, path string, in map[s
 	recipient := Subject{Issuer: in["recipientIssuer"], ID: in["recipientID"]}
 	target := hosted.Target{WorkspaceID: workspace, TicketID: in["ticketID"]}
 	switch path {
-	case "/api/runners/list", "/api/runners/approve", "/api/runners/revoke", "/api/runners/offer", "/api/runners/review":
+	case "/api/runners/list", "/api/runners/approve", "/api/runners/revoke", "/api/runners/offer", "/api/runners/review", "/api/runners/save":
 		if a.Runners == nil {
 			return nil, hosted.ErrDenied
 		}
 		return a.Runners.control(ctx, session, path, in)
+	case "/api/tickets/checklists":
+		if !fields(in, "workspaceID", "ticketID", "before") {
+			return nil, errMalformed
+		}
+		var before int64
+		if in["before"] != "" {
+			v, err := strconv.ParseInt(in["before"], 10, 64)
+			if err != nil || v <= 0 || strconv.FormatInt(v, 10) != in["before"] {
+				return nil, errMalformed
+			}
+			before = v
+		}
+		return a.Store.Checklists(ctx, session, target, before)
 	case "/api/account/export":
 		limit, err := strconv.Atoi(in["limit"])
 		if !fields(in, "workspaceID", "afterChannelID", "afterMessageID", "limit") ||

@@ -143,6 +143,10 @@ func EditPatch(ctx context.Context, repo, ticketID, path, base, commit string, r
 }
 
 func editPatch(ctx context.Context, repo, ticketID string, paths []string, base, commit string, requireBranch bool, origin string, expectedTexts []string) (string, error) {
+	return inspectEdit(ctx, repo, ticketID, paths, base, commit, requireBranch, origin, expectedTexts, nil)
+}
+
+func inspectEdit(ctx context.Context, repo, ticketID string, paths []string, base, commit string, requireBranch bool, origin string, expectedTexts []string, selected *coordinatedReview) (string, error) {
 	if !validPaths(paths) || expectedTexts != nil && len(expectedTexts) != len(paths) || !ticket.MatchString(ticketID) || !oid.MatchString(base) || !oid.MatchString(commit) || len(base) != len(commit) || base == commit {
 		return "", errEdit
 	}
@@ -184,7 +188,16 @@ func editPatch(ctx context.Context, repo, ticketID string, paths []string, base,
 		if err != nil || expectedTexts != nil && expectedTexts[i] != after.Content {
 			return "", errEdit
 		}
+		if selected != nil {
+			if selected.files[i].Blob != before[i].Blob {
+				return "", errEdit
+			}
+			selected.after = append(selected.after, after)
+		}
 		blobs[i] = after.Blob
+	}
+	if selected != nil && (!BoundedSources(before) || !BoundedSources(selected.after)) {
+		return "", errEdit
 	}
 	patch, err := p.checkedPatch(before, commit, blobs)
 	if err != nil || message != editMessage(ticketID, strings.Join(paths, ", "), branch, patch, origin) {

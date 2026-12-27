@@ -14,6 +14,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     private var repliedToQuit = false
     private var personalClosed = false
     private var checkout: Checkout?
+    private var restored: Checkout?
     private let pickCheckout: BackupPicker
     private let pickSource: HandoffBridge.Picker?
     private let codexLocations: [URL]
@@ -116,6 +117,8 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         file.addItem(withTitle: "Open Workspace in Browser…", action: #selector(openInBrowser), keyEquivalent: "B").target = self
         file.addItem(withTitle: "Back Up Workspace…", action: #selector(backUpWorkspace), keyEquivalent: "").target = self
         file.addItem(withTitle: "Check Workspace Backup…", action: #selector(checkWorkspaceBackup), keyEquivalent: "").target = self
+        file.addItem(withTitle: "Restore Workspace Copy…", action: #selector(restoreWorkspace), keyEquivalent: "").target = self
+        file.addItem(withTitle: "Open Restored Copy…", action: #selector(openRestored), keyEquivalent: "").target = self
         file.addItem(.separator())
         file.addItem(withTitle: "Open Git Checkout…", action: #selector(openCheckout), keyEquivalent: "o").target = self
         file.addItem(withTitle: "Show Personal Workspace", action: #selector(showPersonal), keyEquivalent: "").target = self
@@ -281,22 +284,23 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        personalClosed && checkout?.closing != false
+        personalClosed && checkout?.closing != false && restored?.closing != false
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard savingBackup || child?.isRunning == true || checkout != nil else { return .terminateNow }
+        guard savingBackup || child?.isRunning == true || checkout != nil || restored != nil else { return .terminateNow }
         quitting = true
         if let checkout, !checkout.closing { checkout.window.close() }
+        if let restored, !restored.closing { restored.window.close() }
         stop()
         finishQuit()
         return .terminateLater
     }
 
     private func finishQuit() {
-        // Wait for both independent helpers, even if their exit events race.
+        // Wait for all independent helpers, even if their exit events race.
         DispatchQueue.main.async {
-            guard self.quitting, !self.repliedToQuit, !self.savingBackup, self.checkout == nil,
+            guard self.quitting, !self.repliedToQuit, !self.savingBackup, self.checkout == nil, self.restored == nil,
                   self.child?.isRunning != true else { return }
             self.repliedToQuit = true
             NSApp.reply(toApplicationShouldTerminate: true)
@@ -348,7 +352,11 @@ extension App: NSMenuItemValidation {
         if item.action == #selector(openCheckout) {
             return !quitting && !prompting && checkout?.closing != true && window.attachedSheet == nil
         }
-        if personalClosed || checkout?.window.isKeyWindow == true { return false }
+        if item.action == #selector(openRestored), let restored { return !quitting && !restored.closing }
+        if personalClosed || checkout?.window.isKeyWindow == true || restored?.window.isKeyWindow == true { return false }
+        if item.action == #selector(restoreWorkspace) || item.action == #selector(openRestored) {
+            return !quitting && !prompting && restored == nil && window.attachedSheet == nil
+        }
         if item.action == #selector(checkWorkspaceBackup) {
             return !quitting && !prompting && window.attachedSheet == nil
         }
@@ -356,6 +364,102 @@ extension App: NSMenuItemValidation {
             return window.attachedSheet == nil && browserDestination != nil
         }
         return true
+    }
+
+    @objc private func restoreWorkspace() { recoverWorkspace(existing: false) }
+
+    @objc private func openRestored() {
+        if let restored { restored.show(); return }
+        recoverWorkspace(existing: true)
+    }
+
+    private func recoverWorkspace(existing: Bool) {
+        guard !quitting, !prompting, !personalClosed, restored == nil, window.attachedSheet == nil else { return }
+        prompting = true
+        Task { [self] in
+            defer { prompting = false }
+            let source = NSOpenPanel()
+            source.resolvesAliases = false
+            source.canChooseDirectories = existing
+            source.canChooseFiles = !existing
+            if !existing { source.allowedContentTypes = [.json] }
+            source.prompt = existing ? "Check Copy" : "Choose Backup"
+            source.message = existing
+                ? "Choose a private Workngn-Restored folder you trust. Its contents will be checked offline."
+                : "Choose a private local Workngn JSON backup you trust. Your current workspace stays open."
+            guard await source.beginSheetModal(for: window) == .OK, let selection = source.url,
+                  !quitting, !personalClosed else { return }
+            let folder: URL
+            if existing {
+                folder = selection
+            } else {
+                let destination = NSOpenPanel()
+                destination.resolvesAliases = false
+                destination.canChooseFiles = false
+                destination.canChooseDirectories = true
+                destination.canCreateDirectories = true
+                destination.prompt = "Restore Copy"
+                destination.message = "Choose a private local folder outside Workngn, Git and synced folders. Restore Copy creates a new unencrypted subfolder with all saved personal workspace data, including unshared answers. Nothing is replaced."
+                guard await destination.beginSheetModal(for: window) == .OK, let parent = destination.url,
+                      !quitting, !personalClosed else { return }
+                folder = parent.appendingPathComponent(WorkspaceBackup.copyPrefix + UUID().uuidString)
+            }
+
+            savingBackup = true
+            let home = self.home
+            let result = await Task.detached(priority: .userInitiated) {
+                Result {
+                    if existing { return try WorkspaceBackup.verifyCopy(home: home, folder: folder) }
+                    return try WorkspaceBackup.restore(home: home, file: selection, to: folder)
+                }
+            }.value
+            savingBackup = false
+            if quitting { finishQuit(); return }
+            guard !personalClosed else { return }
+            let alert = NSAlert()
+            switch result {
+            case .success(let reviewed):
+                let counts = reviewed.counts
+                alert.messageText = existing ? "Open the checked copy?" : "Restored a separate copy"
+                alert.informativeText = "Messages including replies: \(counts.messages)\nTickets: \(counts.tickets)\nAcceptance decisions: \(counts.decisions)\n\n\(folder.path)\n\nOpen Copy uses a separate offline window. Edits stay in this folder. Your personal workspace and sign-in stay separate."
+                alert.addButton(withTitle: existing ? "Cancel" : "Done")
+                alert.addButton(withTitle: "Open Copy")
+                guard await alert.beginSheetModal(for: window) == .alertSecondButtonReturn,
+                      !quitting, !personalClosed, restored == nil else { return }
+                // A folder can move, disappear or be replaced while the
+                // confirmation is visible. Never start on a missing copy.
+                let confirmed = await Task.detached(priority: .userInitiated) {
+                    try? WorkspaceBackup.verifyCopy(home: home, folder: folder)
+                }.value
+                guard !quitting, !personalClosed else { return }
+                guard confirmed == reviewed else {
+                    let changed = NSAlert()
+                    changed.messageText = "Couldn’t confirm the restored folder"
+                    changed.informativeText = "The copy is missing, changed or unavailable. Check the folder and choose Open Restored Copy again."
+                    _ = await changed.beginSheetModal(for: window)
+                    return
+                }
+                let copy = Checkout { [weak self] in
+                    self?.restored = nil
+                    self?.finishQuit()
+                }
+                restored = copy
+                copy.startRestored(home: home, folder: folder)
+            case .failure(let error):
+                alert.messageText = existing ? "Couldn’t open this copy" : "Couldn’t restore the backup"
+                switch error {
+                case WorkspaceBackup.Failure.busy:
+                    alert.informativeText = "The file changed or contains a running task. Choose a complete backup."
+                case WorkspaceBackup.Failure.destination, WorkspaceBackup.Failure.exists:
+                    alert.informativeText = "Choose private local storage outside Workngn without symbolic links. No existing files were replaced."
+                default:
+                    alert.informativeText = existing
+                        ? "Choose the original private Workngn-Restored folder with its personal.json file."
+                        : "Choose a fully downloaded, owner-only Workngn JSON backup up to 128 MiB. Use Check Workspace Backup to verify it."
+                }
+                _ = await alert.beginSheetModal(for: window)
+            }
+        }
     }
 
     @objc private func checkWorkspaceBackup() {

@@ -174,16 +174,17 @@ func (a *app) writeWorkspace(w http.ResponseWriter, r *http.Request, data worksp
 	data.ReviewShares = nil
 	agents := data.agentRevisions()
 	writeJSON(w, 200, struct {
-		PlanRevisions   map[string]string `json:"planRevisions,omitempty"`
-		AgentRevisions  map[string]string `json:"agentRevisions"`
-		Reviews         []linkedReview    `json:"reviews"`
-		Codex           map[string]any    `json:"codex"`
-		WorkspaceID     string            `json:"workspaceID"`
-		ReviewAvailable bool              `json:"reviewAvailable"`
-		User            map[string]string `json:"user"`
-		Handoffs        []personalAnswer  `json:"handoffs"`
+		StandaloneRevisions map[string]string `json:"standaloneRevisions"`
+		PlanRevisions       map[string]string `json:"planRevisions,omitempty"`
+		AgentRevisions      map[string]string `json:"agentRevisions"`
+		Reviews             []linkedReview    `json:"reviews"`
+		Codex               map[string]any    `json:"codex"`
+		WorkspaceID         string            `json:"workspaceID"`
+		ReviewAvailable     bool              `json:"reviewAvailable"`
+		User                map[string]string `json:"user"`
+		Handoffs            []personalAnswer  `json:"handoffs"`
 		workspaceData
-	}{data.planRevisions(agents), agents, reviews, codex, a.workspaceID, a.repo != "", map[string]string{"id": "me", "name": "You"}, data.Handoffs, data})
+	}{data.standaloneRevisions(agents), data.planRevisions(agents), agents, reviews, codex, a.workspaceID, a.repo != "", map[string]string{"id": "me", "name": "You"}, data.Handoffs, data})
 }
 
 func validField(s string, n int, multiline bool) bool {

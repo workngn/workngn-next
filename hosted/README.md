@@ -28,7 +28,7 @@ Neither login may own the schema, inherit the other role or bypass row security.
 
 ### Initialize or upgrade
 
-For an empty database, `Migrate` applies all fourteen migrations in one transaction. It runs once during setup. Never call it at request time or against an existing schema.
+For an empty database, `Migrate` applies all fifteen migrations in one transaction. It runs once during setup. Never call it at request time or against an existing schema.
 
 1. [001](migrations/001_tickets.sql) creates the workspace and ticket tables.
 2. [002](migrations/002_runtime.sql) separates runtime and identity access and invalidates legacy sessions.
@@ -44,6 +44,9 @@ For an empty database, `Migrate` applies all fourteen migrations in one transact
 12. [012](migrations/012_contributions.sql) adds an author index and a lookup restricted to the current member. Allow time for indexing message history before reopening writes.
 13. [013](migrations/013_invite_requests.sql) adds temporary workspace-specific invitation requests. Exclude `hosted.invite_requests` data from recovery exports along with sessions, memberships and invitations.
 14. [014](migrations/014_direct.sql) assigns each membership a private messaging period and adds participant-only conversations. Allow for a membership table rewrite.
+15. [015](migrations/015_ticket_checklists.sql) adds immutable saved checklist history per ticket version. Apply before deploying matching ticket readers and runner controls. The migration creates no entries for existing tickets.
+
+**Checklist privacy.** Saving keeps a checklist derived from ticket text even after the text is edited. All current and future ticket readers can see earlier saved versions. The record includes a timestamp and the saver’s workspace-local member reference. The server resolves the current display name when available. Display names are self-chosen. No runner identity, machine path, grant or session is part of the record. Protect these entries as ticket content in backups. Reconcile memberships independently before restoring access. A saved checklist cannot restore an account or reconnect a runner.
 
 For an existing staging database, pause writes and take a protected backup. Check the full history in `hosted.schema_version` against the sequence above. Stop and investigate any gaps or unexpected versions. As the migration owner, apply only the remaining scripts once in numerical order, each in a transaction. Allow for locks, ticket rewrites in 008 and message updates in 011. Verify old message and linked ticket authors against the new directory. Verify the history and test access, ticket links and conflict handling before reopening writes with matching service and browser builds.
 

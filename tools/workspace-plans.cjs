@@ -147,6 +147,70 @@ async function dependencies({context, page, target, snapshot}) {
   await expect(page.locator(".plan-task").last()).toContainText("Waiting on WNG-2");
 }
 
+async function existingTickets({page, target, post, snapshot, assertFits}) {
+  for (const id of ["WNG-1","WNG-2","WNG-3"]) await post("items/" + id,{status:"done"});
+  const offset = (await snapshot()).items.length;
+  await post("messages",{channelID:"C-1",body:"Check release"});
+  await post("items",{projectID:"P-1",title:"Research",messageID:"M-2",status:"done",assigneeID:"A-1"});
+  await post("projects",{name:"Separate"});
+  await post("items",{projectID:"P-2",title:"Other project"});
+  await post("items",{projectID:"P-1",title:"Check <release>",priority:"urgent"});
+  await post("items",{projectID:"P-1",title:"Gather work"});
+  const parent = "WNG-" + (offset + 4);
+  const first = "WNG-" + (offset + 1);
+  const second = "WNG-" + (offset + 3);
+  await page.goto(target.replace("WNG-1",parent));
+  const start = page.locator("[data-plan=existing]");
+  const form = page.locator("dialog[open]");
+  const search = form.locator("[type=search]");
+  const submit = form.locator("[type=submit]");
+  await start.press("Enter");
+  await expect(search).toBeFocused();
+  await expect(form.locator("[data-candidates]")).not.toContainText("Other project");
+  await expect(form.locator("[data-candidates]")).not.toContainText("Launch");
+  await expect(form.locator("[data-candidates]")).not.toContainText("Draft intro");
+  await expect(submit).toBeDisabled();
+  await search.fill("research");
+  await form.locator('[value="'+first+'"]').press("Space");
+  await search.fill(second);
+  await form.locator('[value="'+second+'"]').press("Space");
+  await expect(form.locator("[data-count]")).toContainText("1 shown · 2 of 20");
+  await assertFits();
+  await submit.press("Enter");
+  await expect(form.locator("[data-selection] li")).toHaveCount(2);
+  await expect(form.locator("[data-selection]")).toContainText("Check <release>");
+  await assertFits();
+  await form.locator("[data-back]").press("Enter");
+  await expect(search).toHaveValue(second);
+  await expect(form.locator('[value="'+second+'"]')).toBeChecked();
+  await submit.click();
+  await post("items/" + second,{assigneeID:"me"});
+  await submit.click();
+  await expect(form.locator(".form-error")).toContainText("changed");
+  await expect(form.locator("[data-selection] li")).toHaveCount(2);
+  await page.keyboard.press("Escape");
+  await page.reload();
+  const before = await snapshot();
+  assert.equal(before.plans.length,2);
+  await start.click();
+  for (const id of [first,second]) await form.locator('[value="'+id+'"]').check();
+  await submit.click();
+  await expect(form.locator("[data-selection]")).toContainText("You");
+  await submit.press("Enter");
+  await expect(page.locator("#plan-title")).toBeFocused();
+  await expect(page.locator("#plan-title")).toHaveText("Subtasks · 1 of 2 done");
+  const after = await snapshot();
+  assert.deepEqual(after.items,before.items);
+  assert.deepEqual(after.messages,before.messages);
+  assert.deepEqual(after.ticketActivity,before.ticketActivity);
+  assert.deepEqual(after.plans.slice(0,2),before.plans);
+  assert.equal(after.taskResults?.length || 0,0);
+  assert.equal(after.plans.at(-1).existing,true);
+  await page.locator('.plan-task [href="#item/' + first + '"]').click();
+  await expect(page.locator(".plan h3 a")).toHaveAttribute("href","#item/" + parent);
+  await expect(page.locator('.detail [href="#thread/M-2"]').first()).toBeVisible();
+}
+
 async function journey(engine, width, tmp, binary, coding) {
   const browser = await engine.launch({ headless: true });
   const home = path.join(tmp, engine.name() + (coding ? "-git" : "-personal"));
@@ -186,6 +250,20 @@ async function journey(engine, width, tmp, binary, coding) {
           const node = document.querySelector(q);
           return !node || node.scrollWidth <= node.clientWidth;
         })));
+      if (restart === "existing") {
+        await existingTickets({page, target, post, snapshot, assertFits});
+        return;
+      }
+      if (restart === "linked") {
+        await page.goto(target.replace("#item/WNG-1","#project/P-1/goals"));
+        await expect(page.locator(".goals section")).toHaveCount(3);
+        await expect(page.locator(".goals section").first()).toContainText("2 of 2 done");
+        await expect(page.locator(".goals section").last()).toContainText("1 of 2 done");
+        await page.locator(".goals section").last().locator("h2 a").click();
+        await expect(page.locator("[data-plan=dependencies]")).toBeVisible();
+        await assertFits();
+        return;
+      }
       if (restart === "completed") {
         await page.goto(target.replace("#item/WNG-1","#project/P-1/goals"));
         const goals = page.locator(".goals");
@@ -309,6 +387,8 @@ async function journey(engine, width, tmp, binary, coding) {
     }
     await run(true);
     if (!coding) await run("completed");
+    await run("existing");
+    await run("linked");
     if (coding) assert.equal(git("status","--porcelain"), "");
     assert.deepEqual(errors, []);
     console.log(engine.name(), coding ? "checkout" : "personal", "plan and restart passed");

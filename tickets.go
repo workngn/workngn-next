@@ -14,8 +14,6 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
-
-	"github.com/workngn/workngn-next/internal/runner"
 )
 
 func writeJSON(w http.ResponseWriter, status int, value any) {
@@ -53,10 +51,11 @@ func (a *app) decode(w http.ResponseWriter, r *http.Request, target any) bool {
 
 func (a *app) create(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Title       string  `json:"title"`
-		Description string  `json:"description"`
-		Provider    string  `json:"provider"`
-		Path        *string `json:"path"`
+		Title       string   `json:"title"`
+		Description string   `json:"description"`
+		Provider    string   `json:"provider"`
+		Path        *string  `json:"path"`
+		Paths       []string `json:"paths"`
 	}
 	if !a.decode(w, r, &in) {
 		return
@@ -79,7 +78,7 @@ func (a *app) create(w http.ResponseWriter, r *http.Request) {
 			problem(w, 400, "Only the local demo is enabled.")
 			return
 		}
-		if a.desktop && in.Path == nil {
+		if a.desktop && in.Path == nil && in.Paths == nil {
 			problem(w, 400, "Choose a tracked source file for your Codex edit.")
 			return
 		}
@@ -95,17 +94,17 @@ func (a *app) create(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	item := ticket{Title: in.Title, Description: in.Description, Status: "backlog", Provider: in.Provider}
-	if in.Path != nil {
+	if in.Path != nil || in.Paths != nil {
 		if in.Provider != "codex" {
 			problem(w, 400, "Source selection requires Codex.")
 			return
 		}
-		source, err := runner.SelectSource(r.Context(), a.repo, *in.Path)
+		sources, err := selectEdit(r.Context(), a.repo, in.Path, in.Paths)
 		if err != nil {
-			problem(w, 400, "Choose a tracked, non-sensitive UTF-8 source file of up to 32 KiB.")
+			problem(w, 400, "Choose 1–4 tracked, non-sensitive UTF-8 source files of up to 32 KiB combined.")
 			return
 		}
-		item.Edit, item.Path, item.Base, item.Blob = true, source.Path, source.Base, source.Blob
+		item.bindSources(sources)
 	}
 	a.mu.Lock()
 	item.ID = ticketID(len(a.tickets))
@@ -235,7 +234,7 @@ func (a *app) accept(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
 	defer cancel()
 	if t.Edit {
-		patch, err := runner.EditPatch(ctx, a.repo, t.ID, t.Path, t.Base, t.Commit, true)
+		patch, err := t.editPatch(ctx, a.repo, true)
 		if err != nil || in.PatchDigest != fmt.Sprintf("%x", sha256.Sum256([]byte(patch))) {
 			problem(w, 409, "The source review changed. Refresh and check the exact diff before accepting.")
 			return

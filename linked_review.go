@@ -10,8 +10,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/workngn/workngn-next/internal/runner"
 )
 
 // Each transition writes one snapshot. Creation stores the origin on the Git
@@ -253,7 +251,7 @@ func (a *app) shareReview(ctx context.Context, t ticket, summary, commit, patchD
 		if t.Commit != commit {
 			return errReviewLink
 		}
-		patch, err := runner.EditPatch(ctx, a.repo, t.ID, t.Path, t.Base, t.Commit, false)
+		patch, err := t.editPatch(ctx, a.repo, false)
 		if err != nil || patchHash(patch) != patchDigest {
 			return errReviewLink
 		}

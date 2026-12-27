@@ -18,7 +18,7 @@ Choose a local output folder outside iCloud Drive and other synchronized locatio
 codesign --verify --deep --strict "$out/Workngn Next.app"
 ```
 
-The script builds for this Mac's architecture and refuses to overwrite an existing app. It signs the helper and the bundle ad hoc for local development. This preview has no Developer ID signature, notarization or automatic updates. Keep it local. A build failure may leave an incomplete bundle. Choose a fresh output directory for the next build.
+The script builds for this Mac's architecture and refuses to overwrite an existing app. It signs the workspace helper, publisher and bundle ad hoc for local development. This preview has no Developer ID signature, notarization or automatic updates. Keep it local. A build failure may leave an incomplete bundle. Choose a fresh output directory for the next build.
 
 ## Use the app
 
@@ -62,9 +62,20 @@ Sharing requires an original thread and matching project text. Later edits to th
 
 To work on two tickets, prepare the second ticket separately. Each has its own copy folder. Reopen the checkout and select the ticket by ID to continue. Only the Mac checkout window shows handoff details. If a check fails, refresh and inspect the task, file, branch and base before retrying. **Cancel handoff…** closes the ticket and preserves files and commits. If interrupted, inspect any partial copy and use a new ticket. Keep the checkout, its branches and its matching data folder together.
 
+### Preview a GitHub draft
+
+Open an accepted local brief, single-file Codex edit or manual handoff of one to eight files in **Git Review**. Choose **Preview GitHub draft…** to inspect the proposed draft while the checkout stays open. This option belongs to the Mac Git window. A browser cannot start it.
+
+1. Use a trusted Homebrew installation of GitHub CLI 2 in `/opt/homebrew` or `/usr/local`. The app checks the resolved Homebrew package location, executable permissions, ownership and macOS signature. An ad hoc signature checks integrity only. Continue only if you trust the installation. For other installations use the [separate preview command](../../cmd/workngn-publish/README.md#preview-with-the-workspace-open).
+2. Sign in separately with GitHub CLI using a private `GH_CONFIG_DIR` you own outside the checkout. Choose a folder without symbolic links or group or other permissions. In the folder picker press Command-Shift-G to enter its path. Never paste credentials into Workngn.
+3. Enter the exact GitHub owner/repository and base branch and choose that configuration folder. Check the checkout, ticket, commit, destination, CLI and folder before choosing **Read GitHub**. The separate publisher uses this profile for GitHub reads. GitHub may see the ticket number and commit reference in a branch lookup. **Stop** cancels the check. A request already sent may have reached GitHub.
+4. Inspect the destination, visibility, draft text, commit metadata, full changed files and exact diff in the native sheet. Check for private content, including the names of selected files you left unchanged. The page receives none of this preview. No branch is pushed, draft created or result saved.
+
+This is a snapshot. A changed workspace, mismatched remote base, missing review branch or unavailable profile can prevent verification. Keep the original checkout and handoff folder, check access and retry while the workspace is idle. Close the Git window before creating a draft or refreshing a saved result with the separate command. Publishing requires another review and explicit approval.
+
 ### Read a saved GitHub result
 
-The separate publisher supports one to eight files accepted in the Mac app. To inspect a GitHub draft before sharing anything, run [preview -while-open](../../cmd/workngn-publish/README.md#preview-with-the-workspace-open) in a separate terminal. It contacts GitHub and leaves your workspace open. Close the Git window before creating a draft or refreshing a saved result. Review each changed file in full and check the commit message for every selected path, even if you left that file unchanged. If you [publish an accepted file handoff or refresh its result](../../cmd/workngn-publish/README.md) with the separate owner command, reopen the checkout and select that ticket in the Mac window. **GitHub · Saved result** shows the pull request address, state, check counts when available, merge commit if merged and the time of the last update. Copy the address to open it yourself. The app reads a local snapshot and makes no GitHub request. Other browser windows cannot read the result.
+If you [publish an accepted file handoff or refresh its result](../../cmd/workngn-publish/README.md) with the separate owner command, reopen the checkout and select that ticket in the Mac window. **GitHub · Saved result** shows the pull request address, state, check counts when available, merge commit if merged and the time of the last update. Copy the address to open it yourself. Reading this saved result uses only a local snapshot. Other browser windows cannot read the result.
 
 If the snapshot is missing or cannot be verified against the ticket and accepted commit, check the matching data folder and Git history. Close the checkout before using the owner command to refresh the saved result. Keep the data folder private because saved results can identify private repositories.
 
@@ -81,6 +92,29 @@ Choose **File → Check Workspace Backup…**, select a saved JSON file and choo
 The result shows message and ticket counts and the number of acceptance decisions. Messages include replies. Each accepted checklist, handoff answer or Codex result counts once, even if you also shared it. The check verifies the saved format and internal links. It cannot tell you whether the copy is the latest version or who made it.
 
 Choose a fully downloaded private file on local storage outside the app’s data folder, up to 128 MiB. Avoid aliases, symbolic links, hard links and files readable by other accounts. If a task was still running or the file changed during the check, save a fresh backup after work finishes. Keep the original if validation fails. Try the version of Workngn that saved it.
+
+### Restore a personal workspace into a new folder
+
+1. In the personal window, choose **File → Restore Workspace Copy…**. Select a trusted, private JSON backup. You can do this even when the current workspace could not load.
+2. Select a local destination you own outside the Workngn data directory, any Git checkout and shared or synced storage. Choose **Restore Copy**. The app validates the copied file offline before making a new `Workngn-Restored-…` folder available. It never replaces a folder or switches your default workspace.
+3. Check the location and counts. **Done** keeps the copy without opening it. **Open Copy** opens a separate offline window labeled **Restored Copy**. Verify your projects, messages, ticket links and decisions. Your original workspace and unsent drafts stay where they were.
+4. Changes in the restored window are saved only in that folder. Keep the folder name and `personal.json` intact. After closing the copy, use **File → Open Restored Copy…** in the personal window to select the same folder again. Only one restored window can be open at once.
+
+Treat the new folder as private. The file is unencrypted. It contains saved personal work, including unshared results. The restored window has no Codex connection or Git review bridge. It cannot show private results that require unlocking the original owner session. To back up changes to the copy, close that window and preserve its entire folder separately. **Back Up Workspace…** still backs up the default personal workspace.
+
+### Recover a Git workspace
+
+A Git checkout and its review data are a pair. Before changing builds, stop the app, close any local server and pause other writers. Preserve the entire checkout including hidden `.git` history, local review branches and unsaved working files, plus its matching private data folder. That folder includes `state.json`, any `workspace.json` and potentially private handoff material. Keep it separate from profiles and personal backups.
+
+The Mac app uses a folder under `~/Library/Application Support/workngn-next/` named for the SHA-256 of the exact canonical checkout path. From the root of a trusted checkout, this command prints just the folder name.
+
+```sh
+printf '%s' "$(pwd -P)" | shasum -a 256 | cut -d ' ' -f 1
+```
+
+Rehearse recovery on an isolated machine or volume with the same absolute checkout path and an empty matching data location. Preserve owner-only permissions. Stop if either target exists. Restore the checkout and data together, open **File → Open Git Checkout…** offline and verify the accepted patch, linked thread and uncommitted files. A different path or missing reviewed commit can prevent recovery. Do not rewrite the stored path, discard review branches or combine snapshots to bypass verification.
+
+For rollback, keep the current build and data intact. Test the previous build with its matching pre-update backup in isolation. Stop on a format error or changed review and keep both sets of files.
 
 ## Optional Codex text tasks
 
@@ -102,7 +136,9 @@ desktop/macos/test.sh --headless
 
 The macOS job runs this check on pull requests and pushes to main. It tests URL and launch message handling, builds the native app, verifies the ad hoc signatures with strict checking and compiles the WebKit test entry point. It starts the packaged helper with disposable data and an empty tool path to check the workspace page and API, lock conflicts and shutdown when the input pipe closes.
 
-A separate disposable Git fixture checks the packaged offline helper, including a busy checkout and missing Git.
+The headless backup tests measure personal restore and Git recovery using small synthetic fixtures. They check private permissions, invalid files, collisions, links, stale selections, a decision and its source conversation, edits isolated from the default workspace, a missing Git commit and a moved checkout. The times describe the fixtures only. A separate disposable Git fixture checks the packaged offline helper, including a busy checkout and missing Git.
+
+For a manual desktop release check, cancel each picker once with a draft in the personal window. Restore a disposable backup, open the copy, post a message and confirm that it appears only in the restored window. Close the copy and reopen it through the File menu. Confirm the message persists and the original draft is intact. Quit with the copy open and verify that its folder can be reopened. These window interactions require a signed-in desktop session.
 
 ## Test the packaged app in a desktop session
 

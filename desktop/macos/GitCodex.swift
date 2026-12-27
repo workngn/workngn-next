@@ -10,6 +10,16 @@ struct GitCodexRequest {
     var action: String { path.components(separatedBy: "/").last! }
     var ticket: String { path.components(separatedBy: "/")[3] }
 
+    static func paths(_ fields: [String: Any]) -> [String]? {
+        if let path = fields["path"] as? String, fields["paths"] == nil, HandoffRequest.supported(path) {
+            return [path]
+        }
+        guard fields["path"] == nil, let paths = fields["paths"] as? [String],
+              (2...4).contains(paths.count), HandoffRequest.validPaths(paths),
+              Set(paths.map { $0.lowercased() }).count == paths.count else { return nil }
+        return paths
+    }
+
     init?(_ value: Any) {
         guard let message = value as? [String: Any], message.count == 3,
               let id = message["workspaceID"] as? String, id.utf8.count <= 128,
@@ -28,15 +38,14 @@ struct GitCodexRequest {
         case "/api/tickets":
             guard data.count == 4, data["provider"] as? String == "codex",
                   data["title"] is String, data["description"] is String,
-                  let selected = data["path"] as? String, HandoffRequest.supported(selected) else { return nil }
+                  Self.paths(data) != nil else { return nil }
         default:
             let record = #"\A/api/tickets/WNG-[1-9][0-9]*/(select|edit|preview|run|cancel|accept|revise|share)\z"#
             guard path.range(of: record, options: .regularExpression) != nil else { return nil }
             switch action {
             case "preview", "select": guard data.isEmpty else { return nil }
             case "edit":
-                guard data.count == 1, let path = data["path"] as? String,
-                      HandoffRequest.supported(path) else { return nil }
+                guard data.count == 1, Self.paths(data) != nil else { return nil }
             case "run":
                 guard data.count == 2, let approval = data["approval"] as? String, !approval.isEmpty,
                       let approved = data["approved"] as? NSNumber, CFGetTypeID(approved) == CFBooleanGetTypeID(),
@@ -104,15 +113,39 @@ struct GitDisclosure {
               let instructions = preview["instructions"] as? String, !instructions.isEmpty,
               let base = preview["base"] as? String, !base.isEmpty,
               let timestamp = preview["expiresAt"] as? String,
-              let source = preview["source"] as? [String: String],
-              let path = source["path"], HandoffRequest.supported(path),
-              let content = source["content"], !content.isEmpty,
               let prompt = preview["prompt"] as? String,
-              let task = try? JSONSerialization.jsonObject(with: Data(prompt.utf8)) as? [String: String],
-              task["TicketID"] == ticket, task["Path"] == path, task["Content"]?.utf8.elementsEqual(content.utf8) == true,
-              let blob = source["blob"], !blob.isEmpty, task["Blob"] == blob,
-              let input = source["base"], task["Base"] == input,
-              let title = task["Title"], !title.isEmpty, let description = task["Description"] else { return nil }
+              let task = try? JSONSerialization.jsonObject(with: Data(prompt.utf8)) as? [String: Any],
+              task["TicketID"] as? String == ticket, let input = task["Base"] as? String, !input.isEmpty,
+              let title = task["Title"] as? String, !title.isEmpty,
+              let description = task["Description"] as? String else { return nil }
+        var files = ""
+        let countFields: Int
+        if let sources = preview["sources"] as? [[String: String]] {
+            guard preview["source"] == nil, (2...4).contains(sources.count),
+                  let rows = task["Files"] as? [[String: String]], rows.count == sources.count,
+                  GitCodexRequest.paths(["paths": sources.compactMap { $0["path"] }])?.count == sources.count else { return nil }
+            countFields = 5
+            var bytes = 0
+            for (source, row) in zip(sources, rows) {
+                guard source.count == 4, row.count == 3, source["base"] == input,
+                      let path = source["path"], row["Path"] == path,
+                      let blob = source["blob"], !blob.isEmpty, row["Blob"] == blob,
+                      let content = source["content"], !content.isEmpty,
+                      row["Content"]?.utf8.elementsEqual(content.utf8) == true else { return nil }
+                bytes += content.utf8.count
+                guard bytes <= 32 * 1024 else { return nil }
+                files += "\n\nFile  \(path)\nInput blob  \(blob)\nFull input file\n" + content
+            }
+        } else {
+            guard preview["sources"] == nil, let source = preview["source"] as? [String: String],
+                  let path = source["path"], HandoffRequest.supported(path), task["Path"] as? String == path,
+                  let content = source["content"], !content.isEmpty,
+                  (task["Content"] as? String)?.utf8.elementsEqual(content.utf8) == true,
+                  let blob = source["blob"], !blob.isEmpty, task["Blob"] as? String == blob,
+                  source["base"] == input else { return nil }
+            countFields = 7
+            files = "\n\nFile  \(path)\nInput blob  \(blob)\nFull input file\n" + content
+        }
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         guard let expires = formatter.date(from: timestamp) ?? ISO8601DateFormatter().date(from: timestamp),
@@ -133,12 +166,13 @@ struct GitDisclosure {
             return nil
         }
         summary = "ChatGPT \(plan) · Account \(account)\n\(model) · Codex \(version)" + count
-        var text = "Ticket  \(ticket)\n\(title)\n\(description)\n\nFile  \(path)\nOriginal base  \(base)\nInput blob  \(blob)"
-        if let revision = task["RevisionOf"] {
-            guard let feedback = task["Feedback"], !feedback.isEmpty, task.count == 9 else { return nil }
+        var text = "Ticket  \(ticket)\n\(title)\n\(description)\n\nOriginal base  \(base)"
+        if let revision = task["RevisionOf"] as? String {
+            guard !revision.isEmpty, let feedback = task["Feedback"] as? String, !feedback.isEmpty,
+                  task.count == countFields + 2 else { return nil }
             text += "\nPrevious proposal  \(revision)\nPrevious commit  \(input)\nFeedback\n\(feedback)"
-        } else if input != base || task.count != 7 { return nil }
-        details = text + "\n\nInstructions\n" + instructions + "\n\nFull input file\n" + content + "\n\nExact prompt\n" + prompt
+        } else if input != base || task.count != countFields { return nil }
+        details = text + "\n\nInstructions\n" + instructions + files + "\n\nExact prompt\n" + prompt
     }
 
     func matches(_ request: GitCodexRequest) -> Bool {
@@ -149,7 +183,7 @@ struct GitDisclosure {
     @MainActor func confirm(_ window: NSWindow, _ repo: URL) async -> Bool {
         let alert = NSAlert()
         alert.messageText = "Send \(ticket) to OpenAI once?"
-        alert.informativeText = summary + "\n\nThis sends the full input file, task and instructions below. Check for secrets first. The run may use your ChatGPT allowance or incur charges. Stopping cannot undo usage. The proposed edit stays on a local Git branch."
+        alert.informativeText = summary + "\n\nThis sends every full input file, task and instructions below. Check for secrets first. The run may use your ChatGPT allowance or incur charges. Stopping cannot undo usage. The proposed edit stays on a local Git branch."
         alert.accessoryView = disclosureView("Checkout  " + repo.path + "\n\n" + details)
         alert.addButton(withTitle: "Go Back")
         alert.addButton(withTitle: "Send Once")
@@ -164,7 +198,7 @@ final class GitCodexBridge: NSObject, WKScriptMessageHandlerWithReply {
     private weak var window: NSWindow?
     private let repo: URL
     private let picker: HandoffBridge.Picker
-    private var selected: (workspace: String, ticket: String?, path: String)?
+    private var selected: (workspace: String, ticket: String?, paths: [String])?
     private var pending: GitDisclosure?
     private var updating = false
     var origin: Origin?
@@ -226,19 +260,21 @@ final class GitCodexBridge: NSObject, WKScriptMessageHandlerWithReply {
         switch request.action {
         case "select":
             selected = nil
-            guard let files = await picker(window, repo, false) else {
+            guard let files = await picker(window, repo, 4) else {
                 return ["status": 409, "body": #"{"cancelled":true,"error":"Cancelled."}"#]
             }
-            guard files.count == 1, let path = HandoffRequest.relative(files[0], to: repo) else {
-                return ["status": 400, "body": #"{"error":"Choose a supported source file in this checkout."}"#]
+            let paths = files.compactMap { HandoffRequest.relative($0, to: repo) }
+            let values: [String: Any] = paths.count == 1 ? ["path": paths[0]] : ["paths": paths]
+            guard paths.count == files.count, GitCodexRequest.paths(values) == paths else {
+                return ["status": 400, "body": #"{"error":"Choose 1 to 4 different supported source files in this checkout."}"#]
             }
-            selected = (request.workspaceID, request.path == "/api/tickets/select" ? nil : request.ticket, path)
-            let data = try JSONSerialization.data(withJSONObject: ["path": path])
+            selected = (request.workspaceID, request.path == "/api/tickets/select" ? nil : request.ticket, paths)
+            let data = try JSONSerialization.data(withJSONObject: values)
             return ["status": 200, "body": String(decoding: data, as: UTF8.self)]
         case "tickets", "edit":
             guard let selected, selected.workspace == request.workspaceID,
                   selected.ticket == (request.action == "edit" ? request.ticket : nil),
-                  selected.path == fields?["path"] as? String else { throw Failure.stale }
+                  let fields, selected.paths == GitCodexRequest.paths(fields) else { throw Failure.stale }
             self.selected = nil
         case "share":
             guard let probe = GitCodexRequest(["path": "/api/state", "workspaceID": request.workspaceID, "body": NSNull()]) else {

@@ -1,7 +1,8 @@
 import Cocoa
 import WebKit
 
-// Closing a checkout invalidates its own bridges and stops only its helper.
+// Secondary windows each own a helper. A restored copy never installs
+// checkout bridges or receives an owner key.
 @MainActor
 final class Checkout: NSObject, NSWindowDelegate, WKNavigationDelegate {
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760),
@@ -12,6 +13,8 @@ final class Checkout: NSObject, NSWindowDelegate, WKNavigationDelegate {
     private let finished: () -> Void
     private var origin: Origin?
     private var privateReview = false
+    private var restored = false
+    private var draft: DraftBridge?
     private var handoff: HandoffBridge?
     private var codexBridge: GitCodexBridge?
     var usesCodex: Bool { codexBridge != nil }
@@ -27,16 +30,37 @@ final class Checkout: NSObject, NSWindowDelegate, WKNavigationDelegate {
         window.center()
     }
 
+    func startRestored(home: URL, folder: URL) {
+        restored = true
+        window.title = "Restored Copy — " + folder.lastPathComponent
+        message("Opening the restored copy offline…")
+        process.arguments = ["-desktop", "-listen", "127.0.0.1:0", "-data", folder.path]
+        launch(home: home) {}
+    }
+
     func start(home: URL, repo: URL, picker: HandoffBridge.Picker?, jobs: Int, codex: CodexSession?) {
         window.title = "Git Review — " + repo.lastPathComponent
         message("Opening Git review…")
-        show()
-        process.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/workngn")
         process.arguments = ["-desktop", "-desktop-handoff", "-listen", "127.0.0.1:0", "-repo", repo.path, "-local-jobs", String(jobs)]
         if let codex {
             let profile = home.appendingPathComponent("Library/Application Support/workngn-next/mac-codex")
             process.arguments! += ["-desktop-git-codex", "-codex-bin", codex.executable.path, "-codex-home", profile.path] + codex.arguments
         }
+        launch(home: home) {
+            let owner = try Owner(process: process, input: control.fileHandleForWriting, scope: .handoff)
+            let bridge = HandoffBridge(owner: owner, window: window, repo: repo, picker: picker)
+            handoff = bridge
+            draft = DraftBridge(owner: owner, window: window, home: home, repo: repo)
+            if let codex {
+                let edits = try Owner(process: process, input: control.fileHandleForWriting, scope: .gitCodex)
+                codexBridge = GitCodexBridge(owner: edits, window: window, repo: repo, picker: bridge.picker, limit: codex.limit)
+            }
+        }
+    }
+
+    private func launch(home: URL, connect: () throws -> Void) {
+        show()
+        process.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/workngn")
         process.environment = ["HOME": home.path, "PATH": "/usr/bin:/bin"]
         process.currentDirectoryURL = Bundle.main.bundleURL
         let output = Pipe()
@@ -55,15 +79,7 @@ final class Checkout: NSObject, NSWindowDelegate, WKNavigationDelegate {
             fail("The local helper could not start. Check the app bundle.")
             return
         }
-        do {
-            let owner = try Owner(process: process, input: control.fileHandleForWriting, scope: .handoff)
-            let bridge = HandoffBridge(owner: owner, window: window, repo: repo, picker: picker)
-            handoff = bridge
-            if let codex {
-                let edits = try Owner(process: process, input: control.fileHandleForWriting, scope: .gitCodex)
-                codexBridge = GitCodexBridge(owner: edits, window: window, repo: repo, picker: bridge.picker, limit: codex.limit)
-            }
-        } catch {
+        do { try connect() } catch {
             fail("Couldn’t open a private connection. Close this window and reopen the checkout.")
             return
         }
@@ -106,6 +122,10 @@ final class Checkout: NSObject, NSWindowDelegate, WKNavigationDelegate {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+        if privateReview, let draft {
+            draft.origin = origin
+            configuration.userContentController.addScriptMessageHandler(draft, contentWorld: .page, name: "workngnDraft")
+        }
         if privateReview, let handoff {
             handoff.origin = origin
             configuration.userContentController.addScriptMessageHandler(handoff, contentWorld: .page, name: "workngnHandoff")
@@ -141,7 +161,7 @@ final class Checkout: NSObject, NSWindowDelegate, WKNavigationDelegate {
     private func fail(_ text: String) {
         guard !stopped else { return }
         stop()
-        message(text, close: true)
+        message(restored ? "Couldn’t open or keep this restored copy running. Close any other copy using this folder and verify the backup before trying again." : text, close: true)
     }
 
     private func stop() {
@@ -149,6 +169,8 @@ final class Checkout: NSObject, NSWindowDelegate, WKNavigationDelegate {
         stopped = true
         codexBridge?.invalidate()
         codexBridge = nil
+        draft?.cancel()
+        draft = nil
         handoff?.invalidate()
         handoff = nil
         origin = nil
@@ -173,6 +195,7 @@ final class Checkout: NSObject, NSWindowDelegate, WKNavigationDelegate {
 
     private func permits(_ url: URL?) -> Bool {
         guard let origin, process.isRunning, let url else { return false }
+        if restored { return origin.permits(url) }
         let project = origin.url.absoluteString + "workspace/"
         return origin.permits(url) || url.absoluteString == project || url.absoluteString.hasPrefix(project + "#")
     }
@@ -190,6 +213,7 @@ final class Checkout: NSObject, NSWindowDelegate, WKNavigationDelegate {
         }
         web.navigationDelegate = nil
         decisionHandler(.cancel)
+        draft?.cancel()
         handoff?.forgetSelection()
         codexBridge?.forgetSelection()
         display(url)

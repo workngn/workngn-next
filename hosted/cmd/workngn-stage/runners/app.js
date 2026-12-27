@@ -203,16 +203,41 @@ function showTask(card, target, task) {
   const messages = {
     offered:"Waiting for local approval", authorized:"Waiting for the checklist",
     review:"Review checklist", reviewed:"Reviewed", discarded:"Discarded",
-    denied:"The operator declined", expired:"Request expired", stale:"The ticket changed"
+    saved:"Saved to ticket", denied:"The operator declined", expired:"Request expired", stale:"The ticket changed"
   };
   const panel = node("section", "");
   card.append(panel);
   panel.append(node("h3", messages[task.status] || "Unavailable"));
+  if (task.status === "saved") {
+    panel.append(node("p", "The checklist is in the ticket’s saved history. Reload the ticket to see it. Disconnecting keeps the saved copy."));
+    return;
+  }
   if (!task.body) {
     panel.append(node("p", "The ticket is unchanged by this request. Reconnect for another checklist."));
     return;
   }
   panel.append(details(task.ticketID, task.version, task.body));
+  if (task.status === "reviewed") {
+    const save = taskButton("Save to ticket", async () => {
+      if (!agree.checked) return;
+      await post("runners/save", {...target, requestID:task.id, ticketID:task.ticketID,
+        version:task.version, result:task.result, decision:"save-to-ticket"});
+      await refresh();
+    }, true);
+    save.disabled = true;
+    const label = node("label", "");
+    label.className = "consent";
+    const agree = document.createElement("input");
+    agree.type = "checkbox";
+    agree.onchange = () => { save.disabled = !agree.checked; };
+    label.append(agree, document.createTextNode("Share this checklist with everyone who can read this ticket, now or later."));
+    panel.append(node("h4", "Reviewed checklist"), node("pre", literal(task.result)),
+      node("p", "Private until saved. Decide before " + new Date(task.until).toLocaleTimeString() +
+        " or revoke the connection to discard it."),
+      node("p", "The first save records the workspace owner and time. This copy stays in ticket history after edits and disconnects. No channel post or ticket text changes."),
+      label, save);
+    return;
+  }
   if (task.status !== "review") {
     panel.append(node("p", "Refresh status after the local decision. To cancel now, revoke this connection."));
     return;

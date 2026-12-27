@@ -58,8 +58,9 @@ func describe(ctx context.Context, repo string) (project, error) {
 }
 
 type ticket struct {
-	Origin  *reviewOrigin `json:"reviewOrigin,omitempty"`
-	Handoff *fileBinding  `json:"handoff,omitempty"`
+	Files   *[]runner.EditFile `json:"files,omitempty"`
+	Origin  *reviewOrigin      `json:"reviewOrigin,omitempty"`
+	Handoff *fileBinding       `json:"handoff,omitempty"`
 
 	AgentID        string `json:"agentID,omitempty"`
 	LocalRunID     string `json:"localRunID,omitempty"`
@@ -329,7 +330,7 @@ func (a *app) load() error {
 			}
 			continue
 		}
-		if t.Edit && (t.Provider != "codex" || t.Path == "" || t.Base == "" || t.Blob == "" || t.Patch != "") || !t.Edit && (t.Path != "" || t.Blob != "") {
+		if t.Edit && (t.Provider != "codex" || t.Files == nil && (t.Path == "" || t.Blob == "") || t.Base == "" || t.Patch != "") || !t.Edit && (t.Path != "" || t.Blob != "") {
 			return errors.New("invalid source ticket in project history")
 		}
 		switch t.Status {
@@ -427,7 +428,7 @@ func (a *app) replaceSnapshot(target string, last *os.FileInfo, payload any, pub
 
 func (t ticket) verify(ctx context.Context, repo string, requireBranch bool) error {
 	if t.Edit {
-		_, err := runner.EditPatch(ctx, repo, t.ID, t.Path, t.Base, t.Commit, requireBranch)
+		_, err := t.editPatch(ctx, repo, requireBranch)
 		return err
 	}
 	if t.Provider == "codex" {
@@ -489,14 +490,14 @@ func (a *app) snapshot(ctx context.Context, p project, unlocked bool) any {
 		}
 		if t.Edit && (t.Status == "review" || t.Status == "accepted") {
 			var err error
-			t.Patch, err = runner.EditPatch(ctx, a.repo, t.ID, t.Path, t.Base, t.Commit, false)
+			t.Patch, err = t.editPatch(ctx, a.repo, false)
 			if err != nil {
 				t.Patch = ""
 				t.Log = "Could not verify the source change. Check the local Git history."
 			}
 		}
 		view := publishedTicketView{ticket: t, Review: review}
-		if unlocked && t.Status == "accepted" && (!t.Edit || (owner && t.Patch != "")) {
+		if unlocked && t.Files == nil && t.Status == "accepted" && (!t.Edit || (owner && t.Patch != "")) {
 			result, err := publish.ReadReceipt(a.root, t.ID, t.Commit)
 			if err == nil {
 				view.Receipt = &result
