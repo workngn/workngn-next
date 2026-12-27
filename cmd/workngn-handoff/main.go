@@ -73,10 +73,17 @@ func run(ctx context.Context, args []string, in io.Reader, out io.Writer) error 
 		if err != nil {
 			return err
 		}
-		fmt.Fprintln(out, r.Log)
-		fmt.Fprintln(out, "Manual handoff", h.TicketID, "from", r.Base)
-		fmt.Fprint(out, r.Patch)
-		fmt.Fprintln(out, "To record local approval, use accept with the same flags and -commit", r.Commit)
+		// Keep approval instructions separate until the entire diff is written.
+		for _, part := range []string{
+			fmt.Sprintln(r.Log),
+			fmt.Sprintln("Manual handoff", h.TicketID, "from", r.Base),
+			r.Patch,
+			fmt.Sprintln("To record local approval, use accept with the same flags and -commit", r.Commit),
+		} {
+			if n, err := io.WriteString(out, part); err != nil || n != len(part) {
+				return errors.New("review output incomplete. Check the output destination and retry review with the same inputs")
+			}
+		}
 	case "accept":
 		if err := h.Accept(ctx, *commit); err != nil {
 			return err

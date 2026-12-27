@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +13,22 @@ import (
 	"testing"
 	"time"
 )
+
+// Fail once, so an attempted approval hint after the error would be visible.
+type partialReview struct {
+	output bytes.Buffer
+	stopAt string
+	failed bool
+}
+
+func (w *partialReview) Write(p []byte) (int, error) {
+	if i := bytes.Index(p, []byte(w.stopAt)); i >= 0 && !w.failed {
+		w.failed = true
+		n, _ := w.output.Write(p[:i+1])
+		return n, io.ErrShortWrite
+	}
+	return w.output.Write(p)
+}
 
 func TestOwnerWorkflow(t *testing.T) {
 	repo, bin := t.TempDir(), t.TempDir()
@@ -63,6 +80,14 @@ func TestOwnerWorkflow(t *testing.T) {
 		}
 	}
 	checkPending()
+	for _, stopAt := range []string{"Manual handoff", "diff --git"} {
+		w := &partialReview{stopAt: stopAt}
+		err := run(t.Context(), append([]string{"review"}, args...), strings.NewReader(""), w)
+		if !w.failed || err == nil || !strings.Contains(err.Error(), "retry review") || strings.Contains(w.output.String(), "-commit") {
+			t.Errorf("incomplete output at %q must stop before approval and explain how to retry", stopAt)
+		}
+		checkPending()
+	}
 	call("review", "")
 	checkPending()
 	if !strings.Contains(out.String(), "+"+replacement) || !strings.Contains(out.String(), "No newline at end of file") {
