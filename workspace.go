@@ -20,11 +20,12 @@ import (
 // Personal work and checkout-specific conversations never share a file or
 // reference ticket history, repository contents, receipts or provider state.
 type workspaceStore struct {
-	pending *checklistApproval
-	mu      sync.Mutex
-	path    string
-	last    os.FileInfo
-	data    workspaceData
+	revision uint64
+	pending  *checklistApproval
+	mu       sync.Mutex
+	path     string
+	last     os.FileInfo
+	data     workspaceData
 }
 
 type workspaceData struct {
@@ -129,8 +130,12 @@ func (a *app) openWorkspace() error {
 
 func (a *app) workspaceState(w http.ResponseWriter, r *http.Request) {
 	a.workspace.mu.Lock()
-	data := a.workspace.data
+	data, revision := a.workspace.data, a.workspace.revision
 	a.workspace.mu.Unlock()
+	if r.URL.Query().Has("changes") {
+		writeJSON(w, 200, map[string]any{"workspaceID": a.workspaceID, "revision": revision})
+		return
+	}
 	a.writeWorkspace(w, r, data)
 }
 

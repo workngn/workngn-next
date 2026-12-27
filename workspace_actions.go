@@ -28,7 +28,9 @@ func (a *app) workspaceChange(w http.ResponseWriter, r *http.Request) {
 	if kind == "items" && id == "" {
 		allowed = append(allowed, "messageID", "projectID")
 	} else if kind == "items" {
-		allowed = append(allowed, "expectedAssigneeID", "expectedStatus")
+		allowed = append(allowed, "expectedAssigneeID", "expectedStatus", "expectedTitle", "expectedDescription", "expectedPriority")
+	} else if kind == "agents" && id != "" {
+		allowed = append(allowed, "expectedName", "expectedRole", "expectedProvider", "expectedInstructions")
 	}
 	in := make(map[string]string)
 	for key, value := range fields {
@@ -46,19 +48,10 @@ func (a *app) workspaceChange(w http.ResponseWriter, r *http.Request) {
 	ws := &a.workspace
 	ws.mu.Lock()
 	next := ws.data
-	if kind == "items" && id != "" {
-		for _, item := range next.Items {
-			if item.ID != id {
-				continue
-			}
-			assignee, status := fields["expectedAssigneeID"], fields["expectedStatus"]
-			if (assignee != nil && *assignee != item.AssigneeID) || (status != nil && *status != item.Status) {
-				ws.mu.Unlock()
-				problem(w, 409, "The work item changed. Refresh before assigning it again.")
-				return
-			}
-			break
-		}
+	if !next.matchesEditor(kind, id, in) {
+		ws.mu.Unlock()
+		problem(w, 409, "This record changed in another window. Copy your edits, then close and reopen the editor.")
+		return
 	}
 	created, found := next.apply(kind, id, in)
 	if !found {
@@ -81,6 +74,35 @@ func (a *app) workspaceChange(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Created-ID", created)
 	}
 	a.writeWorkspace(w, r, next)
+}
+
+// Check the fields the editor saw while holding the same lock as the write.
+// A quick assignment only depends on assignee and status.
+func (w workspaceData) matchesEditor(kind, id string, in map[string]string) bool {
+	if id == "" {
+		return true
+	}
+	matches := func(key, actual string) bool {
+		expected, ok := in[key]
+		return !ok || expected == actual
+	}
+	switch kind {
+	case "items":
+		for _, t := range w.Items {
+			if t.ID == id {
+				return matches("expectedAssigneeID", t.AssigneeID) && matches("expectedStatus", t.Status) &&
+					matches("expectedTitle", t.Title) && matches("expectedDescription", t.Description) && matches("expectedPriority", t.Priority)
+			}
+		}
+	case "agents":
+		for _, a := range w.Agents {
+			if a.ID == id {
+				return matches("expectedName", a.Name) && matches("expectedRole", a.Role) &&
+					matches("expectedProvider", a.Provider) && matches("expectedInstructions", a.Instructions)
+			}
+		}
+	}
+	return true
 }
 
 // Snapshots are immutable once published. Copy just the changed collection

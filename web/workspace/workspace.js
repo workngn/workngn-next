@@ -1,3 +1,4 @@
+import { watchWorkspace, updateHistory } from "./live.js";
 import { personalSession } from "./task-request.js";
 import { setupTasks } from "./tasks.js";
 import { setupChecklists } from "./checklists.js";
@@ -10,7 +11,7 @@ const view = $("#view");
 const agents = $("#agents-panel");
 const modal = $("body > dialog");
 const drafts = new Map();
-const { exchange, takeConnection } = personalSession();
+const { exchange, takeConnection, changes } = personalSession();
 let state, project, busy = false;
 let board = false;
 
@@ -61,9 +62,17 @@ const context = {
 setupChecklists({ view, modal, context, request, error });
 const observeTask = setupTasks({ view, modal, context, request, exchange, error, render, blocked: () => busy });
 
-function render() {
+watchWorkspace({
+  state: () => state, busy: () => busy, changes,
+  apply(next) {
+    state = next;
+    render(true);
+  },
+});
+
+function render(live = false) {
   if (!state) return;
-  error();
+  if (!live) error();
   let [page, id, layout] = location.hash.slice(1).split("/");
   if (!page || page === "start") {
     page = state.channels.length ? "channel" : "start";
@@ -106,7 +115,7 @@ function render() {
   const sameTask = item && view.querySelector(".task")?.dataset.item === item.id;
   const scroll = sameTask ? view.scrollTop : 0;
   const stopFocused = sameTask && document.activeElement.dataset.task === "cancel";
-  view.innerHTML = body || "";
+  if (!live || !updateHistory(view, body)) view.innerHTML = body || "";
   view.scrollTop = scroll;
   if (stopFocused) ($('[data-task="cancel"]') || $("#task-title"))?.focus();
   const history = $(".history");
@@ -154,6 +163,9 @@ async function save(form) {
     if (!Object.keys(values).length) return modal.close();
     values.expectedAssigneeID = previous.assigneeID;
     values.expectedStatus = previous.status;
+    values.expectedTitle = previous.title;
+    values.expectedDescription = previous.description;
+    values.expectedPriority = previous.priority;
   }
   error();
   const route = location.hash;

@@ -65,6 +65,12 @@ function editor(panel, context, agent) {
     }
     save.disabled = cancel.disabled = true;
     try {
+      if (agent) {
+        values.expectedName = agent.name;
+        values.expectedRole = agent.role;
+        values.expectedProvider = agent.provider;
+        values.expectedInstructions = agent.instructions;
+      }
       const path = "/api/workspace/agents" + (agent ? "/" + encodeURIComponent(agent.id) : "");
       const id = await context.post(path, values);
       dialog.close();
@@ -167,6 +173,7 @@ export function renderAgents(panel, context) {
       renderAgents(panel, context);
       panel.querySelector(".agent-title").focus();
     }, "agent-entry");
+    entry.dataset.agent = agent.id;
     entry.append(avatar(agent), node("span", "", node("strong", "", agent.name), node("span", "agent-muted", agent.role)));
     if (current === agent) entry.setAttribute("aria-current", "true");
     list.append(entry);

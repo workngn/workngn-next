@@ -50,6 +50,7 @@ export function personalSession() {
     if (!next.workspaceID || (workspaceID && next.workspaceID !== workspaceID)) {
       owner = undefined;
       stale = new Error("Workngn restarted. Copy your drafts, then reload to reopen the workspace.");
+      stale.name = "WorkspaceChanged";
       throw stale;
     }
     workspaceID = next.workspaceID;
@@ -90,5 +91,15 @@ export function personalSession() {
     if (stale) throw stale;
     return send(path, payload, owner);
   }
-  return { exchange, takeConnection };
+  async function changes(revision, canApply = () => true) {
+    if (stale) throw stale;
+    if (!workspaceID || connection) return;
+    // Probe without the owner key. Never unlock or consume a pending link here.
+    const { next } = await send("/api/workspace?changes");
+    if (!Number.isSafeInteger(next.revision)) throw new Error("Missing workspace revision.");
+    if (stale || connection || next.revision === revision || !canApply()) return;
+    const snapshot = await send("/api/workspace", undefined, owner);
+    return { revision: next.revision, next: snapshot.next };
+  }
+  return { exchange, takeConnection, changes };
 }

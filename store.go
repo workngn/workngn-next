@@ -346,6 +346,11 @@ func (a *app) replaceSnapshot(target string, last *os.FileInfo, payload any, pub
 	}
 	*last = nextInfo
 	publish()
+	// All personal and checkout workspace snapshots publish under workspace.mu.
+	// Revision numbers only have meaning within this server's workspaceID.
+	if last == &a.workspace.last {
+		a.workspace.revision++
+	}
 	return a.dir.Sync()
 }
 
