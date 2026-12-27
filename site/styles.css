@@ -51,13 +51,13 @@ main > .wrap section { padding-block: clamp(58px, 7vw, 100px); border-bottom: 1p
 h2 { font-weight: 680; font-size: clamp(32px,3.3vw,47px); line-height: 1.09; letter-spacing: -.038em; text-wrap: balance }
 h3 { font-size: 21px; font-weight: 635; letter-spacing: -.03em }
 h2 + p, .terminal ~ p, .more { margin-top: 19px }
-p a, .more { color: var(--ink); font-weight: 600; text-underline-offset: 4px; text-decoration: underline; text-decoration-color: #ff936d }
+p a, dd a, dt a, .more { color: var(--ink); font-weight: 600; text-underline-offset: 4px; text-decoration: underline; text-decoration-color: #ff936d }
 .more { display: inline-block }
 .terminal { border-radius: 15px; background: var(--ink); color: #fff; font-size: 14px; overflow: hidden; box-shadow: 0 6px 16px #25242a14 }
 .terminal > div { padding: 13px 20px; border-bottom: 1px solid #45464a; justify-content: space-between; color: #d7d8d9; font-size: 13px }
 button { font: inherit; color: white; background: #36373a; border: 1px solid #545558; border-radius: 6px; padding: 4px 10px; cursor: pointer }
 button:hover { background: #51545b }
-pre { padding: 21px; overflow: auto; line-height: 2; color: #ffe1d2 }
+pre { padding: 21px; white-space: pre-wrap; word-break: break-all; overflow: auto; line-height: 2; color: #ffe1d2 }
 pre:focus-visible { outline-offset: -5px }
 ol { list-style: none; counter-reset: step; padding: 0; display: grid; grid-template-columns: repeat(3,1fr); gap: 5%; margin-top: 40px }
 li { counter-increment: step }
@@ -69,6 +69,13 @@ dt:first-child span { color: #116648; background: #def6eb }
 dd + dt, details + details { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 20px }
 summary { font-weight: 600; cursor: pointer }
 footer { padding-block: 32px }
+#codex ol { grid-template-columns: minmax(0, 1fr); gap: 24px; margin: 0 }
+#codex li { position: relative; padding-left: 56px }
+#codex li::before { position: absolute; left: 0 }
+#codex li p { margin-top: 4px }
+#changes dt a { font-weight: 640 }
+#status dt span { flex-shrink: 0 }
+p code { overflow-wrap: anywhere }
 @media (max-width: 1050px) {
   .hero::after { background-size: 100% auto; background-position: center 65px }
   .split { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 5% }
@@ -103,4 +110,5 @@ footer { padding-block: 32px }
   .buttons a { padding-inline: 9px }
   .brand { font-size: 19px; gap: 6px }
   .github { padding: 6px 11px }
+  header nav { font-size: 12px; gap: 5px }
 }

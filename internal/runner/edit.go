@@ -15,6 +15,10 @@ import (
 // RecordEdit accepts only a complete replacement for the file the owner
 // selected. Neither a filename nor a patch command comes from the model.
 func RecordEdit(ctx context.Context, repo, ticketID string, source Source, replacement string) (Result, error) {
+	return recordEdit(ctx, repo, ticketID, source, replacement, "Codex")
+}
+
+func recordEdit(ctx context.Context, repo, ticketID string, source Source, replacement, origin string) (Result, error) {
 	if !ticket.MatchString(ticketID) || !sourceText(replacement) || source.Content == replacement {
 		return Result{}, errors.New("the replacement must be different, non-sensitive UTF-8 source of up to 32 KiB")
 	}
@@ -49,7 +53,7 @@ func RecordEdit(ctx context.Context, repo, ticketID string, source Source, repla
 	var suffix [8]byte
 	rand.Read(suffix[:])
 	branch := fmt.Sprintf("workngn/%s-%x", ticketID, suffix)
-	message := editMessage(ticketID, source.Path, branch, patch)
+	message := editMessage(ticketID, source.Path, branch, patch, origin)
 	commit, err := p.git(message+"\n", "commit-tree", tree, "-p", source.Base)
 	if err != nil || !oid.MatchString(commit) {
 		return Result{}, errors.New("cannot create the proposed commit")
@@ -63,8 +67,8 @@ func RecordEdit(ctx context.Context, repo, ticketID string, source Source, repla
 	return Result{Base: source.Base, Commit: commit, Patch: patch, Log: "Proposed an edit to " + source.Path + " on local branch " + branch + ". Review the diff before accepting. The checkout is unchanged."}, nil
 }
 
-func editMessage(id, path, branch, patch string) string {
-	return fmt.Sprintf("Edit %s for %s\n\nSource: Codex\nBranch: %s\nPatch: %x", path, id, branch, sha256.Sum256([]byte(patch)))
+func editMessage(id, path, branch, patch, origin string) string {
+	return fmt.Sprintf("Edit %s for %s\n\nSource: %s\nBranch: %s\nPatch: %x", path, id, origin, branch, sha256.Sum256([]byte(patch)))
 }
 
 var errEdit = errors.New("the reviewed source change or its revision no longer matches")
@@ -83,6 +87,10 @@ func (p *project) checkedPatch(before Source, after, blob string) (string, error
 // of the project's source in the ordinary ticket history. Historical review
 // works after a branch moves. Acceptance also checks its tip and the checkout.
 func EditPatch(ctx context.Context, repo, ticketID, path, base, commit string, requireBranch bool) (string, error) {
+	return editPatch(ctx, repo, ticketID, path, base, commit, requireBranch, "Codex")
+}
+
+func editPatch(ctx context.Context, repo, ticketID, path, base, commit string, requireBranch bool, origin string) (string, error) {
 	if !eligible(path) || !ticket.MatchString(ticketID) || !oid.MatchString(base) || !oid.MatchString(commit) || len(base) != len(commit) || base == commit {
 		return "", errEdit
 	}
@@ -115,7 +123,7 @@ func EditPatch(ctx context.Context, repo, ticketID, path, base, commit string, r
 		return "", errEdit
 	}
 	patch, err := p.checkedPatch(before, commit, after.Blob)
-	if err != nil || message != editMessage(ticketID, path, branch, patch) {
+	if err != nil || message != editMessage(ticketID, path, branch, patch, origin) {
 		return "", errEdit
 	}
 	if requireBranch {

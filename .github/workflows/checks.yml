@@ -28,3 +28,41 @@ jobs:
       - run: go vet ./...
       - run: go test -race -count=1 ./...
       - run: go build -o "$RUNNER_TEMP/workngn" .
+
+  hosted:
+    name: Hosted ticket storage
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: hosted
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: hosted/go.mod
+          cache: false
+      - name: Select installed PostgreSQL tools
+        run: |
+          bindir="$(pg_config --bindir)"
+          test -x "$bindir/initdb"
+          "$bindir/postgres" --version
+          echo "$bindir" >> "$GITHUB_PATH"
+      - run: go mod download
+      - run: go mod verify
+      - run: go vet ./...
+      - run: go test -race -count=1 ./...
+
+  web:
+    name: Web disclosure
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Verify disclosure before approval
+        if: hashFiles('web/_tests/*.cjs') != ''
+        run: node --test web/_tests/*.cjs

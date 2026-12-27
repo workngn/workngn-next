@@ -3,6 +3,7 @@ package providers
 import (
 	"context"
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -244,5 +245,46 @@ func TestProfileIdentity(t *testing.T) {
 	}
 	if err := c.Init(repo); err == nil {
 		t.Fatal("adopted different profile version")
+	}
+}
+
+func TestEditScope(t *testing.T) {
+	c := fixture(t)
+	ctx := t.Context()
+	input := Edit{Brief: ticket, Path: "web/layout.css", Base: strings.Repeat("a", 40), Blob: strings.Repeat("b", 40), Content: ".ticket { min-width: 480px; }\n"}
+	p, err := c.PrepareEdit(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	approval := Consent{Scope: p.Scope, Approved: true}
+	if _, err := c.Generate(ctx, ticket, approval); err == nil {
+		t.Fatal("used edit consent for a brief")
+	}
+	for _, change := range []func(*Edit){
+		func(e *Edit) { e.Path = "web/other.css" },
+		func(e *Edit) { e.Base = e.Blob },
+		func(e *Edit) { e.Blob = e.Base },
+		func(e *Edit) { e.Content += "\n" },
+		func(e *Edit) { e.Description = "new task" },
+	} {
+		altered := input
+		change(&altered)
+		if _, err := c.GenerateEdit(ctx, altered, approval); err == nil {
+			t.Fatal("used consent after changing the edit")
+		}
+	}
+	if _, err := os.Stat(filepath.Join(c.Home, "called")); !os.IsNotExist(err) {
+		t.Fatal("sent source before consent")
+	}
+	expected, _ := json.Marshal(p.Prompt)
+	if err := os.WriteFile(filepath.Join(c.Home, "expected"), expected, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(c.Home, "testcase"), []byte("edit"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	text, err := c.GenerateEdit(ctx, input, approval)
+	if err != nil || text != ".ticket { min-width: 0; overflow-wrap: anywhere; }\n" {
+		t.Fatal("prompt or replacement changed", err)
 	}
 }

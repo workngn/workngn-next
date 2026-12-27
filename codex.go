@@ -112,11 +112,15 @@ func login(cli providers.Codex) error {
 func (a *app) launchLink(authority string) error {
 	tty, err := os.OpenFile("/dev/tty", os.O_WRONLY, 0)
 	if err != nil {
-		return errors.New("start Workngn with Codex in an interactive terminal")
+		return errors.New("start Workngn in an interactive terminal to get a private link")
 	}
 	defer tty.Close()
+	access := "Codex"
+	if a.receiptsOnly {
+		access = "saved GitHub results only"
+	}
 	code := a.newLaunch()
-	_, err = fmt.Fprintf(tty, "Open this private link once within five minutes to enable Codex in this browser session. Do not share it.\nhttp://%s/#connect=%s\n", authority, code)
+	_, err = fmt.Fprintf(tty, "Open this private link once within five minutes to enable %s in this browser session. Do not share it.\nhttp://%s/#connect=%s\n", access, authority, code)
 	return err
 }
 
@@ -136,6 +140,10 @@ func ownerKey(r *http.Request) [32]byte {
 }
 
 func (a *app) owner(r *http.Request) bool {
+	return !a.receiptsOnly && a.unlocked(r)
+}
+
+func (a *app) unlocked(r *http.Request) bool {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	return a.codex.owner != [32]byte{} && a.codex.owner == ownerKey(r)
