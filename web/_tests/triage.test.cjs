@@ -49,3 +49,33 @@ test("board and list count matching tickets only in this project", () => {
   assert.match(board, /Review<\/span><span class="count">2/);
   assert.match(board, /Done<\/span><span class="count">0/);
 });
+
+test("subtask filters combine with search, assignment, priority and status across plans", () => {
+  const planned = {
+    ...state,
+    items: [...state.items, { ...item, id:"WNG-6" }, { ...item, id:"WNG-7" }],
+    plans: [
+      {parentID:"WNG-1", tasks:[{itemID:"WNG-2", dependsOn:[]}, {itemID:"WNG-3", dependsOn:[]},
+        {itemID:"WNG-6", dependsOn:["WNG-2","WNG-3"]}]},
+      {parentID:"WNG-4", tasks:[{itemID:"WNG-7", dependsOn:[]}]},
+    ],
+  };
+  const all = { query:"roses", assignee:"A-1", priority:"high", status:"review" };
+  for (const board of [true, false]) {
+    const view = filters => String(tickets(planned, project, board, filters));
+    assert.doesNotMatch(String(tickets(state, project, board)), /ticket-readiness|class="task-links"/);
+    assert.match(view({readiness:"ready"}), /2 of 6 tickets/);
+    const waiting = view({...all,readiness:"waiting"});
+    assert.match(waiting,/1 of 6 tickets/);
+    assert.match(waiting,/class="ticket" href="#item\/WNG-6"/);
+    assert.match(waiting,/Waiting on/);
+    assert.match(waiting,/href="#item\/WNG-2"/);
+    assert.match(waiting,/href="#item\/WNG-1"/);
+    assert.doesNotMatch(waiting,/href="#item\/WNG-[347]"/);
+    const ready = view({...all,readiness:"ready"});
+    assert.match(ready,/1 of 6 tickets/);
+    assert.match(ready,/class="ticket" href="#item\/WNG-7"/);
+    assert.match(ready,/href="#item\/WNG-4"/);
+    assert.match(view({readiness:"ready",status:"done"}), /0 of 6 tickets/);
+  }
+});

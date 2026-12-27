@@ -22,7 +22,7 @@ Create a project and post “Choose a venue” in **#general**. Reply in the thr
 
 To try the offline tool, open the linked ticket, choose messages under **Local checklist**, preview the selection and approve creation. Review and accept the checklist. Sharing it with the original thread is optional.
 
-To turn a checklist into tickets, choose **From accepted checklist** under **Plan subtasks**. You can also **Start blank plan**. Edit up to 20 tasks, assign them and choose dependencies before selecting **Create subtasks**. Dependencies are fixed after saving. Track progress on the parent ticket. No assignment runs a tool.
+To turn a checklist into tickets, choose **From accepted checklist** under **Plan subtasks**. You can also **Start blank plan**. Edit up to 20 tasks, assign them and choose dependencies before selecting **Create subtasks**. Dependencies are fixed after saving. Track progress on the parent ticket. In **Board** or **List**, filter **Subtasks** by **Ready** or **Waiting**. Follow a blocker link to see which ticket needs to finish. **Agents** shows the same links under **Assigned tickets**. No assignment runs a tool.
 
 **Codex is optional.** This command starts the offline browser workspace. The Mac app starts offline too and offers **Agents → Set up Codex**. Quit one before opening the other. They share the default personal data folder. For a supported CLI and dedicated profile, follow the [owner setup guide](https://github.com/workngn/workngn-next/blob/main/docs/codex.md) matching your build. A personal request sends approved task and profile text, optional messages and revision context to OpenAI. It may use plan allowance or credits and incur charges. Never share the private terminal link.
 
