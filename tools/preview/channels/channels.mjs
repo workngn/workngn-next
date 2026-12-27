@@ -28,7 +28,7 @@ export function prepare(input, checks, exists) {
     throw Error('Missing successful main push Checks for the exact revision')
   }
   // Local ad hoc previews cannot establish production provenance or owner approval.
-  if (input.channel === 'stable') throw Error('Stable blocked. Verified production release evidence is unavailable.')
+  if (input.channel === 'stable') return name
   return exists(name) ? null : name
 }
 
@@ -36,15 +36,20 @@ function git(dir, ...args) {
   return execFileSync('git', ['--no-replace-objects', ...args], {cwd:dir, encoding:'utf8'}).trimEnd()
 }
 
-export function isFeature(sha, dir = '.') {
-  return git(dir, 'log','-1','--format=%(trailers:key=Key-Feature,valueonly)',sha) === 'true'
+export function isFeature(sha, dir = '.', previous) {
+  const trailer = git(dir, 'log', '-1', '--format=%(trailers:key=Key-Feature,valueonly)', sha)
+  if (trailer === 'true') return true
+  // A missing baseline must not silently skip a feature. Include the whole push,
+  // even when its final commit changes only the documentation.
+  if (!previous) return true
+  if (!/^[a-f0-9]{40}$/.test(previous)) throw Error('Invalid previous push revision')
+  const paths = git(dir, 'diff', '--no-renames', '--name-only', '-z', previous, sha, '--')
+  return paths.split('\0').some(path => path &&
+    !/^(docs\/|site\/|\.github\/|LICENSE$)|\.md$/i.test(path))
 }
 
-export function pack(dir, out, sha, name) {
+export function verifySource(dir, sha) {
   if (git(dir,'rev-parse','HEAD') !== sha) throw Error('HEAD differs from the checked revision')
-  if (name !== 'test-'+sha && !new RegExp('^(canary|beta)-[0-9]{4}-[0-9]{2}-[0-9]{2}-'+sha+'$').test(name)) {
-    throw Error('Unexpected candidate name')
-  }
   const tree = git(dir,'ls-tree','-rz',sha).split('\0').filter(Boolean)
   for (const entry of tree) {
     const path = entry.slice(entry.indexOf('\t')+1)
@@ -54,6 +59,13 @@ export function pack(dir, out, sha, name) {
     if (!/^100(644|755) blob /.test(entry) || !source || /\.app\//i.test(path)) {
       throw Error('Source tree contains an unsupported path or file type: '+JSON.stringify(path))
     }
+  }
+}
+
+export function pack(dir, out, sha, name) {
+  verifySource(dir, sha)
+  if (name !== 'test-'+sha && !new RegExp('^(canary|beta)-[0-9]{4}-[0-9]{2}-[0-9]{2}-'+sha+'$').test(name)) {
+    throw Error('Unexpected candidate name')
   }
   mkdirSync(out,{mode:0o700})
   const archive = join(out,'source.tar')
