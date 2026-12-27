@@ -23,6 +23,7 @@ Open the address printed in the terminal, usually `http://127.0.0.1:8787/`. If t
 2. Send “Choose a meeting place” and reply in the thread with “Check wheelchair access.”
 3. Create a ticket from the message. Set the priority to **High**, assign it to yourself and find it on the project board. Follow its link back to the conversation.
 4. In **Agents**, add a planner with a role and instructions. Assign the ticket to the planner and restart the app to check the assignment.
+5. Open the project and choose **Search project messages** or press Command-K on Mac or Ctrl-K elsewhere. Search for “wheelchair” and open the matching reply. Use the arrow keys and Enter to navigate results. Search covers posted messages in this project and keeps the query in this tab.
 
 Assignment records who should handle the work. It never starts a provider or incurs a charge.
 
