@@ -35,6 +35,7 @@ header { padding: 0 var(--pad); display: flex; gap: 12px; justify-content: space
 .panel > form, .panel > section { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) }
 .panel > :is(form,section) + :is(form,section) { padding-top: 24px; border-top: 1px solid var(--line) }
 .panel :is(p, small), .empty, time { color: var(--muted) }
+.panel > .contributions { padding: 18px; border-radius: 12px; background: #f5f6f8; gap: 12px }
 .panel button { justify-self: start }
 label { display: grid; gap: 6px; font-size: 14px; font-weight: 600 }
 input, select, textarea { width: 100%; font-size: 16px; font-weight: 400 }
@@ -79,6 +80,7 @@ article:focus { outline: 2px solid #de5832; background: #fff5ef }
   .panel { margin-top: 8px }
   .message button { min-height: 42px }
   nav { padding: 4px; display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 3px }
+  nav.compact { grid-template-columns: 1.45fr 1fr 1fr }
   nav button { margin: 0; text-align: center; padding-inline: 3px }
   nav select { display: block; grid-column: 1 / -1; padding: 6px 10px; color: white; background: #36373e; border-color: #545662 }
   nav .channel-link { display: none }
@@ -98,3 +100,7 @@ article:focus { outline: 2px solid #de5832; background: #fff5ef }
   .ticket-filters label:last-child, .ticket-facts div:last-child { grid-column: 1 / -1 }
   .ticket-filters select, .triage select { height: 44px; padding-inline: 6px }
 }
+#roster { list-style: none; padding: 0; margin: 0 }
+#roster li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line) }
+#roster small { text-transform: capitalize; flex: none }
+#roster strong, .message strong { unicode-bidi: isolate }

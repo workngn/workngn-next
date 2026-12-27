@@ -164,7 +164,7 @@ func TestUpgradeTicketSources(t *testing.T) {
  INSERT INTO hosted.tickets VALUES ('a','old2','second'),('a','old1','first'),('b','old1','private');
  INSERT INTO hosted.channels (workspace_id,id,name,position) VALUES ('a','same','General',1),('b','same','General',1);
  INSERT INTO hosted.messages (workspace_id,channel_id,id,position,author_id,body) VALUES ('a','same','one',1,'writer','visible'),('b','same','two',1,'writer','private');`)
-	for _, sql := range []string{invitationPreviewMigration, sourceMigration, directoryMigration, versionMigration, usageMigration, activityMigration} {
+	for _, sql := range []string{invitationPreviewMigration, sourceMigration, directoryMigration, versionMigration, usageMigration, activityMigration, nameMigration, contributionMigration} {
 		executeSQL(t, legacy, sql)
 	}
 	runtime := pool(t, dir, "legacy", "app")
@@ -177,6 +177,14 @@ func TestUpgradeTicketSources(t *testing.T) {
 	choices, err := s.Choices(ctx, actor, "a", "", 10)
 	if err != nil || len(choices) != 1 || !choices[0].Self {
 		t.Fatal("legacy writer missing", err)
+	}
+	messages, err := s.Messages(ctx, actor, "a", "same", "", 10)
+	if err != nil || len(messages) != 1 || messages[0].AuthorID != choices[0].ID || messages[0].AuthorID == "writer" {
+		t.Fatal("migration exposed original author identity", err)
+	}
+	personal, err := s.Contributions(ctx, actor, "a", "", "", 25)
+	if err != nil || len(personal.Messages) != 1 || personal.Messages[0].Body != "visible" {
+		t.Fatal("legacy export mixed workspaces", err)
 	}
 	linked, err := s.TicketFromMessage(ctx, actor, "a", "same", "one", "edited")
 	checkOutcome(t, err, nil)

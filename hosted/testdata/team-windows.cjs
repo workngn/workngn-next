@@ -22,6 +22,69 @@ async function open(browser, subject, width) {
   await by(p,"Create workspace").waitFor();
   return p;
 }
+async function contributions(page, name, bodies) {
+  const save = by(page, "Download my contributions");
+  await save.focus();
+  await expect(save).toBeFocused();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+  if (process.env.TEAM_SCREENSHOTS) await page.screenshot({path:process.env.TEAM_SCREENSHOTS + "/export-" + page.viewportSize().width + ".png"});
+  const downloaded = page.waitForEvent("download");
+  await page.keyboard.press("Enter");
+  const file = await downloaded;
+  expect(file.suggestedFilename()).toBe("workngn-contributions.json");
+  const data = JSON.parse(await require("node:fs/promises").readFile(await file.path(), "utf8"));
+  expect(Object.keys(data).sort()).toEqual(["messages", "name"]);
+  expect(data.name).toBe(name);
+  expect(data.messages.map(row => row.body)).toEqual(bodies);
+  for (const row of data.messages) expect(Object.keys(row).sort()).toEqual(["body","channelID","createdAt","id","parentID"]);
+  await file.delete();
+}
+
+async function interruptDownload(page) {
+  let files = 0;
+  const downloaded = () => files++;
+  page.on("download", downloaded);
+  for (const cancel of [true, false]) {
+    let pending;
+    const intercept = route => {
+      if (!route.request().postDataJSON().afterMessageID) return route.continue();
+      pending = route;
+    };
+    await page.route("**/api/account/export", intercept);
+    try {
+      await click(page, "Download my contributions");
+      await expect.poll(() => Boolean(pending)).toBe(true);
+      if (cancel) await click(page, "Cancel download");
+      await pending.abort();
+      if (cancel) await expect(page.locator("#status")).toHaveText("Download canceled.");
+      else await expect(page.locator("#error")).toContainText("No file was created");
+      expect(files).toBe(0);
+    } finally { await page.unroute("**/api/account/export", intercept); }
+  }
+  page.off("download", downloaded);
+}
+
+// Hold the final response until a different person has removed access.
+// A fully fetched page alone must never be enough to download the file.
+async function removeDuringExport(owner, member) {
+  const other = await open(member.context().browser(), "second", 390);
+  try {
+    await other.getByRole("button", {name:/Design studio.*member/}).click();
+    await click(other, "People");
+    let downloaded = false;
+    other.on("download", () => { downloaded = true; });
+    await other.route("**/api/account/export", async route => {
+      const response = await route.fetch();
+      await click(owner, "Remove member");
+      await expect(owner.locator("#status")).toHaveText("Member removed.");
+      await route.fulfill({response});
+    });
+    await click(other, "Download my contributions");
+    await expect(other.locator("#choices")).toContainText("No active memberships");
+    expect(downloaded).toBe(false);
+  } finally { await other.close(); }
+}
+
 async function usage(page, seats, counts) {
   await by(page,"View usage").focus();
   await page.keyboard.press("Enter");
@@ -38,17 +101,79 @@ async function usage(page, seats, counts) {
   await expect(summary).toBeHidden();
 }
 
+async function setName(page, name) {
+  await fill(page, "Save name", {name});
+  await by(page, "Save name").press("Enter");
+  await expect(page.locator("#status")).toContainText("Display name saved");
+}
+
+async function displayNames(owner, member) {
+  const shared = "Avery <img src=x>";
+  await click(owner, "People");
+  await setName(owner, shared);
+  await click(member, "People");
+  await expect(by(member, "Create invitation")).toHaveCount(0);
+  await expect(by(member, "Review removal")).toHaveCount(0);
+  await expect(by(member, "View usage")).toHaveCount(0);
+  await expect(member.locator("#roster")).toContainText(shared);
+  await expect(member.locator("img")).toHaveCount(0);
+  await setName(member, shared);
+  if (process.env.TEAM_SCREENSHOTS) await member.screenshot({path:process.env.TEAM_SCREENSHOTS + "/names-390.png"});
+  const names = await member.locator("#roster li strong").allTextContents();
+  expect(names).toHaveLength(2);
+  expect(names.every(label => label.includes(shared))).toBeTruthy();
+  expect(new Set(names).size).toBe(2);
+  await click(owner, "# planning");
+  await expect(owner.locator(".reply strong")).toContainText(shared);
+  await expect(owner.locator("#messages img")).toHaveCount(0);
+  const another = await open(member.context().browser(), "second", 960);
+  try {
+    await another.getByRole("button", {name:/Design studio.*member/}).click();
+    await click(another, "People");
+    await fill(another, "Save name", {name:"Drew"});
+    await setName(member, "Sam");
+    await click(another, "Save name");
+    await expect(another.locator("#error")).toContainText("name changed");
+    await expect(another.locator("input[name=name]")).toHaveValue("Drew");
+    await expect(another.locator("#roster")).toContainText("Sam");
+    await click(another, "Sign out");
+  } finally { await another.close(); }
+  await expect(owner.locator(".reply strong")).toContainText("Sam", {timeout:9500});
+  await click(owner, "People");
+  await setName(owner, "");
+  await setName(owner, "Robin");
+  await member.getByLabel("Switch channel").selectOption({label:"# planning"});
+  await expect(member.locator(".message > strong")).toContainText("Robin");
+  await expect(member.locator("#composer textarea")).toHaveValue("Draft");
+  await click(owner, "# planning");
+}
+
 async function triage(owner, member) {
   const pick = (p, field, value) => p.locator(".triage select[name=" + field + "]").selectOption(value);
+  await member.route("**/api/tickets/read", route => route.abort(), { times:1 });
   await click(member, "Reload ticket");
+  await expect(member.locator("#error")).toBeVisible();
+  await expect(by(member, "Update details")).toBeEnabled();
+  await expect(by(member, "Reload ticket")).toBeEnabled();
+
+  let pending;
+  await member.route("**/api/tickets/read", route => { pending = route; }, { times:1 });
+  await click(member, "Reload ticket");
+  await expect.poll(() => Boolean(pending)).toBe(true);
+  await expect(member.locator("#status")).toHaveText("Reloading ticket…");
+  for (const name of ["Update details", "Edit ticket", "Reload ticket"]) {
+    await expect(by(member, name)).toBeDisabled();
+  }
+  await pending.continue();
   await click(member, "Update details");
   await pick(member, "status", "in_progress");
+  await expect(member.locator(".text")).toHaveText("Approved after review");
   await pick(member, "priority", "urgent");
   await click(owner, "Update details");
   await pick(owner, "status", "review");
   await pick(owner, "priority", "high");
   const select = owner.locator(".triage select[name=assigneeID]");
-  const teammate = await select.locator("option").filter({ hasText: /^Member / }).getAttribute("value");
+  const teammate = await select.locator("option").filter({ hasText: /Sam/ }).getAttribute("value");
   await select.selectOption(teammate);
   await click(owner, "Save details");
   await expect(owner.locator(".ticket-facts")).toContainText("High");
@@ -67,6 +192,8 @@ async function triage(owner, member) {
   await expect(activity).not.toContainText("test.provider");
   await click(owner, "Reload ticket");
   await expect(owner.locator(".ticket-activity")).toContainText("High → Urgent");
+  await expect(owner.locator(".ticket-activity")).toContainText("Sam");
+  await expect(member.locator(".ticket-facts dd").last()).toHaveText("You");
   for (const p of [owner, member]) {
     if (process.env.TEAM_SCREENSHOTS) await p.screenshot({path:process.env.TEAM_SCREENSHOTS + "/activity-" + p.viewportSize().width + ".png"});
     await click(p, "All tickets");
@@ -110,6 +237,7 @@ async function walkthrough(owner, member) {
   const recipient = {recipientIssuer:"test.provider",recipientID:"second"};
   await fill(owner,"Create invitation",recipient);
   await usage(owner,"1 of 2",[1,1,0,0]);
+  await contributions(owner, "", ["Can we publish the timeline?"]);
   await expect(form(owner,"Create invitation").locator("[name=recipientID]")).toHaveValue("second");
   async function reviewMemberInvite() {
     await fill(owner,"Create invitation",recipient);
@@ -153,7 +281,7 @@ async function walkthrough(owner, member) {
     if (process.env.TEAM_SCREENSHOTS) await p.screenshot({path:process.env.TEAM_SCREENSHOTS + "/" + p.viewportSize().width + ".png"});
     await expect(by(p,"Tickets")).toBeVisible();
   }
-  await expect(by(member,"People")).toHaveCount(0);
+  await displayNames(owner, member);
   await expect(by(member,"View usage")).toHaveCount(0);
   await expect(by(member,"+ New channel")).toHaveCount(0);
   await expect(member.getByLabel("Switch channel")).toBeVisible();
@@ -203,8 +331,7 @@ async function walkthrough(owner, member) {
   await usage(owner,"2 of 2",[1,1,1,2]);
   await fill(owner,"Review removal",recipient);
   await click(owner,"Review removal");
-  await click(owner,"Remove member");
-  await expect(owner.locator("#status")).toHaveText("Member removed.");
+  await removeDuringExport(owner, member);
   await fill(owner,"Review removal",recipient);
   await click(owner,"Review removal");
   await click(owner,"Remove member");
@@ -216,6 +343,10 @@ async function walkthrough(owner, member) {
   await expect(member.locator(".triage")).toHaveCount(0);
   await expect(member.locator("#choices")).toContainText("No active memberships");
   await expect(member.locator("body")).not.toContainText("Design studio");
+  await click(owner, "# planning");
+  await expect(owner.locator(".reply strong")).toHaveText("Former member");
+  await click(owner, "People");
+  await expect(owner.locator("#roster")).not.toContainText("Sam");
   await fill(owner,"Create invitation",recipient);
   await click(owner,"Create invitation");
   await expect(owner.locator("code")).toHaveCount(2);
@@ -225,6 +356,11 @@ async function walkthrough(owner, member) {
   await expect(member.locator(".panel")).toContainText("viewer");
   await click(member,"Accept invitation");
   await expect(member.locator(".reply p")).toHaveText("Yes, after review.");
+  await click(member, "People");
+  await setName(member, "Taylor");
+  await contributions(member, "Taylor", ["Yes, after review."]);
+  await expect(by(member, "Create invitation")).toHaveCount(0);
+  await member.getByLabel("Switch channel").selectOption({label:"# planning"});
   for (const control of ["Reply","Make ticket","Send"]) await expect(by(member,control)).toHaveCount(0);
   await click(member,"Tickets");
   await expect(by(member,"Create ticket")).toHaveCount(0);
@@ -250,6 +386,25 @@ async function walkthrough(owner, member) {
   await by(member,"Create channel").waitFor();
   await click(member,"People");
   await usage(member,"1 of 2",[0,0,0,0]);
+  await expect(member.locator("input[name=name]")).toHaveValue("");
+  await expect(member.locator("#roster")).not.toContainText("Taylor");
+  await setName(member, "Private teammate");
+  await contributions(member, "Private teammate", []);
+  await click(member, "+ New channel");
+  await fill(member, "Create channel", {name:"notes"});
+  await click(member, "Create channel");
+  const posts = Array.from({length:26}, (_, i) => "Private note <" + i + ">");
+  for (const body of posts) {
+    await fill(member, "Send", {body});
+    await member.locator("#composer textarea").press("Enter");
+    await expect(member.locator(".message p").last()).toHaveText(body);
+  }
+  await click(member, "People");
+  await interruptDownload(member);
+  await contributions(member, "Private teammate", posts);
+  await click(owner, "People");
+  await expect(owner.locator("#roster")).toContainText("Taylor");
+  await expect(owner.locator("#roster")).not.toContainText("Private teammate");
   await click(member,"Tickets");
   await expect(member.locator(".choice")).toHaveCount(0);
   await fill(member,"Create ticket",{ticketID,body:"Private review"});
