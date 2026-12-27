@@ -1,5 +1,5 @@
 // Package publish opens owner-approved GitHub drafts for individual accepted
-// task briefs or single-file edits. The caller authenticates the owner and supplies persisted review
+// task briefs or selected source edits. The caller authenticates the owner and supplies persisted review
 // data. No path, executable, destination or patch comes from the approval form.
 package publish
 
@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/workngn/workngn-next/internal/runner"
 )
 
 type Publisher struct {
@@ -22,10 +24,29 @@ type Publisher struct {
 
 type Accepted struct {
 	TicketID, Base, Commit, Patch string
-	// Path and Blob identify the original source for an edit. Both are empty for briefs.
+	// Path and Blob identify the original source for a single-file edit.
 	Path, Blob string
 	// Populated only from the private desktop acceptance record.
 	manualDir, manualScope string
+	manualFiles            []runner.HandoffFile
+}
+
+func (a Accepted) isEdit() bool { return a.Path != "" || a.manualFiles != nil }
+
+func (a Accepted) names() string {
+	if a.manualFiles == nil {
+		return a.Path
+	}
+	paths := make([]string, len(a.manualFiles))
+	for i, f := range a.manualFiles {
+		paths[i] = f.Path
+	}
+	return strings.Join(paths, ", ")
+}
+
+type PublishedFile struct {
+	Path    string `json:"path"`
+	Content string `json:"content"`
 }
 
 type Approval struct {
@@ -34,26 +55,27 @@ type Approval struct {
 }
 
 type Preview struct {
-	Path        string `json:"path"`
-	Content     string `json:"content"`
-	Metadata    string `json:"metadata"`
-	Repository  string `json:"repository"`
-	Visibility  string `json:"visibility"`
-	Base        string `json:"base"`
-	BaseSHA     string `json:"baseSHA"`
-	Head        string `json:"head"`
-	Commit      string `json:"commit"`
-	Patch       string `json:"patch"`
-	Title       string `json:"title"`
-	Body        string `json:"body"`
-	Scope       string `json:"scope"`
-	ExistingURL string `json:"existingURL,omitempty"`
+	Files       []PublishedFile `json:"files,omitempty"`
+	Path        string          `json:"path"`
+	Content     string          `json:"content"`
+	Metadata    string          `json:"metadata"`
+	Repository  string          `json:"repository"`
+	Visibility  string          `json:"visibility"`
+	Base        string          `json:"base"`
+	BaseSHA     string          `json:"baseSHA"`
+	Head        string          `json:"head"`
+	Commit      string          `json:"commit"`
+	Patch       string          `json:"patch"`
+	Title       string          `json:"title"`
+	Body        string          `json:"body"`
+	Scope       string          `json:"scope"`
+	ExistingURL string          `json:"existingURL,omitempty"`
 }
 
 // Preview reads GitHub metadata and downloads the selected base. It never
 // pushes the local commit or creates a draft.
 func (p Publisher) Preview(ctx context.Context, a Accepted) (Preview, error) {
-	return p.run(ctx, a, nil)
+	return p.run(ctx, a, nil, nil)
 }
 
 // Publish repeats all checks. The caller must consume approval once. A fresh
@@ -62,7 +84,7 @@ func (p Publisher) Publish(ctx context.Context, a Accepted, approval Approval) (
 	if !approval.Approved || !sha256Hex(approval.Scope) {
 		return "", errApproval
 	}
-	result, err := p.run(ctx, a, &approval)
+	result, err := p.run(ctx, a, &approval, nil)
 	if err != nil {
 		return "", err
 	}
@@ -71,14 +93,14 @@ func (p Publisher) Publish(ctx context.Context, a Accepted, approval Approval) (
 
 func sha256Hex(s string) bool { return len(s) == 64 && strings.Trim(s, "0123456789abcdef") == "" }
 
-func (p Publisher) run(ctx context.Context, a Accepted, approval *Approval) (Preview, error) {
+func (p Publisher) run(ctx context.Context, a Accepted, approval *Approval, recheck func(context.Context) error) (Preview, error) {
 	var empty Preview
 	if err := p.validate(a); err != nil {
 		return empty, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	if a.Path != "" {
+	if a.isEdit() {
 		patch, err := a.editPatch(ctx, p.Checkout, true)
 		if err != nil || patch != a.Patch {
 			return empty, errHistory
@@ -104,12 +126,15 @@ func (p Publisher) run(ctx context.Context, a Accepted, approval *Approval) (Pre
 	}
 	v := Preview{Repository: p.Repository, Visibility: visibility, Base: p.Base, BaseSHA: a.Base, Commit: a.Commit, Patch: a.Patch,
 		Head: "workngn/" + a.TicketID + "-" + a.Commit, Title: "Review task brief " + a.TicketID, Body: "Review the accepted task brief for " + a.TicketID + "."}
-	if a.Path != "" {
+	if a.isEdit() {
 		v.Title = "Review source edit " + a.TicketID
 		if a.manualScope != "" {
 			v.Title = "Review manual source edit " + a.TicketID
 		}
 		v.Body = "Review the accepted change to `" + a.Path + "` for " + a.TicketID + "."
+		if a.manualFiles != nil {
+			v.Body = "Review the accepted changes for " + a.TicketID + "."
+		}
 	}
 	if v.Head == p.Base {
 		return empty, errConfig
@@ -119,7 +144,7 @@ func (p Publisher) run(ctx context.Context, a Accepted, approval *Approval) (Pre
 	}
 	raw, _ := json.Marshal([]any{"workngn-draft-v1", p, v})
 	v.Scope = fmt.Sprintf("%x", sha256.Sum256(raw))
-	if approval != nil && approval.Scope != v.Scope {
+	if approval != nil && (!approval.Approved || approval.Scope != v.Scope) {
 		return empty, errApproval
 	}
 	exists, err := w.refs(v)
@@ -132,7 +157,19 @@ func (p Publisher) run(ctx context.Context, a Accepted, approval *Approval) (Pre
 	}
 	// Destination checks can take time. The workspace lock does not stop an
 	// external editor from changing a handoff after confirmation.
-	if approval != nil && a.manualScope != "" {
+	if approval != nil && a.manualFiles != nil && v.ExistingURL == "" {
+		if visibility, err := w.visibility(); err != nil || visibility != v.Visibility {
+			return empty, errDestination
+		}
+		if current, err := w.refs(v); err != nil || current != exists {
+			return empty, errDestination
+		}
+	}
+	if recheck != nil {
+		if err := recheck(ctx); err != nil {
+			return empty, err
+		}
+	} else if approval != nil && a.manualScope != "" {
 		patch, err := a.editPatch(ctx, p.Checkout, true)
 		if err != nil || patch != a.Patch {
 			return empty, errHistory
@@ -157,7 +194,7 @@ func (p Publisher) run(ctx context.Context, a Accepted, approval *Approval) (Pre
 }
 
 // Rebuild the exact commit in a fresh bare repo from the remote base plus
-// one regular file. Other local objects are never available to git push.
+// the accepted regular files. Other local objects are never available to git push.
 func (w workspace) verify(a Accepted, v *Preview) error {
 	if _, err := w.git("", "fetch", "--no-tags", "--no-recurse-submodules", "--depth=1", w.url(), "refs/heads/"+w.Base+":refs/heads/base"); err != nil {
 		return errDestination
@@ -170,27 +207,46 @@ func (w workspace) verify(a Accepted, v *Preview) error {
 	if err != nil || !knownMetadata(a, commit) {
 		return errHistory
 	}
-	path := a.Path
-	if path == "" {
-		path = "docs/tasks/" + a.TicketID + ".md"
-	} else {
-		original, err := w.git("", "ls-tree", "-z", a.Base, "--", path)
-		if err != nil || original != "100644 blob "+a.Blob+"\t"+path+"\x00" {
-			return errHistory
+	selected := a.manualFiles
+	if selected == nil {
+		path := a.Path
+		if !a.isEdit() {
+			path = "docs/tasks/" + a.TicketID + ".md"
 		}
-	}
-	data, err := w.read("blob", a.Commit+":"+path)
-	if err != nil || len(data) == 0 || len(data) > 64<<10 || strings.ContainsRune(data, 0) || !utf8.ValidString(data) {
-		return errHistory
-	}
-	blob, err := w.git(data, "hash-object", "-w", "--no-filters", "--stdin")
-	if err != nil {
-		return errHistory
+		selected = []runner.HandoffFile{{Path: path, Blob: a.Blob}}
 	}
 	if _, err = w.git("", "read-tree", a.Base); err != nil {
 		return errHistory
 	}
-	if _, err = w.git("", "update-index", "--add", "--cacheinfo", "100644", strings.TrimSpace(blob), path); err != nil {
+	for _, file := range selected {
+		if a.isEdit() {
+			original, err := w.git("", "ls-tree", "-z", a.Base, "--", file.Path)
+			if err != nil || original != "100644 blob "+file.Blob+"\t"+file.Path+"\x00" {
+				return errHistory
+			}
+		}
+		data, err := w.read("blob", a.Commit+":"+file.Path)
+		if err != nil || len(data) == 0 || len(data) > 64<<10 || strings.ContainsRune(data, 0) || !utf8.ValidString(data) {
+			return errHistory
+		}
+		blob, err := w.git(data, "hash-object", "-w", "--no-filters", "--stdin")
+		if err != nil {
+			return errHistory
+		}
+		id := strings.TrimSpace(blob)
+		if id == file.Blob {
+			continue
+		}
+		if _, err = w.git("", "update-index", "--add", "--cacheinfo", "100644", id, file.Path); err != nil {
+			return errHistory
+		}
+		if a.manualFiles != nil {
+			v.Files = append(v.Files, PublishedFile{Path: file.Path, Content: data})
+		} else {
+			v.Path, v.Content = file.Path, data
+		}
+	}
+	if v.Path == "" && len(v.Files) == 0 {
 		return errHistory
 	}
 	tree, err := w.git("", "write-tree")
@@ -206,16 +262,13 @@ func (w workspace) verify(a Accepted, v *Preview) error {
 		return errHistory
 	}
 	patch, err := w.git("", "diff-tree", "--no-commit-id", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color", "--full-index", "--text", "-r", "-p", a.Base, a.Commit, "--")
-	prefix := "diff --git a/" + path + " b/" + path + "\n"
-	if a.Path == "" {
-		prefix += "new file mode 100644\n"
-	} else {
-		prefix += "index " + a.Blob + ".." + strings.TrimSpace(blob) + " 100644\n"
-	}
-	if err != nil || patch != a.Patch || !strings.HasPrefix(patch, prefix) {
+	if err != nil || patch != a.Patch {
 		return errHistory
 	}
-	v.Path, v.Content, v.Metadata = path, data, commit
+	if !a.isEdit() && !strings.HasPrefix(patch, "diff --git a/"+v.Path+" b/"+v.Path+"\nnew file mode 100644\n") {
+		return errHistory
+	}
+	v.Metadata = commit
 	return nil
 }
 
@@ -255,7 +308,7 @@ func knownMetadata(a Accepted, commit string) bool {
 		return false
 	}
 	identity := "Workngn Demo <demo@workngn.invalid> "
-	if a.Path != "" {
+	if a.isEdit() {
 		identity = "Workngn <workngn@workngn.invalid> "
 	} else if strings.HasSuffix(message, "Source: Codex\n") {
 		identity = "Workngn <workngn@workngn.invalid> "
@@ -268,8 +321,8 @@ func knownMetadata(a Accepted, commit string) bool {
 		}
 	}
 	prefix := "Add task brief for " + a.TicketID + "\n\n"
-	if a.Path != "" {
-		prefix = "Edit " + a.Path + " for " + a.TicketID + "\n\nSource: "
+	if a.isEdit() {
+		prefix = "Edit " + a.names() + " for " + a.TicketID + "\n\nSource: "
 		if a.manualScope != "" {
 			prefix += "Manual\nHandoff: " + a.manualScope + "\n"
 		} else {

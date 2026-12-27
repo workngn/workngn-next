@@ -95,37 +95,54 @@ func run(ctx context.Context, args []string) error {
 
 func display(w io.Writer, p publish.Preview) error {
 	// Writing untrusted terminal escapes can hide the request being approved.
-	for _, text := range []string{p.Path, p.Metadata, p.Content, p.Patch} {
+	files := p.Files
+	if files == nil {
+		files = []publish.PublishedFile{{Path: p.Path, Content: p.Content}}
+	}
+	fields := []string{p.Metadata, p.Patch, p.Body, p.Title}
+	for _, file := range files {
+		fields = append(fields, file.Path, file.Content)
+	}
+	for _, text := range fields {
 		for _, r := range text {
 			if r != '\n' && r != '\t' && (!unicode.IsPrint(r) || unicode.Is(unicode.Cf, r)) {
 				return errors.New("the review contains unsafe terminal characters. Cannot approve it here")
 			}
 		}
 	}
-	ending := "ends in a newline"
-	if !strings.HasSuffix(p.Content, "\n") {
-		ending = "no final newline"
-	}
-	_, err := fmt.Fprintf(w, `GitHub destination  https://github.com/%s (%s)
+	var output strings.Builder
+	fmt.Fprintf(&output, `GitHub destination  https://github.com/%s (%s)
 Base                %s at %s
 New branch          %s
 Accepted commit     %s
 Draft title         %s
 Draft body          %s
 
-Publishing shares the full file and commit below, including ticket ID,
-timestamps and timezone. Anyone can read a public repository. The branch
-can remain visible if draft creation fails. Nothing is merged or released.
+Publishing shares each changed file in full and the commit below,
+including the ticket ID, timestamps and timezone. Manual edits list every
+selected path, even unchanged files. Anyone can read a public repository.
+The branch can stay visible if creating the draft fails. Nothing is merged.
 
 Commit metadata
-%s
-Resulting file      %s (%d bytes, %s)
-%s
-Exact diff
-%s`, p.Repository, p.Visibility, p.Base, p.BaseSHA, p.Head, p.Commit, p.Title, p.Body,
-		p.Metadata, p.Path, len(p.Content), ending, p.Content, p.Patch)
-	if err == nil && p.ExistingURL != "" {
-		_, err = fmt.Fprintln(w, "Matching draft", p.ExistingURL)
+%s`, p.Repository, p.Visibility, p.Base, p.BaseSHA, p.Head, p.Commit, p.Title, p.Body, p.Metadata)
+	for _, file := range files {
+		ending := "ends in a newline"
+		if !strings.HasSuffix(file.Content, "\n") {
+			ending = "no final newline"
+		}
+		fmt.Fprintf(&output, "\nResulting file      %s (%d bytes, %s)\n%s\n", file.Path, len(file.Content), ending, file.Content)
+	}
+	fmt.Fprintf(&output, "\nExact diff\n%s", p.Patch)
+	if p.ExistingURL != "" {
+		fmt.Fprintln(&output, "Matching draft", p.ExistingURL)
+	}
+	return writeFull(w, output.String())
+}
+
+func writeFull(w io.Writer, text string) error {
+	n, err := io.WriteString(w, text)
+	if err == nil && n != len(text) {
+		return io.ErrShortWrite
 	}
 	return err
 }
@@ -135,7 +152,7 @@ func confirm(ctx context.Context, in io.Reader, out io.Writer, p publish.Preview
 		return false
 	}
 	expected := "PUBLISH " + challenge
-	if _, err := fmt.Fprintf(out, "\nType %s within two minutes to publish. Anything else cancels.\n> ", expected); err != nil {
+	if err := writeFull(out, "\nType "+expected+" within two minutes to publish. Anything else cancels.\n> "); err != nil {
 		return false
 	}
 	ready := make(chan bool, 1)

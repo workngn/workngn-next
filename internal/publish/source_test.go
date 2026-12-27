@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -66,7 +67,7 @@ func TestSourcePublication(t *testing.T) {
 		t.Fatal("incomplete edit preview")
 	}
 	f.draft(t, p)
-	approve := func(_ context.Context, v Preview) bool { return p == v }
+	approve := func(_ context.Context, v Preview) bool { return reflect.DeepEqual(p, v) }
 	write(t, filepath.Join(f.config, "reject"), "1")
 	if _, err := o.Draft(t.Context(), approve); err == nil {
 		t.Fatal("expected simulated delivery failure")

@@ -305,7 +305,7 @@ func (a *app) showFile(ctx context.Context, w http.ResponseWriter, t ticket, act
 	}
 	// Only the authenticated native read can attach a local receipt. Never
 	// include it in the observer snapshot or save it with the ticket.
-	if action == "read" && t.Status == "accepted" && t.Handoff.Files == nil {
+	if action == "read" && t.Status == "accepted" {
 		receipt, err := publish.ReadReceipt(a.root, t.ID, t.Commit)
 		if err == nil {
 			out["receipt"] = receipt
