@@ -223,5 +223,132 @@ struct UpgradeTests {
         try saved.unchanged()
         try rollback.unchanged()
         print("Personal upgrade, channel reads, goal history and isolated restart passed")
+        try await sprintUpgrade(helper: helper, home: home.appendingPathComponent("sprint"),
+                                fixture: URL(fileURLWithPath: args[4]))
+    }
+}
+
+extension UpgradeTests {
+    @MainActor
+    private static func sprintUpgrade(helper: URL, home: URL, fixture: URL) async throws {
+        // Saved with d56fc20 via the local helper, before sprint planning.
+        let personal = home.appendingPathComponent("Library/Application Support/workngn-next/personal")
+        try FileManager.default.createDirectory(at: personal, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+        let file = personal.appendingPathComponent("personal.json")
+        let bytes = try Data(contentsOf: fixture)
+        let legacy = try JSONSerialization.jsonObject(with: bytes) as! Object
+        precondition(legacy["sprints"] == nil)
+        try bytes.write(to: file, options: .withoutOverwriting)
+        precondition(chmod(file.path, 0o600) == 0)
+
+        @MainActor
+        func session(_ folder: URL, upgrade: Bool = false) async throws -> Object {
+            let source = try Snapshot(folder.appendingPathComponent("personal.json"))
+            let process = Process()
+            process.executableURL = helper
+            process.arguments = ["-desktop", "-listen", "127.0.0.1:0", "-data", folder.path]
+            process.environment = ["HOME": home.path, "PATH": "/usr/bin:/bin"]
+            process.currentDirectoryURL = home
+            let input = Pipe(), output = Pipe()
+            process.standardInput = input
+            process.standardOutput = output
+            try process.run()
+            defer {
+                try? input.fileHandleForWriting.close()
+                process.waitUntilExit()
+                precondition(process.terminationStatus == 0)
+            }
+            let owner = try Owner(process: process, input: input.fileHandleForWriting)
+            defer { owner.invalidate() }
+            let origin = Origin(launchLine(output.fileHandleForReading)!)!
+            let id = try await owner.verifyWorkspace("", at: origin)
+
+            @MainActor
+            func call(_ path: String = "", _ body: Object? = nil) async throws -> Object {
+                let payload: Any = try body.map { String(decoding: try JSONSerialization.data(withJSONObject: $0), as: UTF8.self) as Any } ?? NSNull()
+                let request = OwnerRequest(["path": "/api/workspace" + path, "workspaceID": id, "body": payload])!
+                let reply = try await owner.perform(request, at: origin)
+                precondition(reply["status"] as? Int == 200, "Failed \(path)")
+                return try JSONSerialization.jsonObject(with: Data((reply["body"] as! String).utf8)) as! Object
+            }
+
+            var state = try await call()
+            try source.unchanged()
+            guard upgrade else { return state }
+            precondition(source.bytes == bytes && state["sprints"] == nil)
+            for field in ["plans", "items", "ticketActivity", "agents", "readThrough"] {
+                precondition((legacy[field] as! NSObject).isEqual(state[field]), "Changed \(field) on open")
+            }
+            func revision() -> String { (state["sprintRevisions"] as! Positions)["P-1"]! }
+            let path = "/projects/P-1/sprints"
+            state = try await call(path, ["action": "create", "revision": revision(), "name": "Reading",
+                                          "goal": "Arrange the meeting", "tickets": ["WNG-1", "WNG-2"]])
+            state = try await call(path, ["action": "start", "revision": revision()])
+            state = try await call(path, ["action": "scope", "revision": revision(), "approved": true,
+                                          "tickets": ["WNG-2", "WNG-3"]])
+            let assignments: Object = ["revisions": state["planRevisions"]!, "tasks": [
+                ["itemID": "WNG-2", "assigneeID": "A-1"], ["itemID": "WNG-3", "assigneeID": "A-2"]
+            ]]
+            return try await call("/items/WNG-1/plan", ["approved": true, "expectedAgents": state["agentRevisions"]!,
+                                                        "assignments": assignments])
+        }
+
+        let saved = try await session(personal, upgrade: true)
+        let sprints = saved["sprints"] as! [Object]
+        precondition(sprints.count == 1 && sprints[0]["state"] as? String == "active")
+        precondition(sprints[0]["initialScope"] as? [String] == ["WNG-1", "WNG-2"])
+        precondition(sprints[0]["tickets"] as? [String] == ["WNG-2", "WNG-3"])
+        let changes = sprints[0]["scopeChanges"] as! [Object]
+        precondition(changes.count == 1 && changes[0]["added"] as? [String] == ["WNG-3"] &&
+                     changes[0]["removed"] as? [String] == ["WNG-1"])
+        let items = saved["items"] as! [Object]
+        let history = saved["ticketActivity"] as! [String: [Object]]
+        for (ticket, agent) in [("WNG-2", "A-1"), ("WNG-3", "A-2")] {
+            precondition(items.first { $0["id"] as? String == ticket }?["assigneeID"] as? String == agent)
+            let events = history[ticket]!
+            let change = [["field": "assigneeID", "from": "", "to": agent]]
+            precondition(events.count == 2 && events.last!["changes"] as? [[String: String]] == change)
+        }
+        for field in ["plans", "agents", "readThrough", "messages"] {
+            precondition((legacy[field] as! NSObject).isEqual(saved[field]), "Changed \(field) on save")
+        }
+
+        let upgraded = try Snapshot(file)
+        let backup = home.appendingPathComponent("sprint.json")
+        let copy = home.appendingPathComponent(WorkspaceBackup.copyPrefix + UUID().uuidString)
+        try WorkspaceBackup.save(home: home, to: backup, helper: helper)
+        let archive = try Snapshot(backup)
+        let restored = try WorkspaceBackup.restore(home: home, file: backup, to: copy, helper: helper)
+        precondition(restored.counts == .init(messages: 1, tickets: 3, decisions: 0))
+        let snapshot = try Snapshot(copy.appendingPathComponent("personal.json"))
+        precondition(upgraded.bytes == archive.bytes && archive.bytes == snapshot.bytes)
+        for folder in [personal, copy] {
+            let state = try await session(folder)
+            for field in ["sprints", "sprintRevisions", "plans", "planRevisions", "items", "ticketActivity",
+                          "agents", "agentRevisions", "readThrough", "messages"] {
+                precondition((saved[field] as! NSObject).isEqual(state[field]), "Lost \(field) on restart")
+            }
+        }
+        try upgraded.unchanged()
+        try snapshot.unchanged()
+
+        // Same ticket counts, but replaying the scope change no longer yields the saved membership.
+        var damaged = try JSONSerialization.jsonObject(with: archive.bytes) as! Object
+        var invalid = sprints[0]
+        invalid["tickets"] = invalid["initialScope"]
+        damaged["sprints"] = [invalid]
+        let badFile = home.appendingPathComponent("damaged.json")
+        let destination = home.appendingPathComponent(WorkspaceBackup.copyPrefix + UUID().uuidString)
+        try JSONSerialization.data(withJSONObject: damaged).write(to: badFile, options: .withoutOverwriting)
+        precondition(chmod(badFile.path, 0o600) == 0)
+        do {
+            _ = try WorkspaceBackup.restore(home: home, file: badFile, to: destination, helper: helper)
+            preconditionFailure("Restored inconsistent sprint scope")
+        } catch WorkspaceBackup.Failure.invalidSource {}
+        precondition(!FileManager.default.fileExists(atPath: destination.path))
+        try upgraded.unchanged()
+        try archive.unchanged()
+        print("Personal sprint scope and goal assignments survived restart and restore")
     }
 }

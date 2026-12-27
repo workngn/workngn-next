@@ -47,7 +47,8 @@ xcrun swiftc -swift-version 5 -whole-module-optimization Origin.swift Draft.swif
 upgrade="$scratch/upgrade"
 mkdir -m 700 "$upgrade"
 env -i HOME="$upgrade" CFFIXED_USER_HOME="$upgrade" PATH=/usr/bin:/bin TMPDIR="$upgrade/" \
-    "$scratch/upgrade-check" "$contents/Helpers/workngn" "$upgrade" "$PWD/Tests/Fixtures/personal-before-reads.json"
+    "$scratch/upgrade-check" "$contents/Helpers/workngn" "$upgrade" "$PWD/Tests/Fixtures/personal-before-reads.json" \
+    "$PWD/Tests/Fixtures/personal-before-sprints.json"
 xcrun swiftc -swift-version 5 -whole-module-optimization Origin.swift Draft.swift DraftChannel.swift \
     Owner.swift Handoff.swift TicketCopy.swift GitCodex.swift SessionLimit.swift Backup.swift Recovery.swift \
     Tests/RecoveryTests.swift -o "$scratch/recovery-check"
