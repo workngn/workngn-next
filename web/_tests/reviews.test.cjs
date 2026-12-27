@@ -32,3 +32,26 @@ test("the Mac switch guide is limited to linked, current, unstarted briefs", () 
     assert.doesNotMatch(guide(change), /choose files for Codex/);
   }
 });
+
+test("Agents links the current checkout edit to the right project without private details", () => {
+  const { reviewActivity } = require("../workspace/reviews.js");
+  const edit = { ...review, edit: true, ticketID: "WNG-9", summary: "Private summary", patch: "Private diff",
+    prompt: "Private prompt", feedback: "Private feedback", path: "private.css", replyID: "M-5" };
+  const state = {
+    reviewAvailable: true,
+    projects: [{ id: "P-1", name: "Books & music" }, { id: "P-2", name: "<Events>" }],
+    items: [1, 2, 3].map(n => ({ id: "WNG-" + n, projectID: "P-" + (n === 1 ? 1 : 2), title: "Private title" })),
+    reviews: [edit, { ...edit, itemID: "WNG-2", ticketID: "WNG-6", status: "running", replyID: "" },
+      { ...review, itemID: "WNG-3", ticketID: "WNG-8", handoff: true }],
+  };
+  assert.equal(reviewActivity({ ...state, reviewAvailable: false }), "");
+  assert.equal(reviewActivity({ ...state, reviews: [review] }), "");
+  const html = String(reviewActivity(state));
+  assert.match(html, /&lt;Events&gt;[\s\S]+#item\/WNG-2\/review[\s\S]+Running[\s\S]+\/#WNG-6/);
+  assert.match(html, /Books &amp; music[\s\S]+#item\/WNG-1\/review[\s\S]+Accepted locally[\s\S]+Shared[\s\S]+\/#WNG-9/);
+  assert.doesNotMatch(html, /private|WNG-8|<button|M-5/i);
+  for (const [status, label] of [["backlog", "Not started"], ["review", "Needs review"], ["failed", "Stopped or failed"]]) {
+    const row = String(reviewActivity({ ...state, reviews: [{ ...edit, status, stale: true, closed: true, replyID: "" }] }));
+    assert(row.includes(label) && row.includes("Ticket changed") && row.includes("Ticket closed"));
+  }
+});

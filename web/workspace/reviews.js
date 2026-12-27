@@ -10,6 +10,37 @@ function linked(state, item) {
   return state.reviews?.find(row => row.itemID === item.id);
 }
 
+// The project workspace receives only review metadata. Keep the dashboard
+// independent of the Git window's owner connection and private edit content.
+export function reviewActivity(state) {
+  if (!state.reviewAvailable) return "";
+  const edits = (state.reviews || []).filter(r => r.edit && !r.handoff);
+  if (!edits.length) return "";
+  const projects = new Map(state.projects.map(p => [p.id, p.name]));
+  const items = new Map(state.items.map(item => [item.id, item]));
+  const rank = r => r.status === "running" ? 0 : r.status === "accepted" ? 2 : 1;
+  const rows = edits.reverse().sort((a, b) => rank(a) - rank(b)).flatMap(review => {
+    const item = items.get(review.itemID);
+    const project = projects.get(item?.projectID);
+    if (!project || !/^WNG-[1-9][0-9]*$/.test(review.ticketID) || !/^WNG-[1-9][0-9]*$/.test(item.id)) return [];
+    const status = review.status === "failed" ? "Stopped or failed" : labels[review.status];
+    const notes = [review.stale && "Ticket changed", review.closed && "Ticket closed", review.replyID && "Shared"].filter(Boolean);
+    return html`<li data-edit-item="${item.id}">
+      <div><strong>${project}</strong>
+        <a href="#item/${item.id}/review">Project ticket ${item.id}</a></div>
+      <div><b>${status}</b>${notes.length ? html`<small>${notes.join(" · ")}</small>` : ""}</div>
+      <a href="/#${review.ticketID}" data-open-git>Open Git review ${review.ticketID} ${icon("arrow")}</a>
+    </li>`;
+  });
+  if (!rows.length) return "";
+  return html`<section class="git-activity" aria-labelledby="git-activity-title">
+    <h3 id="git-activity-title">Checkout edits · ${rows.length}</h3>
+    <p class="agent-muted">Open the local Git review to inspect changes. Sending a request and accepting an edit require separate approval.</p>
+    <ul>${rows.slice(0, 5)}</ul>
+    ${rows.length > 5 ? html`<details><summary>More edits (${rows.length - 5})</summary><ul>${rows.slice(5)}</ul></details>` : ""}
+  </section>`;
+}
+
 export function reviewPanel(state, item) {
   if (!state.reviewAvailable) {
     if (!state.codex?.desktop || !desktopHandlers()?.copy) return "";
@@ -50,9 +81,11 @@ export function reviewPanel(state, item) {
   </section>`;
 }
 
-export function setupReviews({ view, modal, context, error, drafts }) {
+export function setupReviews({ view, agents, modal, context, error, drafts }) {
   let copying = false;
-  view.addEventListener("click", async event => {
+  agents.addEventListener("click", handleReview);
+  view.addEventListener("click", handleReview);
+  async function handleReview(event) {
     const copy = event.target.closest("#copy-ticket");
     if (copy && event.isTrusted && !copying && !modal.open) {
       const { workspaceID, items, reviewAvailable, codex } = context.state;
@@ -81,11 +114,20 @@ export function setupReviews({ view, modal, context, error, drafts }) {
     }
     const button = event.target.closest("#review-create, #review-share, #review-open, [data-open-git]");
     if (!button) return;
-    const id = button.closest("[data-review]").dataset.review;
+    const id = button.closest("[data-edit-item]")?.dataset.editItem || button.closest("[data-review]").dataset.review;
     const item = context.state.items.find(i => i.id === id);
-    if (!item || !context.state.reviewAvailable) return;
+    if (!item || !context.state.reviewAvailable) {
+      event.preventDefault();
+      return;
+    }
     const path = "/api/workspace/items/" + id + "/review";
     if (button.id === "review-open" || button.hasAttribute("data-open-git")) {
+      const current = linked(context.state, item);
+      if (!current || button.getAttribute("href") !== "/#" + current.ticketID) {
+        event.preventDefault();
+        error("This Git review changed. Refresh and check the ticket.");
+        return;
+      }
       if ([...drafts.values()].some(Boolean) && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
         event.preventDefault();
         modal.innerHTML = html`<form class="check-form">
@@ -138,5 +180,5 @@ export function setupReviews({ view, modal, context, error, drafts }) {
         error(err.message);
       }
     };
-  });
+  }
 }

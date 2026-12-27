@@ -161,3 +161,31 @@
   .run-row button { margin-top: 4px }
   .run-state { text-align: left }
 }
+
+.agents .git-activity {
+  max-width: 1040px;
+  margin: 0 auto 24px;
+  padding: 16px 19px;
+  background: #f7f8fa;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.git-activity h3 { margin-top: 0 }
+.git-activity ul { list-style: none; padding: 0; margin: 12px 0 0 }
+.git-activity li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(140px, .6fr) auto;
+  align-items: center;
+  gap: 12px;
+  border-top: 1px solid var(--border);
+  padding: 10px 0;
+}
+.git-activity a { display: flex; align-items: center; gap: 6px; width: fit-content; font-size: 14px; color: #204e91 }
+.git-activity a:hover, .git-activity a:focus-visible { text-decoration: underline }
+.git-activity b { color: #505966; font-size: 14px; font-weight: 550 }
+.git-activity small { display: block; color: #97421a }
+.git-activity summary { cursor: pointer; font-size: 14px }
+@container (max-width: 630px) {
+  .git-activity li { grid-template-columns: minmax(0, 1fr); gap: 4px }
+  .git-activity a { min-height: 40px }
+}
