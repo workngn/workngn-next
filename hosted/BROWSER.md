@@ -1,0 +1,36 @@
+# Shared workspace walkthrough
+
+The hosted package provides a staging client for the HTTPS API. The personal app runs independently. No listener or identity provider is enabled by importing this package.
+
+## Mount the client
+
+Use a dedicated HTTPS origin for both handlers, with the same trusted host including any nonstandard port. Configure the API with separate identity and runtime database pools as described in [the storage guide](README.md). The following wiring assumes a configured API and a trusted sign-in module.
+
+```go
+mux := http.NewServeMux()
+mux.Handle("/api/", api)
+mux.Handle("/team/", hosteddb.TeamBrowser(api.Gate.Host, signInModule))
+```
+
+An empty module disables sign-in. The operator supplies a reviewed JavaScript module exporting a default async function. On a sign-in click it obtains a fresh, single-use proof via the operator’s same-origin integration. The API verifier must validate identity, issuer, audience, expiry and replay protections independently. This code runs with access to the whole client. Never build it from request data, embed secrets in it or use the test verifier in a deployment.
+
+The client keeps drafts, workspace data and the CSRF value in memory. Reloading requires signing in again. The API also sets a secure HTTP-only cookie for up to one hour. Sign out before leaving a shared device. Each protected operation checks permission on the server. The active view refreshes about every four seconds and when returning to a tab. It clears the workspace if access cannot be verified. Removal cannot retract content already seen or copied.
+
+## Try two people locally
+
+Use a disposable worker with the [PostgreSQL prerequisites](README.md), Node.js, a resolvable `@playwright/test` package, and its Chromium and WebKit browsers. If the browser cache is under your home directory, set `PLAYWRIGHT_BROWSERS_PATH` to its absolute location first because the database test isolates the home directory. From the repository root run
+
+```sh
+cd hosted
+go test -race -tags teamsmoke -count=1 -run '^TestTeamBrowserWalkthrough$' .
+```
+
+The test creates a temporary PostgreSQL cluster and a loopback TLS server. Its synthetic identity adapter exists only in the test build. Two independent browser profiles use the real session and authorization paths. No public staging service or real accounts are involved.
+
+1. A keyboard user signs in on desktop Chromium, creates a workspace and posts in a channel.
+2. The owner creates a member invitation. Pass both IDs privately to the intended recipient. They review the name and role in a 390-pixel WebKit window before accepting.
+3. The member replies to the original message while keeping a draft. The owner sees the reply.
+4. The owner creates a ticket and shares its ID. The member opens it and saves an edit. Both users see literal ticket text. The editor checks the latest body before saving and leaves a stale draft intact. Simultaneous writes between the check and the save can still race.
+5. The owner reviews and confirms removal. The member loses the open view and cannot reopen the workspace. Both people sign out.
+
+Use the horizontally scrollable navigation on narrow screens. Enter sends a message and Shift+Enter adds a line break. Team members are labeled with a short account reference. Only the identity provider can verify who owns an account.
