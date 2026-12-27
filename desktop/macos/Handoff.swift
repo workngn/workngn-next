@@ -12,6 +12,15 @@ struct HandoffRequest {
         return path.utf8.count <= 240 && path.range(of: pattern, options: .regularExpression) != nil
     }
 
+    static func validPaths(_ paths: [String]) -> Bool {
+        (1...8).contains(paths.count) && Set(paths).count == paths.count && paths.allSatisfy(supported)
+    }
+
+    var paths: [String]? {
+        if let path = fields["path"] as? String { return [path] }
+        return fields["paths"] as? [String]
+    }
+
     static func relative(_ file: URL, to repo: URL) -> String? {
         let prefix = repo.path + "/"
         let path = String(file.path.dropFirst(prefix.count))
@@ -43,7 +52,12 @@ struct HandoffRequest {
         switch action {
         case "select", "read", "review": guard fields.count == 1 else { return nil }
         case "preview":
-            guard fields.count == 2, let path = fields["path"] as? String, Self.supported(path) else { return nil }
+            guard fields.count == 2 else { return nil }
+            if let path = fields["path"] as? String {
+                guard Self.supported(path) else { return nil }
+            } else {
+                guard let paths = fields["paths"] as? [String], paths.count >= 2, Self.validPaths(paths) else { return nil }
+            }
         case "prepare":
             guard fields.count == 3, approved, let approval = fields["approval"] as? String, !approval.isEmpty else { return nil }
         case "accept", "share":
@@ -61,6 +75,33 @@ struct HandoffRequest {
         ticketID = ticket
         self.fields = fields
         self.action = action
+    }
+}
+
+// Pin the order and the full source disclosure from the helper's reply.
+struct HandoffFiles {
+    let paths: [String]
+    let contents: String?
+
+    init?(_ data: [String: Any], preview: Bool) {
+        let rows: [[String: Any]]
+        if let files = data["files"] as? [[String: Any]] {
+            guard data["path"] == nil, files.count >= 2 else { return nil }
+            rows = files
+        } else {
+            guard data["files"] == nil else { return nil }
+            rows = [data]
+        }
+        paths = rows.compactMap { $0["path"] as? String }
+        guard paths.count == rows.count, HandoffRequest.validPaths(paths) else { return nil }
+        var sections = [String]()
+        if preview {
+            for (path, row) in zip(paths, rows) {
+                guard let text = row["content"] as? String, text.utf8.count <= 32 * 1024 else { return nil }
+                sections.append("Committed file  \(path)  (\(text.utf8.count) bytes)\n\(text)")
+            }
+        }
+        contents = preview ? sections.joined(separator: "\n\n") : nil
     }
 }
 
@@ -90,12 +131,13 @@ final class HandoffActivity {
 // header, source location outside the picker, or destination directory.
 @MainActor
 final class HandoffBridge: NSObject, WKScriptMessageHandlerWithReply {
-    typealias Picker = (NSWindow, URL) async -> URL?
+    typealias Picker = (NSWindow, URL, Bool) async -> [URL]?
     private let owner: Owner
     private let repo: URL
     let picker: Picker
     private weak var window: NSWindow?
-    private var selected: (ticket: String, path: String)?
+    private var selected: (workspace: String, ticket: String, paths: [String])?
+    private var files: HandoffFiles?
     private var latest: [String: String] = [:]
     private var review: LinkedDecision?
     private let activity = HandoffActivity()
@@ -106,18 +148,34 @@ final class HandoffBridge: NSObject, WKScriptMessageHandlerWithReply {
         self.owner = owner
         self.window = window
         self.repo = repo
-        self.picker = picker ?? { window, repo in
-            let panel = NSOpenPanel()
-            panel.directoryURL = repo
-            panel.canChooseDirectories = false
-            panel.resolvesAliases = false
-            panel.prompt = "Preview Committed File"
-            panel.message = "Choose one tracked Go, JavaScript, TypeScript or CSS file in this checkout. The preview uses the committed version, excluding unsaved and staged edits."
-            return await panel.beginSheetModal(for: window) == .OK ? panel.url : nil
+        self.picker = picker ?? { window, repo, multiple in
+            var picked = [URL]()
+            repeat {
+                let panel = NSOpenPanel()
+                panel.directoryURL = repo
+                panel.canChooseDirectories = false
+                panel.resolvesAliases = false
+                panel.allowsMultipleSelection = multiple
+                panel.prompt = "Continue"
+                let more = NSButton(checkboxWithTitle: "Choose more files in another folder", target: nil, action: nil)
+                if multiple {
+                    more.sizeToFit()
+                    panel.accessoryView = more
+                    panel.isAccessoryViewDisclosed = true
+                    panel.message = "Choose up to \(8 - picked.count) tracked Go, JavaScript, TypeScript or CSS files. Only committed versions will appear in the preview."
+                } else {
+                    panel.message = "Choose one tracked Go, JavaScript, TypeScript or CSS file. Only the committed version will appear in the preview."
+                }
+                guard await panel.beginSheetModal(for: window) == .OK else { return nil }
+                picked += panel.urls
+                if more.state != .on { break }
+            } while picked.count < 8
+            return picked
         }
     }
 
     func forgetSelection() {
+        files = nil
         latest = [:]
         review = nil
         selected = nil
@@ -163,16 +221,18 @@ final class HandoffBridge: NSObject, WKScriptMessageHandlerWithReply {
         let ticket = request.ticketID
         if request.action == "select" {
             forgetSelection()
-            guard let file = await picker(window, repo) else { return cancelled }
-            guard let path = HandoffRequest.relative(file, to: repo) else {
-                return ["status": 400, "body": #"{"error":"Choose one supported source file inside this checkout."}"#]
+            guard let picked = await picker(window, repo, true) else { return cancelled }
+            let paths = picked.compactMap { HandoffRequest.relative($0, to: repo) }
+            guard paths.count == picked.count, HandoffRequest.validPaths(paths) else {
+                return ["status": 400, "body": #"{"error":"Choose 1 to 8 different supported source files inside this checkout."}"#]
             }
-            selected = (ticket, path)
-            let data = try JSONSerialization.data(withJSONObject: ["path": path])
+            selected = (request.workspaceID, ticket, paths)
+            let values: [String: Any] = paths.count == 1 ? ["path": paths[0]] : ["paths": paths]
+            let data = try JSONSerialization.data(withJSONObject: values)
             return ["status": 200, "body": String(decoding: data, as: UTF8.self)]
         }
         if request.action == "preview" {
-            guard let pick = selected, pick.ticket == ticket, pick.path == request.fields["path"] as? String else {
+            guard let pick = selected, pick.workspace == request.workspaceID, pick.ticket == ticket, pick.paths == request.paths else {
                 throw Failure.unavailable
             }
             selected = nil
@@ -192,6 +252,11 @@ final class HandoffBridge: NSObject, WKScriptMessageHandlerWithReply {
                   values["workspaceID"] as? String == request.workspaceID, values["ticketID"] as? String == ticket else {
                 throw Failure.unavailable
             }
+            let preview = request.action == "preview"
+            guard let selection = HandoffFiles(values, preview: preview), !preview || request.paths == selection.paths else {
+                throw Failure.unavailable
+            }
+            files = selection
             latest = values.compactMapValues { $0 as? String }
             if let link = values["review"] as? [String: Any] {
                 let raw = try JSONSerialization.data(withJSONObject: link)
@@ -202,20 +267,20 @@ final class HandoffBridge: NSObject, WKScriptMessageHandlerWithReply {
     }
 
     private func confirm(_ request: HandoffRequest, _ window: NSWindow) async throws -> Bool {
-        guard let path = latest["path"], let dir = latest["dir"], let base = latest["base"],
+        guard let files, let dir = latest["dir"], let base = latest["base"],
               let status = latest["status"] else { throw Failure.unavailable }
         let alert = NSAlert()
         let button: String
-        var details = "Checkout  \(repo.path)\nTicket  \(request.ticketID)\nBase  \(base)\nFile  \(path)\nFolder  \(dir)/files"
+        var details = "Checkout  \(repo.path)\nTicket  \(request.ticketID)\nBase  \(base)\nFiles\n\(files.paths.joined(separator: "\n"))\nFolder  \(dir)/files"
         switch request.action {
         case "prepare":
-            guard status == "preview", let task = latest["task"], let source = latest["content"],
+            guard status == "preview", let task = latest["task"], let source = files.contents,
                   let approval = latest["approval"], approval == request.fields["approval"] as? String else {
                 throw Failure.unavailable
             }
             alert.messageText = "Prepare a local copy for \(request.ticketID)?"
-            alert.informativeText = "Check the full task and committed file below. The folder is private and unencrypted. No tool is launched. Another tool may send data or incur charges if you use it."
-            details += "\n\nTask\n\(task)\n\nCommitted file\n\(source)"
+            alert.informativeText = "Check the full task and each committed file below. The folder is private and unencrypted. No tool is launched. Another tool may send data or incur charges if you use it."
+            details += "\n\nTask\n\(task)\n\n\(source)"
             button = "Prepare Copy"
         case "review":
             guard status == "prepared" || status == "review" else { throw Failure.unavailable }
