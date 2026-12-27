@@ -157,7 +157,13 @@ func (p Publisher) run(ctx context.Context, a Accepted, approval *Approval, rech
 	}
 	// Destination checks can take time. The workspace lock does not stop an
 	// external editor from changing a handoff after confirmation.
-	if approval != nil && a.manualFiles != nil && v.ExistingURL == "" {
+	livePreview := approval == nil && recheck != nil
+	if livePreview {
+		if current, err := w.lookup(v); err != nil || current != v.ExistingURL {
+			return empty, errDestination
+		}
+	}
+	if livePreview || approval != nil && a.manualFiles != nil && v.ExistingURL == "" {
 		if visibility, err := w.visibility(); err != nil || visibility != v.Visibility {
 			return empty, errDestination
 		}

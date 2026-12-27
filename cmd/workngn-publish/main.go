@@ -39,9 +39,10 @@ func run(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("workngn-publish", flag.ContinueOnError)
 	flags.Usage = func() {
 		fmt.Fprintln(os.Stderr, "Usage: workngn-publish [preview|draft|refresh|status] [flags]")
-		fmt.Fprintln(os.Stderr, "Stop Workngn first. Only status is offline. Draft requires interactive approval.")
+		fmt.Fprintln(os.Stderr, "Stop Workngn first unless using preview -while-open. Only status is offline. Draft requires interactive approval.")
 		flags.PrintDefaults()
 	}
+	whileOpen := flags.Bool("while-open", false, "preview a saved decision while Workngn stays open (read only)")
 	var o publish.Owner
 	flags.StringVar(&o.Checkout, "repo", "", "absolute checkout path")
 	flags.StringVar(&o.Data, "data", "", "absolute private folder containing state.json")
@@ -61,12 +62,25 @@ func run(ctx context.Context, args []string) error {
 	if flags.NArg() != 0 {
 		return errors.New("unexpected argument")
 	}
+	if *whileOpen && action != "preview" {
+		return errors.New("use -while-open only with preview")
+	}
 	var receipt publish.Receipt
 	var err error
 	switch action {
 	case "preview":
 		var p publish.Preview
-		p, err = o.Preview(ctx)
+		if *whileOpen {
+			p, err = o.PreviewWhileOpen(ctx)
+			if err != nil {
+				return fmt.Errorf("preview unavailable. Check the saved decision and destination, then retry when the workspace is stable: %w", err)
+			}
+			if err := writeFull(os.Stdout, "Read-only snapshot. Close the workspace and review again before publishing.\n"); err != nil {
+				return err
+			}
+		} else {
+			p, err = o.Preview(ctx)
+		}
 		if err != nil {
 			return err
 		}

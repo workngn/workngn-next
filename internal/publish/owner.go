@@ -2,6 +2,7 @@ package publish
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -30,7 +31,11 @@ var (
 	errRecording = errors.New("the GitHub draft was confirmed but its local receipt could not be saved. Check GitHub before retrying")
 )
 
-type locked struct {
+// Only the exclusive wrapper may save or refresh receipts.
+type locked struct{ *snapshot }
+
+type snapshot struct {
+	digest [sha256.Size]byte
 	Owner
 	root             *os.Root
 	dir              *os.File
@@ -42,7 +47,7 @@ func private(info os.FileInfo) bool {
 	return info.Mode().Perm()&0077 == 0 && int(info.Sys().(*syscall.Stat_t).Uid) == os.Geteuid()
 }
 
-func (o Owner) open(ctx context.Context, requireBranch bool) (*locked, error) {
+func (o Owner) snapshot() (*snapshot, error) {
 	if !filepath.IsAbs(o.Checkout) || !filepath.IsAbs(o.Data) || !ticket.MatchString(o.TicketID) || !sha.MatchString(o.Commit) {
 		return nil, errStore
 	}
@@ -73,8 +78,16 @@ func (o Owner) open(ctx context.Context, requireBranch bool) (*locked, error) {
 		root.Close()
 		return nil, errStore
 	}
-	l := &locked{Owner: o, root: root, dir: dir, repo: repo, git: gitDir}
-	if syscall.Flock(int(dir.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+	return &snapshot{Owner: o, root: root, dir: dir, repo: repo, git: gitDir}, nil
+}
+
+func (o Owner) open(ctx context.Context, requireBranch bool) (*locked, error) {
+	view, err := o.snapshot()
+	if err != nil {
+		return nil, err
+	}
+	l := &locked{view}
+	if syscall.Flock(int(l.dir.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
 		l.close()
 		return nil, errors.New("stop Workngn before reading or publishing from this workspace")
 	}
@@ -85,20 +98,21 @@ func (o Owner) open(ctx context.Context, requireBranch bool) (*locked, error) {
 	return l, nil
 }
 
-func (l *locked) close() { l.dir.Close(); l.root.Close() }
+func (l *snapshot) close() { l.dir.Close(); l.root.Close() }
 
 func same(path string, info os.FileInfo) bool {
 	current, err := os.Lstat(path)
 	return err == nil && os.SameFile(current, info)
 }
 
-func (l *locked) verify(ctx context.Context, requireBranch bool) error {
+func (l *snapshot) verify(ctx context.Context, requireBranch bool) error {
 	dir, err := l.dir.Stat()
 	if err != nil || !private(dir) || !same(l.Data, dir) || !same(l.Checkout, l.repo) || !same(filepath.Join(l.Checkout, ".git"), l.git) {
 		return errStore
 	}
 	raw, info, err := readPrivate(l.root, "state.json", 64<<20)
-	if err != nil || l.state != nil && !os.SameFile(l.state, info) {
+	digest := sha256.Sum256(raw)
+	if err != nil || l.state != nil && (!os.SameFile(l.state, info) || l.digest != digest) {
 		return errStore
 	}
 	var h struct {
@@ -174,7 +188,7 @@ func (l *locked) verify(ctx context.Context, requireBranch bool) error {
 	if l.state != nil && !reflect.DeepEqual(a, l.accepted) {
 		return errStore
 	}
-	l.accepted, l.state = a, info
+	l.accepted, l.state, l.digest = a, info, digest
 	return nil
 }
 
@@ -206,6 +220,40 @@ func (a Accepted) editPatch(ctx context.Context, repo string, requireBranch bool
 		return "", errHistory
 	}
 	return patch, nil
+}
+
+// PreviewWhileOpen reads one atomic app snapshot. It cannot save a receipt
+// or grant publication approval. Any ticket save invalidates the preview.
+func (o Owner) PreviewWhileOpen(ctx context.Context) (Preview, error) {
+	view, err := o.snapshot()
+	if err != nil {
+		return Preview{}, err
+	}
+	defer view.close()
+	if err := view.verify(ctx, true); err != nil {
+		return Preview{}, err
+	}
+	p, err := view.Publisher.run(ctx, view.accepted, nil, func(ctx context.Context) error {
+		if err := view.verify(ctx, true); err != nil {
+			return err
+		}
+		// Git verification may outlive another atomic save.
+		dir, err := view.dir.Stat()
+		if err != nil || !private(dir) {
+			return errStore
+		}
+		raw, current, err := readPrivate(view.root, "state.json", 64<<20)
+		if err != nil || !os.SameFile(current, view.state) || sha256.Sum256(raw) != view.digest || !same(filepath.Join(view.Data, "state.json"), view.state) ||
+			!same(view.Data, dir) || !same(view.Checkout, view.repo) || !same(filepath.Join(view.Checkout, ".git"), view.git) {
+			return errStore
+		}
+		return ctx.Err()
+	})
+	if err != nil {
+		return Preview{}, err
+	}
+	p.Scope = ""
+	return p, nil
 }
 
 func (o Owner) Preview(ctx context.Context) (Preview, error) {
