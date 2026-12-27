@@ -29,7 +29,13 @@ while read -r line;do
  *'"thread/start"'*) case "$line" in *'"isolatedDynamicTools":true'*) ;; *) exit 3;; esac
  result="{\"isolatedDynamicTools\":true,\"thread\":{\"id\":\"th\",\"ephemeral\":true,\"environments\":[],\"modelProvider\":\"openai\"},\"modelProvider\":\"openai\",\"model\":\"test-model\",\"cwd\":\"$PWD\",\"sandbox\":{\"type\":\"readOnly\",\"networkAccess\":false},\"approvalPolicy\":\"never\",\"instructionSources\":[]}";;
  *'"turn/start"'*) touch "$CODEX_HOME/called"
+ if [ -f "$CODEX_HOME/expected" ]; then
+  want=$(cat "$CODEX_HOME/expected")
+  case "$line" in *"$want"*) ;; *) exit 6;; esac
+ fi
+ answer='Brief text.'
  case "$mode" in
+  edit) answer='.ticket { min-width: 0; overflow-wrap: anywhere; }\n';;
   hang) sleep 30;;
   over) head -c 600000 /dev/zero; exit;;
   tool) echo '{"id":5,"method":"item/commandExecution/requestApproval","params":{}}';;
@@ -38,7 +44,7 @@ while read -r line;do
   private) echo '{"error":{"message":"private data"}}';;
  esac
  echo "{\"id\":$id,\"result\":{\"turn\":{\"id\":\"t\",\"status\":\"inProgress\"}}}"
- echo '{"method":"item/completed","params":{"threadId":"th","turnId":"t","item":{"type":"agentMessage","phase":"final_answer","text":"Brief text."}}}'
+ printf '%s\n' '{"method":"item/completed","params":{"threadId":"th","turnId":"t","item":{"type":"agentMessage","phase":"final_answer","text":"'"$answer"'"}}}'
  echo '{"method":"turn/completed","params":{"threadId":"th","turn":{"id":"t","status":"completed"}}}'
  continue;;
  *) exit 8;;
