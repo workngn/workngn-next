@@ -42,7 +42,7 @@ The [milestone](https://github.com/workngn/workngn-next/milestone/1) tracks prog
 - A coding agent never needs the maintainer's GitHub credentials.
 - A failed or interrupted task must leave a clear recovery path.
 
-After the first real change, we will focus on fresh installation, safe parallel runs, supervised planning and public beta readiness.
+See the [public roadmap](docs/roadmap.md) for setup, team workflows, the hosted beta and production readiness.
 
 ## Participate
 

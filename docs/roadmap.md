@@ -1,0 +1,33 @@
+# Workngn Next roadmap
+
+[Track progress on GitHub](https://github.com/workngn/workngn-next/milestones) or [try the local example](../README.md#try-a-local-review). The milestones describe what we plan to prove. They are not release dates.
+
+## What you can try today
+
+The local app turns ticket text into a Markdown brief on a separate Git branch. You can review the diff, accept the exact commit and reopen the ticket after restarting. The demo uses no model. The Codex and Claude Code indicators show whether the commands are installed. They do not check your account. There is no hosted signup or published binary yet.
+
+## 1. [Build Workngn with Workngn](https://github.com/workngn/workngn-next/milestone/1)
+
+A contributor should be able to make a useful change to this repository without leaving the ticket to piece together a branch, a review and a pull request.
+
+- [Connect a local coding tool](https://github.com/workngn/workngn-next/issues/2). Show the account mode, what will be shared and potential charges. Require approval before a real run.
+- Ask the agent for a revision. Interrupt the task, recover it and [verify that another ticket's work stays separate](https://github.com/workngn/workngn-next/issues/4).
+- Accept a specific commit, [open a matching draft and follow its checks](https://github.com/workngn/workngn-next/issues/3). Keep publishing credentials out of the coding agent.
+
+We will link the actual pull request and document which steps still required manual intervention. A simulated provider or a generated task brief cannot establish this milestone.
+
+## 2. [Fresh setup and public website](https://github.com/workngn/workngn-next/milestone/2)
+
+Start on a clean computer. Follow the [website guide](https://github.com/workngn/workngn-next/issues/9), [verify the download](https://github.com/workngn/workngn-next/issues/11), open a checkout and complete the first review. Repeat the update and recovery process on each supported platform. Check the published instructions against the version people can actually obtain.
+
+## 3. [Parallel agents and team workflows](https://github.com/workngn/workngn-next/milestone/3)
+
+Take a [team discussion](https://github.com/workngn/workngn-next/issues/13) through planning, assignment and review. Give two agents separate tasks and explicit limits. [Stop one and recover its work](https://github.com/workngn/workngn-next/issues/12) while the other continues. Verify that the coordinator respects the owner's permissions and spending limits. Exercise self-hosted backup and restore with more than one user.
+
+## 4. [Hosted private beta](https://github.com/workngn/workngn-next/milestone/4)
+
+Use separate test organizations with overlapping ticket numbers. Verify [workspace boundaries](https://github.com/workngn/workngn-next/issues/8) through the app, storage, job queue and audit trail. [Enroll and revoke a local runner](https://github.com/workngn/workngn-next/issues/14), export data and close an account. Exercise [subscriptions and usage limits](https://github.com/workngn/workngn-next/issues/15) in test mode before enabling charges.
+
+## 5. [Production readiness](https://github.com/workngn/workngn-next/milestone/5)
+
+[Rehearse a migration, outage and rollback](https://github.com/workngn/workngn-next/issues/16) and record recovery times. Publish the supported environments, known issues, support routes and release evidence. The [launch review](https://github.com/workngn/workngn-next/issues/17) covers security, privacy, accessibility, reliability, operational ownership and remaining risks across the application, website and hosted service.
