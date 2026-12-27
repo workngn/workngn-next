@@ -194,3 +194,14 @@ aside { overflow-y: auto }
 .publication .row { flex-wrap: wrap; margin: 8px 0 }
 .publication a { color: #2050a4; text-underline-offset: 3px; text-decoration: underline }
 .publication .explain { font-size: 13px }
+
+.project-workspace { flex: none; margin-inline: 6px }
+@media (min-width: 761px) and (max-width: 975px) {
+  .top .branch { display: none }
+}
+@media (max-width: 760px) {
+  .project-workspace { margin: 0; font-size: 12px; padding-inline: 8px }
+}
+@media (max-width: 500px) {
+  .top .brand span { display: none }
+}
