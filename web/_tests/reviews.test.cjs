@@ -23,3 +23,12 @@ test("only current unshared demo acceptances can preview a reply in the project"
   }
   assert.match(panel({ ...review, replyID: "M-3" }), /href="#thread\/M-2\/M-3\/review"/);
 });
+
+test("the Mac switch guide is limited to linked, current, unstarted briefs", () => {
+  const guide = changes => String(reviewPanel({ reviewAvailable: true, codex: {desktop:true},
+    reviews:[{ itemID:item.id, ticketID:"WNG-2", status:"backlog", ...changes }] }, item));
+  assert.match(guide({}), /Switching and sending require separate confirmation/);
+  for (const change of [{edit:true}, {handoff:true}, {stale:true}, {status:"running"}, {status:"failed"}]) {
+    assert.doesNotMatch(guide(change), /choose files for Codex/);
+  }
+});

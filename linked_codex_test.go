@@ -14,7 +14,14 @@ import (
 	"github.com/workngn/workngn-next/internal/publish"
 )
 
-const linkedPath = `{"path":"web/layout.css"}`
+func linkedSwitch(t *testing.T, f *codexTest, fields string) string {
+	t.Helper()
+	p, err := describe(t.Context(), f.app.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fmt.Sprintf(`{"approved":true,"itemID":"WNG-1","base":"%s",%s}`, p.Head, fields)
+}
 
 func linkedCodexFixture(t *testing.T) *codexTest {
 	t.Helper()
@@ -33,9 +40,21 @@ func linkedCodexFixture(t *testing.T) *codexTest {
 
 func TestLinkedCodexSelection(t *testing.T) {
 	f := linkedCodexFixture(t)
+	linkedPath := linkedSwitch(t, f, `"path":"web/layout.css"`)
 	f.call(t, "", second+"edit", linkedPath, 403)
 	f.call(t, fileKey, second+"edit", linkedPath, 403)
-	f.call(t, f.owner, second+"edit", `{"path":".env"}`, 400)
+	f.call(t, f.owner, second+"edit", `{"path":"web/layout.css"}`, 409)
+	f.call(t, f.owner, second+"edit", strings.Replace(linkedPath, "WNG-1", "WNG-3", 1), 409)
+	f.call(t, f.owner, second+"edit", strings.Replace(linkedPath, "true", "false", 1), 409)
+	f.call(t, f.owner, second+"edit", strings.Replace(linkedPath, `"base":"`, `"base":"0`, 1), 409)
+	f.app.mu.Lock()
+	f.app.codex.requests = sessionRequests{Limit: 1, Sent: 1}
+	f.app.mu.Unlock()
+	f.call(t, f.owner, second+"edit", linkedPath, 409)
+	f.app.mu.Lock()
+	f.app.codex.requests = sessionRequests{Limit: 1}
+	f.app.mu.Unlock()
+	f.call(t, f.owner, second+"edit", strings.Replace(linkedPath, "web/layout.css", ".env", 1), 400)
 	workspaceRequest(t, f.app, "/items/WNG-1", `{"status":"done"}`, 200)
 	f.call(t, f.owner, second+"edit", linkedPath, 409)
 	workspaceRequest(t, f.app, "/items/WNG-1", `{"status":"backlog"}`, 200)
@@ -58,6 +77,7 @@ func TestLinkedCodexSelection(t *testing.T) {
 
 func TestLinkedCodexRevisionShare(t *testing.T) {
 	f := linkedCodexFixture(t)
+	linkedPath := linkedSwitch(t, f, `"path":"web/layout.css"`)
 	a := f.app
 	f.call(t, f.owner, second+"edit", linkedPath, 200)
 	run := func(ep string, index int) ticket {
@@ -138,4 +158,33 @@ func TestLinkedCodexRevisionShare(t *testing.T) {
 	}
 	reopened.receiptsOnly = true
 	checkHidden(receiptRequest(t, reopened, "codex/unlock", `{"code":"`+reopened.newLaunch()+`"}`, f.owner, 200))
+}
+
+func TestLinkedCodexContextChanged(t *testing.T) {
+	f := linkedCodexFixture(t)
+	f.call(t, f.owner, second+"edit", linkedSwitch(t, f, `"path":"web/layout.css"`), 200)
+	p := f.call(t, f.owner, second+"preview", "{}", 200)
+	workspaceRequest(t, f.app, "/items/WNG-1", `{"title":"Private change"}`, 200)
+	consent := `{"approval":"` + p.Approval + `","approved":true}`
+	f.call(t, f.owner, second+"run", consent, 409)
+	f.call(t, f.owner, second+"preview", "{}", 409)
+	workspaceRequest(t, f.app, "/items/WNG-1", `{"title":"Fix wrapping"}`, 200)
+	f.call(t, f.owner, second+"run", consent, 409)
+	f.call(t, f.owner, second+"preview", "{}", 200)
+	if _, err := os.Stat(filepath.Join(f.app.codex.cli.Home, "called")); !os.IsNotExist(err) {
+		t.Fatal("stale run reached provider")
+	}
+}
+
+func TestLinkedBriefWinsBeforeSwitch(t *testing.T) {
+	f := linkedCodexFixture(t)
+	choice := linkedSwitch(t, f, `"path":"web/layout.css"`)
+	result := f.call(t, "", second+"run", "{}", 200).Tickets[1]
+	if result.Provider != "demo" || result.Status != "review" {
+		t.Fatal("brief not available before switch")
+	}
+	f.call(t, f.owner, second+"edit", choice, 409)
+	if f.app.tickets[1].Commit != result.Commit || f.app.tickets[1].Edit {
+		t.Fatal("previous brief changed")
+	}
 }

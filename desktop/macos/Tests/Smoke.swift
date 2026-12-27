@@ -924,7 +924,18 @@ private func gitCodexSmoke(_ first: WKWebView, _ profile: URL, reopen: () async 
     try await click("#review-create")
     try await follow("#review-open", project: false)
     try await wait("location.hash === '#WNG-4'")
-    try await click("#review-edit")
+    for approve in [false, true] {
+        try await click("#review-edit")
+        while web.window?.attachedSheet == nil { try await pause() }
+        let sheet = web.window!.attachedSheet!
+        func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
+        let details = views(sheet.contentView!).compactMap { ($0 as? NSTextView)?.string }
+        precondition(details.contains { $0.contains("WNG-2") && $0.contains("WNG-4") && $0.contains("layout.css")
+            && $0.contains("Linked menu change") && $0.contains("Wrap the label.") && !$0.contains("unstaged style") })
+        web.window!.endSheet(sheet, returnCode: approve ? .alertSecondButtonReturn : .alertFirstButtonReturn)
+        if !approve { try await wait("!document.querySelector('#review-edit')?.disabled && document.querySelector('#error')?.textContent.includes('Kept the offline')") }
+        precondition(!FileManager.default.fileExists(atPath: called))
+    }
     try await wait("document.querySelector('#ticket')?.innerText.includes('layout.css')")
     precondition(!FileManager.default.fileExists(atPath: called))
     try await confirm(true, linked: true)

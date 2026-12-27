@@ -191,6 +191,70 @@ struct GitDisclosure {
     }
 }
 
+// Only a live owner snapshot can supply the review link and committed base.
+// This decision authorizes a local mode change, never a model request.
+struct LinkedSwitch {
+    let base, item, ticket, details: String
+    private struct Snapshot: Decodable {
+        struct Project: Decodable { let head: String }
+        struct Account: Decodable {
+            let enabled, ready, unlocked: Bool
+            let requestLimit, remainingRequests: Int?
+        }
+        struct Review: Decodable {
+            let ticketID, itemID, status: String
+            let handoff, stale: Bool
+            let edit, closed: Bool?
+        }
+        struct Row: Decodable {
+            let id, status: String
+            let title, description, provider: String?
+            let runID: String?
+            let review: Review?
+        }
+        let workspaceID: String
+        let project: Project
+        let codex: Account
+        let tickets: [Row]
+    }
+
+    init?(_ request: GitCodexRequest, state: [String: Any], limit: Int) {
+        guard request.action == "edit", let paths = GitCodexRequest.paths(request.fields ?? [:]),
+              state["status"] as? Int == 200, let text = state["body"] as? String,
+              let snapshot = try? JSONDecoder().decode(Snapshot.self, from: Data(text.utf8)),
+              snapshot.workspaceID == request.workspaceID,
+              snapshot.codex.enabled, snapshot.codex.ready, snapshot.codex.unlocked,
+              snapshot.project.head.range(of: #"\A[a-f0-9]{40}([a-f0-9]{24})?\z"#, options: .regularExpression) != nil,
+              let row = snapshot.tickets.first(where: { $0.id == request.ticket }),
+              row.provider == "demo", row.status == "backlog", row.runID == nil,
+              let review = row.review, review.status == row.status, review.ticketID == row.id,
+              !review.stale, !review.handoff, review.edit != true, review.closed != true,
+              review.itemID.range(of: #"\AWNG-[1-9][0-9]*\z"#, options: .regularExpression) != nil,
+              let title = row.title, let description = row.description,
+              TicketCopy.readable(title), TicketCopy.readable(description, multiline: true) else { return nil }
+        if limit > 0 {
+            guard snapshot.codex.requestLimit == limit, let left = snapshot.codex.remainingRequests,
+                  (1...limit).contains(left) else { return nil }
+        } else if snapshot.codex.requestLimit != nil || snapshot.codex.remainingRequests != nil { return nil }
+        base = snapshot.project.head
+        item = review.itemID
+        ticket = row.id
+        details = "Project ticket  \(item)\nGit review  \(ticket)\nBase  \(base)\nSelected paths\n" +
+            paths.joined(separator: "\n") + "\n\nTitle\n\(title)\n\nDescription\n\(description)"
+    }
+
+    @MainActor func confirm(_ window: NSWindow, repo: URL) async -> Bool {
+        guard TicketCopy.readable(repo.path) else { return false }
+        let alert = NSAlert()
+        alert.messageText = "Reserve Git review \(ticket) for Codex?"
+        alert.informativeText = "This permanently replaces the offline brief and manual handoff options for this review. The project ticket stays unchanged. Nothing is sent now. Review the committed file contents and approve separately before sending to OpenAI. Charges may apply."
+        alert.accessoryView = disclosureView("Checkout  " + repo.path + "\n" + details)
+        alert.addButton(withTitle: "Keep Offline")
+        alert.addButton(withTitle: "Switch to Codex")
+        return await alert.beginSheetModal(for: window) == .alertSecondButtonReturn
+    }
+}
+
 @MainActor
 final class GitCodexBridge: NSObject, WKScriptMessageHandlerWithReply {
     private let owner: Owner
@@ -274,8 +338,22 @@ final class GitCodexBridge: NSObject, WKScriptMessageHandlerWithReply {
         case "tickets", "edit":
             guard let selected, selected.workspace == request.workspaceID,
                   selected.ticket == (request.action == "edit" ? request.ticket : nil),
-                  let fields, selected.paths == GitCodexRequest.paths(fields) else { throw Failure.stale }
+                  let choices = fields, selected.paths == GitCodexRequest.paths(choices) else { throw Failure.stale }
             self.selected = nil
+            if request.action == "edit" {
+                guard let probe = GitCodexRequest(["path": "/api/state", "workspaceID": request.workspaceID, "body": NSNull()]),
+                      let active = web.url else { throw Failure.stale }
+                let state = try await owner.perform(probe, fields: nil, at: origin)
+                guard self.origin != nil, web === window.contentView, web.url == active,
+                      let decision = LinkedSwitch(request, state: state, limit: limit) else { throw Failure.stale }
+                guard await decision.confirm(window, repo: repo) else {
+                    return ["status": 409, "body": #"{"cancelled":true,"error":"Kept the offline brief and handoff options. Nothing was sent."}"#]
+                }
+                guard web.url == active else { throw Failure.stale }
+                fields?["itemID"] = decision.item
+                fields?["base"] = decision.base
+                fields?["approved"] = true
+            }
         case "share":
             guard let probe = GitCodexRequest(["path": "/api/state", "workspaceID": request.workspaceID, "body": NSNull()]) else {
                 throw Failure.stale

@@ -139,7 +139,7 @@ func TestCoordinatedLinkedReview(t *testing.T) {
 	}
 	advance(t, f)
 	f.mode(t, "coordinated")
-	const selection = `{"paths":["web/layout.css","web/list.css"]}`
+	selection := linkedSwitch(t, f, `"paths":["web/layout.css","web/list.css"]`)
 	f.call(t, fileKey, second+"edit", selection, 403)
 	f.call(t, f.owner, second+"edit", selection, 200)
 	preview := f.call(t, f.owner, second+"preview", "{}", 200)

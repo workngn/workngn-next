@@ -122,6 +122,10 @@ function codexActions(t) {
     if (paths) {
       section.append(scopeList(paths), element("p", "explain", "Base ", element("code", "", t.base)));
     } else section.append(element("p", "explain", "File ", element("code", "", t.path), " at ", element("code", "", t.base)));
+    if (t.review?.stale || t.review?.closed) {
+      section.append(element("p", "explain", "The original project ticket must be open and match this title and description. Check the project ticket, then refresh here."));
+      return section;
+    }
     if (t.base !== projectHead) {
       section.append(element("p", "explain", "The project revision changed. Create a new ticket for the current revision."));
       return section;
@@ -715,17 +719,30 @@ async function selectLinkedFile(ticket) {
   if (selection && navigation === page && selected() === ticket) {
     await request(path + "/edit", fileFields(selection));
   }
+  if (navigation === page && selected() === ticket) $("#review-edit")?.focus();
 }
 
 function linkedEdit(ticket) {
   const link = ticket.review;
-  if (!link || link.ticketID !== ticket.id || link.stale || link.handoff || link.edit ||
-      !desktopGit || !gitOwner || !codex.unlocked || !codex.ready || !hasRequests()) return "";
-  const choose = action("Switch to Codex and choose files…", () => selectLinkedFile(ticket));
-  choose.firstChild.id = "review-edit";
-  return element("section", "section", element("h2", "", "Supervised edit"),
-    element("p", "explain", "Choosing 1–4 tracked files reserves this Git ticket for Codex. You cannot switch back to a demo or handoff. Preview all committed files and the ticket before approving a request to OpenAI. Charges may apply."),
-    choose);
+  if (!link || link.ticketID !== ticket.id || link.handoff || link.edit || !desktopGit || (!gitOwner && !fileBridge)) return "";
+  const panel = element("section", "section", element("h2", "", "Supervised edit"));
+  let guidance = "";
+  if (link.closed || link.stale) {
+    guidance = "To switch, the original project ticket must be open and match this review. Check the project ticket and refresh here.";
+  } else if (!codex.enabled || !gitOwner) {
+    guidance = "To use Codex instead, leave this review unstarted. Save drafts, close the Git window, then use File → Open Git Checkout… and select Connect Codex for this checkout. Reopen this same review after connecting.";
+  } else if (!codex.unlocked || !codex.ready || !hasRequests()) {
+    guidance = accountStatus();
+  } else if (pendingRun || jobs.starting.size || tickets.some(t => t.status === "running")) {
+    guidance = "Wait for the active job to finish before choosing files.";
+  }
+  if (guidance) panel.append(element("p", "explain", guidance));
+  else {
+    const choose = action("Choose files for Codex…", () => selectLinkedFile(ticket));
+    choose.firstChild.id = "review-edit";
+    panel.append(element("p", "explain", "Choose 1–4 tracked files, then review the switch on your Mac. Confirming reserves this Git review for Codex permanently. Sending any file to OpenAI requires a separate preview and approval. Charges may apply."), choose);
+  }
+  return panel;
 }
 
 function projectLinks(ticket) {

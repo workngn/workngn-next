@@ -34,6 +34,7 @@ type linkedReview struct {
 	TicketID  string `json:"ticketID"`
 	Status    string `json:"status"`
 	Handoff   bool   `json:"handoff"`
+	Closed    bool   `json:"closed,omitempty"`
 	Stale     bool   `json:"stale"`
 	ChannelID string `json:"channelID,omitempty"`
 	MessageID string `json:"messageID,omitempty"`
@@ -85,7 +86,7 @@ func (idx reviewIndex) view(t ticket) *linkedReview {
 	item := idx.items[t.Origin.ItemID]
 	m := idx.messages[item.MessageID]
 	v := &linkedReview{ItemID: t.Origin.ItemID, TicketID: t.ID, Status: t.Status, Handoff: t.Handoff != nil, Edit: t.Edit, MessageID: m.ID, ChannelID: m.ChannelID, ThreadID: threadRoot(m),
-		Stale: item.Title != t.Title || item.Description != t.Description, ReplyID: idx.shares[t.ID].ReplyID}
+		Closed: item.Status == "done", Stale: item.Title != t.Title || item.Description != t.Description, ReplyID: idx.shares[t.ID].ReplyID}
 	if t.Status == "accepted" && m.ID != "" && !v.Stale && v.ReplyID == "" {
 		v.Summary = t.summary()
 	}

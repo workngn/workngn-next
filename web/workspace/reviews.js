@@ -37,6 +37,8 @@ export function reviewPanel(state, item) {
       <small>Your project status and assignment stay the same. This starts no job and posts no reply.</small>
       <button id="review-create">Create Git review</button>` : html`
       ${review.stale ? html`<p>The project ticket changed. This review uses the original title and description.</p>` : ""}
+      ${state.codex?.desktop && review.status === "backlog" && !review.edit && !review.handoff && !review.stale && item.status !== "done" ?
+        html`<small>For a supervised edit, open this review in the Mac Git window and choose files for Codex before starting the offline brief. Switching and sending require separate confirmation.</small>` : ""}
       ${review.edit ? html`<small>Private edit. Open the latest review in the connected Mac Git window to view changes or share the summary.</small>` : ""}
       ${review.handoff ? html`<small>Private file handoff. Use the Mac Git window to review changes or share the summary.</small>` : ""}
       ${canShare ? html`<p>Share just the acceptance summary with the original thread. The diff and ticket contents stay out of the reply.</p>` : ""}
