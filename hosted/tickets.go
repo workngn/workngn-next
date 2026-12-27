@@ -68,10 +68,14 @@ var ownershipMigration string
 //go:embed migrations/018_mentions.sql
 var mentionMigration string
 
+func schemaMigrations() []string {
+	return []string{firstMigration, runtimeMigration, invitationMigration, channelMigration, invitationPreviewMigration, sourceMigration, directoryMigration, versionMigration, usageMigration, activityMigration, nameMigration, contributionMigration, inviteRequestMigration, directMigration, checklistMigration, closureMigration, ownershipMigration, mentionMigration}
+}
+
 // Migrate initializes an empty staging database once. Never run at request time.
 func Migrate(ctx context.Context, db *pgxpool.Pool) error {
 	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
-		for _, sql := range []string{firstMigration, runtimeMigration, invitationMigration, channelMigration, invitationPreviewMigration, sourceMigration, directoryMigration, versionMigration, usageMigration, activityMigration, nameMigration, contributionMigration, inviteRequestMigration, directMigration, checklistMigration, closureMigration, ownershipMigration, mentionMigration} {
+		for _, sql := range schemaMigrations() {
 			if _, err := tx.Exec(ctx, sql); err != nil {
 				return err
 			}
