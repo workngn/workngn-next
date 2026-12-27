@@ -15,13 +15,13 @@ import (
 )
 
 // Fail once, so an attempted approval hint after the error would be visible.
-type partialReview struct {
+type partialOutput struct {
 	output bytes.Buffer
 	stopAt string
 	failed bool
 }
 
-func (w *partialReview) Write(p []byte) (int, error) {
+func (w *partialOutput) Write(p []byte) (int, error) {
 	if i := bytes.Index(p, []byte(w.stopAt)); i >= 0 && !w.failed {
 		w.failed = true
 		n, _ := w.output.Write(p[:i+1])
@@ -31,6 +31,11 @@ func (w *partialReview) Write(p []byte) (int, error) {
 }
 
 func TestOwnerWorkflow(t *testing.T) {
+	t.Run("single", func(t *testing.T) { ownerWorkflow(t, false) })
+	t.Run("multiple", func(t *testing.T) { ownerWorkflow(t, true) })
+}
+
+func ownerWorkflow(t *testing.T, multiple bool) {
 	repo, bin := t.TempDir(), t.TempDir()
 	dir := filepath.Join(t.TempDir(), "my handoff")
 	write := func(path, text string, mode os.FileMode) {
@@ -56,9 +61,18 @@ func TestOwnerWorkflow(t *testing.T) {
 	}
 	git("init", "-q", "-b", "main")
 	write(filepath.Join(repo, "name.ts"), "const name = 'One';\n", 0600)
-	git("add", "name.ts")
+	const check = "expect(name).toBe('Two');"
+	write(filepath.Join(repo, "name_test.ts"), "expect(name).toBe('One');", 0600)
+	git("add", "name.ts", "name_test.ts")
 	git("commit", "-qm", "Initial")
 	args := []string{"-repo", repo, "-dir", dir, "-file", "name.ts", "-ticket", "WNG-1"}
+	if multiple {
+		args = append(args, "-file", "name_test.ts")
+		write(filepath.Join(repo, "name.ts"), "// staged", 0600)
+		git("add", "name.ts")
+		write(filepath.Join(repo, "name.ts"), "// unstaged", 0600)
+	}
+	index, dirty := git("write-tree"), git("diff")
 	var out bytes.Buffer
 	call := func(action, task string, extra ...string) {
 		t.Helper()
@@ -67,7 +81,34 @@ func TestOwnerWorkflow(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	call("prepare", "Change the name.")
+	if multiple {
+		for _, extra := range []string{"name.ts", "../name.ts", "config.ts", ""} {
+			bad := append(append([]string{"prepare"}, args...), "-file", extra)
+			if err := run(t.Context(), bad, strings.NewReader("Change the name."), io.Discard); err == nil {
+				t.Fatal("accepted invalid selection")
+			}
+			if _, err := os.Lstat(dir); !os.IsNotExist(err) {
+				t.Fatal("created partial copy")
+			}
+		}
+	}
+	if multiple {
+		// An incomplete preparation message still leaves a usable copy.
+		w := &partialOutput{stopAt: "Run review"}
+		err := run(t.Context(), append([]string{"prepare"}, args...), strings.NewReader("Change the name."), w)
+		if !w.failed || err == nil || !strings.Contains(err.Error(), "handoff prepared") {
+			t.Fatal("missing preparation recovery")
+		}
+		out.Write(w.output.Bytes())
+	} else {
+		call("prepare", "Change the name.")
+	}
+	if multiple {
+		if data, err := os.ReadFile(filepath.Join(dir, "files/name.ts")); err != nil || string(data) != "const name = 'One';\n" || !strings.Contains(out.String(), "name_test.ts") {
+			t.Fatal("lost selected files or leaked dirty work")
+		}
+		write(filepath.Join(dir, "files/name_test.ts"), check, 0600)
+	}
 	const replacement = "const name = 'Two';"
 	write(filepath.Join(dir, "files/name.ts"), replacement, 0600)
 	t.Run("interrupt review", func(t *testing.T) {
@@ -80,8 +121,16 @@ func TestOwnerWorkflow(t *testing.T) {
 		}
 	}
 	checkPending()
-	for _, stopAt := range []string{"Manual handoff", "diff --git"} {
-		w := &partialReview{stopAt: stopAt}
+	if multiple {
+		testClosedPipe(t, args)
+		checkPending()
+	}
+	stops := []string{"Manual handoff", "diff --git"}
+	if multiple {
+		stops = append(stops, "diff --git a/name_test.ts")
+	}
+	for _, stopAt := range stops {
+		w := &partialOutput{stopAt: stopAt}
 		err := run(t.Context(), append([]string{"review"}, args...), strings.NewReader(""), w)
 		if !w.failed || err == nil || !strings.Contains(err.Error(), "retry review") || strings.Contains(w.output.String(), "-commit") {
 			t.Errorf("incomplete output at %q must stop before approval and explain how to retry", stopAt)
@@ -98,15 +147,62 @@ func TestOwnerWorkflow(t *testing.T) {
 		t.Fatal("no reviewed SHA")
 	}
 	commit := strings.TrimSpace(tail)
+	if multiple {
+		if !strings.Contains(out.String(), "+"+check) || strings.Count(out.String(), "diff --git") != 2 {
+			t.Fatal("missing second file in diff")
+		}
+		swapped := []string{"accept", "-repo", repo, "-dir", dir, "-ticket", "WNG-1", "-file", "name_test.ts", "-file", "name.ts", "-commit", commit}
+		if err := run(t.Context(), swapped, strings.NewReader(""), io.Discard); err == nil {
+			t.Fatal("reordered files accepted")
+		}
+		write(filepath.Join(dir, "files/name_test.ts"), "// changed", 0600)
+		if err := run(t.Context(), append(append([]string{"accept"}, args...), "-commit", commit), strings.NewReader(""), io.Discard); err == nil {
+			t.Fatal("unreviewed test accepted")
+		}
+		checkPending()
+		write(filepath.Join(dir, "files/name_test.ts"), check, 0600)
+		w := &partialOutput{stopAt: "Accepted manual"}
+		err := run(t.Context(), append(append([]string{"accept"}, args...), "-commit", commit), strings.NewReader(""), w)
+		if !w.failed || err == nil || !strings.Contains(err.Error(), "accepted locally") {
+			t.Fatal("missing acceptance recovery")
+		}
+		if b, err := os.ReadFile(filepath.Join(dir, "accepted")); err != nil || string(b) != commit {
+			t.Fatal("wrong local decision")
+		}
+	}
 	call("accept", "", "-commit", commit)
+	if multiple && git("show", commit+":name_test.ts") != check {
+		t.Fatal("wrong test accepted")
+	}
 	if got := git("show", commit+":name.ts"); got != replacement {
 		t.Fatal("wrong accepted file")
 	}
-	if got := git("status", "--porcelain"); got != "" {
+	if git("write-tree") != index || git("diff") != dirty || git("ls-files", "--others") != "" {
 		t.Fatal("checkout changed")
 	}
 	if files, err := os.ReadDir(bin); err != nil || len(files) != 2 {
 		t.Fatal("provider was invoked")
+	}
+}
+
+// Real stdout normally exits on SIGPIPE before Go can handle the write error.
+func testClosedPipe(t *testing.T, args []string) {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "workngn-handoff")
+	if err := exec.CommandContext(t.Context(), "go", "build", "-o", bin, ".").Run(); err != nil {
+		t.Fatal(err)
+	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Close()
+	defer w.Close()
+	cmd := exec.CommandContext(t.Context(), bin, append([]string{"review"}, args...)...)
+	var stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = w, &stderr
+	if err := cmd.Run(); err == nil || !strings.Contains(stderr.String(), "retry review") {
+		t.Fatalf("closed pipe missing retry message: %v", err)
 	}
 }
 
