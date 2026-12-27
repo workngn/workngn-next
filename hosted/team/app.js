@@ -582,7 +582,25 @@ async function readTicket(ticket) {
       () => openChannel(source.channel, source.message.id)));
     panel.append(context);
   }
-  panel.append(activity, button("Reload ticket", () => readTicket(ticket)), button("All tickets", tickets));
+  const reload = button("Reload ticket", async () => {
+    // Keep the saved version visible, but never offer its actions while
+    // the replacement ticket and its activity are still loading.
+    const controls = panel.querySelectorAll("button:enabled");
+    for (const control of controls) control.disabled = true;
+    panel.setAttribute("aria-busy", "true");
+    notice("Reloading ticket…");
+    try {
+      await readTicket(ticket);
+      notice();
+    } finally {
+      if (panel.isConnected) {
+        panel.removeAttribute("aria-busy");
+        for (const control of controls) control.disabled = false;
+        if (document.activeElement === document.body) reload.focus();
+      }
+    }
+  });
+  panel.append(activity, reload, button("All tickets", tickets));
   sidebar();
 }
 
