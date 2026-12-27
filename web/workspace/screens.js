@@ -158,7 +158,7 @@ export function dialogForm(kind, state, project, id, status) {
     <p>${kind === "project" ? "Includes a #general channel and a ticket board." : project.name}</p>
     ${kind === "project" || kind === "channel" ? nameField(kind) : html`
       ${source ? html`<blockquote>${source.body}</blockquote>` : ""}
-      <label>Title<input name="title" required maxlength="200" value="${item?.title ?? source?.body.trim().split(/\r?\n/)[0].slice(0, 200)}"></label>
+      <label>Title<input name="title" required maxlength="200" value="${item?.title ?? (source ? Array.from(source.body.trim().split(/\r?\n/)[0].replaceAll("\t", " ")).slice(0, 200).join("") : "")}"></label>
       <label>Description<textarea name="description" rows="3" maxlength="16000">${item?.description}</textarea></label>
       <div class="choices">
         <label>Status<select name="status">${options(statuses, item?.status || status || "backlog")}</select></label>

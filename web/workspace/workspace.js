@@ -107,7 +107,7 @@ function render() {
   view.scrollTop = 0;
   const history = $(".history");
   if (history) history.scrollTop = history.scrollHeight;
-  const starter = $('.welcome input');
+  const starter = $(".welcome input");
   if (starter) starter.value = drafts.get("project") || "";
 }
 
@@ -147,6 +147,8 @@ async function save(form) {
       if (previous[field] === values[field]) delete values[field];
     }
     if (!Object.keys(values).length) return modal.close();
+    values.expectedAssigneeID = previous.assigneeID;
+    values.expectedStatus = previous.status;
   }
   error();
   const route = location.hash;
@@ -162,9 +164,9 @@ async function save(form) {
       render();
       return;
     }
-    if (kind === "project") location.hash = "channel/" + state.channels.find(c => c.projectID === created).id;
-    else if (kind === "channel") location.hash = "channel/" + created;
-    else if (kind === "ticket") location.hash = "item/" + created;
+    if (kind === "project") navigate("#channel/" + state.channels.find(c => c.projectID === created).id);
+    else if (kind === "channel") navigate("#channel/" + created);
+    else if (kind === "ticket") navigate("#item/" + created);
     else {
       render();
       $(kind === "message" ? ".composer textarea" : '[data-action="edit"]')?.focus();
@@ -188,7 +190,12 @@ $(".skip").onclick = event => {
 matchMedia("(max-width: 760px)").addEventListener("change", () => drawer(false));
 modal.addEventListener("cancel", event => { if (busy) event.preventDefault(); });
 document.addEventListener("click", event => {
-  if (event.target.closest("#nav a")) drawer(false);
+  const link = event.target.closest('a[href^="#"]');
+  if (link && !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0) {
+    event.preventDefault();
+    navigate(link.hash);
+    return;
+  }
   const button = event.target.closest("button[data-action]");
   if (button) showForm(button);
 });
@@ -208,10 +215,18 @@ document.addEventListener("keydown", event => {
     event.target.form.requestSubmit();
   }
 });
-window.addEventListener("hashchange", () => {
+// Switch composers within the same click. A queued hashchange can otherwise
+// leave the channel form accepting input after the user chose Reply.
+function navigate(hash) {
+  if (hash !== location.hash) window.history.pushState(null, "", hash);
+  routeChanged();
+}
+
+function routeChanged() {
   drawer(false);
   modal.close();
   render();
   $("#heading").focus();
-});
+}
+window.addEventListener("hashchange", routeChanged);
 refresh();
