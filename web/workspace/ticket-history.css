@@ -1,0 +1,13 @@
+.ticket-history { margin-top: 24px; overflow-wrap: anywhere }
+.ticket-history header, .activity-pages { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center }
+.ticket-history h3 { margin: 0 }
+.ticket-history :is(small, time, span) { color: var(--muted); font-size: 13px }
+.ticket-history ol { list-style: none; padding: 0; margin: 9px 0; font-size: 14px }
+.ticket-history li { display: grid; grid-template-columns: 13rem 1fr; gap: 6px 16px; border-top: 1px solid var(--border); padding: 11px 0 }
+.ticket-history time { font-variant-numeric: tabular-nums }
+.ticket-history li span { display: inline-block; min-width: 84px }
+.activity-pages button { min-height: 38px; font-size: 13px }
+@media (max-width: 940px) {
+  .ticket-history li { grid-template-columns: minmax(0, 1fr) }
+  .activity-pages button { min-height: 44px }
+}
