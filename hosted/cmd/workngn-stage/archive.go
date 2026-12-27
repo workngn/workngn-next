@@ -59,7 +59,7 @@ func readArchive(ctx context.Context, tx pgx.Tx, dir string) error {
 	}
 	version, _, _ := strings.Cut(string(raw), "\n")
 	const previous = "workngn-local-1-pg19-schema15"
-	if version != localVersion && version != previous && version != "workngn-local-1-pg19-schema16" {
+	if version != localVersion && version != previous && version != "workngn-local-1-pg19-schema17" && version != "workngn-local-1-pg19-schema16" {
 		return errUnsafe
 	}
 	fmt.Fprintln(&manifest, version)
@@ -73,6 +73,9 @@ func readArchive(ctx context.Context, tx pgx.Tx, dir string) error {
 			_, err = io.Copy(h, f)
 		} else {
 			target := table
+			if version != localVersion && table == "hosted.messages" {
+				target = "hosted.messages(workspace_id,channel_id,id,position,parent_id,body,created_at,author_id)"
+			}
 			if version == previous && table == "hosted.users" {
 				target = "hosted.users(id)"
 			}

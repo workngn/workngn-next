@@ -30,7 +30,7 @@ Neither login may own the schema, inherit the other role or bypass row security.
 
 ### Initialize or upgrade
 
-For an empty database, `Migrate` applies all fifteen migrations in one transaction. It runs once during setup. Never call it at request time or against an existing schema.
+For an empty database, `Migrate` applies all eighteen migrations in one transaction. It runs once during setup. Never call it at request time or against an existing schema.
 
 1. [001](migrations/001_tickets.sql) creates the workspace and ticket tables.
 2. [002](migrations/002_runtime.sql) separates runtime and identity access and invalidates legacy sessions.
@@ -49,6 +49,7 @@ For an empty database, `Migrate` applies all fifteen migrations in one transacti
 15. [015](migrations/015_ticket_checklists.sql) adds immutable saved checklist history per ticket version. Apply before deploying matching ticket readers and runner controls. The migration creates no entries for existing tickets.
 16. [016](migrations/016_account_closure.sql) records irreversible account closure and prevents new sessions and active memberships for closed identities. Apply before enabling [account closure](HTTP.md#close-your-team-account).
 17. [017](migrations/017_ownership.sql) adds [ownership transfers](BROWSER.md#transfer-workspace-ownership) with separate sender and recipient reviews. Exclude `hosted.ownership_offers` data during recovery. Restore current roles only from verified independent records.
+18. [018](migrations/018_mentions.sql) adds [channel mentions](BROWSER.md#mention-a-teammate) to posts and replies. Existing messages start with no mentions. The new client, service guard and local stage require schema 18.
 
 **Checklist privacy.** Saving keeps a checklist derived from ticket text even after the text is edited. All current and future ticket readers can see earlier saved versions. The record includes a timestamp and the saver’s workspace-local member reference. The server resolves the current display name when available. Display names are self-chosen. No runner identity, machine path, grant or session is part of the record. Protect these entries as ticket content in backups. Reconcile memberships independently before restoring access. A saved checklist cannot restore an account or reconnect a runner.
 

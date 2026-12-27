@@ -181,6 +181,8 @@ form#composer:focus-within { border-color: #536bb4; box-shadow: 0 0 0 2px #dce5f
   .mobile { display: block }
   .destination, .channel-switch { flex: 1; min-width: 0; position: relative; font-size: 12px; font-weight: 500; margin: 0; padding: 5px 0; display: flex; flex-direction: column; align-items: center; gap: 3px; color: #e0e1e5; border-radius: 9px; cursor: pointer }
   .channel-switch { order: -1 }
+  .channel-switch, .destination[aria-label="Mentions"] { flex-grow: 1.35 }
+  .destination[aria-label="Direct messages"] { flex-grow: .78 }
   .channel-switch select { position: absolute; inset: 0; height: 100%; cursor: pointer; opacity: 0 }
   .channel-switch:focus-within { outline: 2px solid #ffb296 }
   .new-channel { flex: .64 }
@@ -283,3 +285,15 @@ form#composer:focus-within { border-color: #536bb4; box-shadow: 0 0 0 2px #dce5f
 .checklist-history summary { margin-bottom: 6px; cursor: pointer; font-weight: 600; padding: 10px 0 }
 .checklist-history small { display: block; margin-bottom: 8px }
 .checklist-history .text { unicode-bidi: plaintext }
+
+/* Workspace mentions */
+form#composer.channel-composer { grid-template-columns: minmax(0,1fr) auto auto }
+.channel-composer blockquote { grid-column: span 2 }
+.mention-chips { grid-column: 1/-1; display: flex; flex-wrap: wrap; gap: 5px; max-height: 12vh; overflow: auto }
+.mention, #composer .mention-chips button { background: #fff1ea; color: #863315; border: none; border-radius: 7px; padding: 3px 7px; font-size: 13px }
+#mention-options { overflow-y: auto; max-height: 44dvh }
+#mention-options [role=option] { padding: 10px; cursor: pointer; border-radius: 8px }
+#mention-options [role=option]:hover, #mention-options [aria-selected=true] { background: #fff1ea; color: #863315 }
+.mention-results { display: grid; gap: 12px }
+.mention-result { width: 100%; display: grid; gap: 6px; text-align: left }
+.mention-result span { white-space: pre-wrap; font-weight: 400 }
