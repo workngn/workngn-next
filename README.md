@@ -1,6 +1,10 @@
 # Workngn Next
 
-Workngn Next is an open-source workspace for taking a coding task from a local Git checkout to a reviewed pull request. We are building it from scratch. The [original project](https://github.com/workngn/workngn) remains available separately.
+**The all-in-one workspace for people and agents.**
+
+We’re building an open-source desktop and web app where a conversation can become a task, a person or agent can take it on, and the result comes back to the thread. Start on your own computer. Shared workspaces and optional hosting are part of the [product roadmap](docs/roadmap.md).
+
+Workngn Next is a new implementation. The [original project](https://github.com/workngn/workngn) remains available separately.
 
 **Early development.** There is no release yet. Use a disposable checkout for development. Keep your existing project data and credentials separate.
 
@@ -26,9 +30,13 @@ Keep the generated branches. Back up the checkout with its Git history and the m
 
 Use a trusted computer and a regular, non-bare checkout with at least one commit. The server listens on IPv4 loopback. Local processes can access the demo and brief tickets. Codex operations and file edit details require an unlocked owner session.
 
-## First milestone
+## Development priorities
 
-We want to build Workngn with Workngn. The test is simple. Can someone start with a clean checkout of this repository and use the app to get a useful change through review?
+[The first personal workspace journey](https://github.com/workngn/workngn-next/issues/47) starts with an empty workspace, a project and a conversation. It should work offline without a repository, a provider account or a subscription. We also test a software project by using Workngn to develop itself.
+
+### Build Workngn with Workngn
+
+The coding workflow starts with a clean checkout and ends with a useful change that has passed review. See [how to hand off a file](cmd/workngn-handoff/README.md) and [how to publish an accepted change](cmd/workngn-publish/README.md).
 
 1. [Create a ticket and review a local Git change](https://github.com/workngn/workngn-next/issues/1). A deterministic example exercises the workflow without a provider account.
 2. [Run a real coding agent](https://github.com/workngn/workngn-next/issues/2). Show the chosen provider, scope and possible charges before starting.

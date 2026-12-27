@@ -2,6 +2,20 @@
 
 [Track progress on GitHub](https://github.com/workngn/workngn-next/milestones) or [try the local example](../README.md#try-a-local-review). The milestones describe what we plan to prove. They are not release dates.
 
+## The all-in-one workspace for people and agents.
+
+Our [product goal](https://github.com/workngn/workngn-next/issues/47) is to connect conversations, project work and supervised agents across desktop and web. The first test is a project anyone can start locally. A developer checkout is optional in this workflow.
+
+Imagine planning a small event. Write a message about finding a venue, turn it into a ticket and assign it to yourself. On the project board, set a priority and move the ticket into progress. Ask an agent to compare the venue notes you select. Review what the agent will receive and any cost before it runs. Return the approved comparison to the original discussion.
+
+We will verify three connected parts of this experience.
+
+- **Conversations.** Channels, private messages, threads, mentions, attachments, search and an inbox. A ticket made from a message keeps a link back to its context.
+- **Projects.** A backlog, board and list show the same work. Tickets carry an owner, status, priority, history and dependencies.
+- **Agents.** Choose roles, instructions, tools and spending limits. Assigning work and approving a paid action stay separate. Follow progress, give feedback and recover interrupted tasks.
+
+An individual should be able to restart offline and find their work intact. Shared workspaces must also demonstrate access control for two people and an agent, including after a permission change. We will test the same journey on an installed desktop build and in a browser before claiming support.
+
 ## What you can try today
 
 The local app turns ticket text into a Markdown brief on a separate Git branch. You can review the diff, accept the exact commit and reopen the ticket after restarting. The demo uses no model. The default indicators check installation only. [Optional Codex setup](codex.md) lets you approve one request for a brief or an edit to a single tracked file. Review the complete committed file before sharing it with OpenAI. Acceptance stays local. There is no hosted signup or published binary yet.
