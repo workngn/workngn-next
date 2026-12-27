@@ -12,17 +12,18 @@ import (
 )
 
 type sprint struct {
-	ID           string        `json:"id"`
-	ProjectID    string        `json:"projectID"`
-	State        string        `json:"state"`
-	Name         string        `json:"name"`
-	Goal         string        `json:"goal"`
-	Target       string        `json:"target,omitempty"`
-	Tickets      []string      `json:"tickets"`
-	Unfinished   []string      `json:"unfinished,omitempty"`
-	CarryTo      string        `json:"carryTo,omitempty"`
-	InitialScope []string      `json:"initialScope,omitempty"`
-	Changes      []scopeChange `json:"scopeChanges,omitempty"`
+	ID           string            `json:"id"`
+	ProjectID    string            `json:"projectID"`
+	State        string            `json:"state"`
+	Name         string            `json:"name"`
+	Goal         string            `json:"goal"`
+	Target       string            `json:"target,omitempty"`
+	Tickets      []string          `json:"tickets"`
+	Unfinished   []string          `json:"unfinished,omitempty"`
+	CarryTo      string            `json:"carryTo,omitempty"`
+	Estimates    map[string]string `json:"estimates,omitempty"`
+	InitialScope []string          `json:"initialScope,omitempty"`
+	Changes      []scopeChange     `json:"scopeChanges,omitempty"`
 }
 
 func (w workspaceData) validateSprints(projects map[string]bool) error {
@@ -56,6 +57,16 @@ func (w workspaceData) validateSprints(projects map[string]bool) error {
 		if s.State != "planned" && len(s.Tickets) == 0 {
 			return errors.New("Select at least one ticket before starting a sprint.")
 		}
+		if s.Estimates != nil {
+			if s.State != "completed" || len(s.Estimates) != len(members) {
+				return errors.New("Check the saved sprint estimates.")
+			}
+			for id, points := range s.Estimates {
+				if !members[id] || !validStoryPoints(points) {
+					return errors.New("Check the saved sprint estimates.")
+				}
+			}
+		}
 		if !s.validScope(tickets, members) {
 			return errors.New("Check the saved sprint scope changes.")
 		}
@@ -87,7 +98,7 @@ func (w workspaceData) validateSprints(projects map[string]bool) error {
 func (w workspaceData) sprintRevisions() map[string]string {
 	type snapshot struct {
 		Sprints []sprint
-		Tickets [][3]string
+		Tickets [][4]string
 	}
 	byProject := map[string]*snapshot{}
 	for _, p := range w.Projects {
@@ -99,7 +110,7 @@ func (w workspaceData) sprintRevisions() map[string]string {
 	}
 	for _, t := range w.Items {
 		p := byProject[t.ProjectID]
-		p.Tickets = append(p.Tickets, [3]string{t.ID, t.Title, t.Status})
+		p.Tickets = append(p.Tickets, [4]string{t.ID, t.Title, t.Status, t.StoryPoints})
 	}
 	revisions := map[string]string{}
 	for id, p := range byProject {
@@ -168,12 +179,14 @@ func (w *workspaceData) changeSprint(project string, in sprintAction) error {
 		}
 		s := &w.Sprints[i]
 		s.State = "completed"
-		done := map[string]bool{}
+		items := map[string]workItem{}
 		for _, t := range w.Items {
-			done[t.ID] = t.Status == "done"
+			items[t.ID] = t
 		}
+		s.Estimates = make(map[string]string, len(s.Tickets))
 		for _, id := range s.Tickets {
-			if !done[id] {
+			s.Estimates[id] = items[id].StoryPoints
+			if items[id].Status != "done" {
 				s.Unfinished = append(s.Unfinished, id)
 			}
 		}

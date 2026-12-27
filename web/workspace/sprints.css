@@ -11,7 +11,8 @@
 .sprint-new { margin: -8px 0 16px }
 .sprint-rows { list-style: none; padding: 0; margin: 0 0 8px; font-size: 14px }
 .sprint-rows li { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding-block: 7px; border-bottom: 1px solid var(--border) }
-.sprint-rows span { flex: none; color: var(--muted); font-size: 13px }
+.sprint-rows span { flex: none; text-align: right; color: var(--muted); font-size: 13px }
+.sprint-rows small, #sprint-count small { display: block; font-size: 13px; font-weight: 400 }
 .sprint-rows a { text-decoration: underline; text-underline-offset: 3px }
 .sprint-pick { display: grid; gap: 5px; max-height: 30dvh; overflow: auto; padding: 5px }
 .sprint-pick span { min-width: 0 }

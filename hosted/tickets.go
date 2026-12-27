@@ -68,8 +68,11 @@ var ownershipMigration string
 //go:embed migrations/018_mentions.sql
 var mentionMigration string
 
+//go:embed migrations/019_reactions.sql
+var reactionMigration string
+
 func schemaMigrations() []string {
-	return []string{firstMigration, runtimeMigration, invitationMigration, channelMigration, invitationPreviewMigration, sourceMigration, directoryMigration, versionMigration, usageMigration, activityMigration, nameMigration, contributionMigration, inviteRequestMigration, directMigration, checklistMigration, closureMigration, ownershipMigration, mentionMigration}
+	return []string{firstMigration, runtimeMigration, invitationMigration, channelMigration, invitationPreviewMigration, sourceMigration, directoryMigration, versionMigration, usageMigration, activityMigration, nameMigration, contributionMigration, inviteRequestMigration, directMigration, checklistMigration, closureMigration, ownershipMigration, mentionMigration, reactionMigration}
 }
 
 // Migrate initializes an empty staging database once. Never run at request time.

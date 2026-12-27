@@ -99,7 +99,8 @@ including old direct conversations and stable identity mappings. It
 excludes sessions, memberships, ownership offers, invitations, pending requests and which
 aliases can sign in. Checksums detect accidental changes. They cannot
 authenticate an archive. Restore only a trusted logical backup from schema 15,
-16, 17 or 18 on PostgreSQL 19. Older messages restore without mentions. Use the matching old binary to back up an older
+16, 17, 18 or 19 on PostgreSQL 19. Schema 19 includes channel reactions.
+Earlier archives start with no reactions. Archives before schema 18 also lack mentions. Use the matching old binary to back up an older
 directory before restoring into a fresh directory with this binary.
 Reconcile owner changes independently. A transfer still awaiting acceptance
 at backup time grants nothing. Suspending either participant invalidates

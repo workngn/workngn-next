@@ -4,10 +4,11 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strconv"
 	"time"
 )
 
-// Only these three fields are safe to keep in history. Assignees use their
+// Only these structured fields are safe to keep in history. Assignees use their
 // workspace IDs so the activity never copies a profile or its instructions.
 type ticketEvent struct {
 	At      time.Time      `json:"at"`
@@ -36,6 +37,9 @@ func (w *workspaceData) recordTicket(before, after workItem, created bool) {
 	add("assigneeID", before.AssigneeID, after.AssigneeID)
 	add("status", before.Status, after.Status)
 	add("priority", before.Priority, after.Priority)
+	if !created || after.StoryPoints != "" {
+		add("storyPoints", before.StoryPoints, after.StoryPoints)
+	}
 	if len(event.Changes) == 0 {
 		return
 	}
@@ -49,8 +53,36 @@ func (w *workspaceData) recordTicket(before, after workItem, created bool) {
 	w.TicketActivity = history
 }
 
+// Blank is unestimated. Zero is an explicit estimate.
+func validStoryPoints(value string) bool {
+	if value == "" {
+		return true
+	}
+	n, err := strconv.Atoi(value)
+	return err == nil && n >= 0 && n <= 999 && strconv.Itoa(n) == value
+}
+
+// Checkout files cannot carry personal estimates, including cleared ones.
+func (w workspaceData) hasEstimates() bool {
+	for _, item := range w.Items {
+		if item.StoryPoints != "" {
+			return true
+		}
+		for _, event := range w.TicketActivity[item.ID] {
+			for _, change := range event.Changes {
+				if change.Field == "storyPoints" {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 func validTicketValue(field, value string, assigned map[string]bool) bool {
 	switch field {
+	case "storyPoints":
+		return validStoryPoints(value)
 	case "assigneeID":
 		return assigned[value]
 	case "priority":
@@ -78,10 +110,10 @@ func (w workspaceData) validateTicketActivity(assigned map[string]bool) error {
 		if len(history) == 0 {
 			return invalid
 		}
-		values := map[string]string{"assigneeID": item.AssigneeID, "status": item.Status, "priority": item.Priority}
+		values := map[string]string{"assigneeID": item.AssigneeID, "status": item.Status, "priority": item.Priority, "storyPoints": item.StoryPoints}
 		for i, event := range slices.Backward(history) {
 			if event.At.IsZero() || len(event.Changes) == 0 || len(event.Changes) > len(values) ||
-				event.Created && (i != 0 || len(event.Changes) != len(values)) {
+				event.Created && i != 0 {
 				return invalid
 			}
 			seen := map[string]bool{}
@@ -97,6 +129,10 @@ func (w workspaceData) validateTicketActivity(assigned map[string]bool) error {
 					}
 					values[change.Field] = *change.From
 				}
+			}
+			// Legacy creation records contain the three required fields only.
+			if event.Created && (!seen["priority"] || !seen["status"] || !seen["assigneeID"] || seen["storyPoints"] != (values["storyPoints"] != "")) {
+				return invalid
 			}
 		}
 	}

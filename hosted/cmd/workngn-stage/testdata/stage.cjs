@@ -94,6 +94,14 @@ async function restart(workspaceID,owner,root,original) {
     const result=spawnSync(bin,["-pg-bin",pg,...args],{env,timeout:25000,input:""});
     check(result.status!==null && (result.status===0)===ok);
   };
+  phase="create durable reaction";
+  await click(owner,"+ New channel");
+  await fill(owner,"Create channel",{name:"general"});
+  await click(owner,"Create channel");
+  await fill(owner,"Send",{body:"Schedule confirmed"});
+  await click(owner,"Send");
+  await button(owner,"Like, 0").press("Space");
+  await owner.locator('.reactions [aria-pressed="true"]').waitFor();
   phase="create durable ticket";
   await click(owner,"Tickets");
   await click(owner,"New ticket");
@@ -112,6 +120,8 @@ async function restart(workspaceID,owner,root,original) {
     const b=await open(webkit,390,url);
     await pair(a,"alice","unknown");
     await a.locator("#choices button").press("Enter");
+    await button(a,"Like, 1").waitFor();
+    check(await button(a,"Like, 1").getAttribute("aria-pressed")==="true");
     await click(a,"Tickets");
     await a.getByText("UX-42",{exact:true}).first().waitFor();
     return [a,b];

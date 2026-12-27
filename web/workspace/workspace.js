@@ -1,3 +1,4 @@
+import { setupGuide } from "./first-steps.js";
 import { setupGoalRouting } from "./goal-routing.js";
 import { setupSwitcher } from "./switcher.js";
 import { setupSprints } from "./sprints.js";
@@ -95,6 +96,7 @@ const context = {
   },
 };
 
+const guide = setupGuide({ context, navigate, drawer, busy: () => busy });
 const closeSwitcher = setupSwitcher({ context, navigate, agents, busy: () => busy });
 const messageSearch = setupMessageSearch(view, context);
 const filters = setupTriage(view, context, ticketResults);
@@ -108,7 +110,7 @@ setupGoalJobs({ view, modal, context, exchange, error });
 setupChecklists({ view, modal, context, request, error });
 setupTicketHistory(view, context);
 setupProgress({ view, modal, context, request, navigate, error, blocked: () => busy });
-setupReviews({ view, agents, modal, context, error, drafts });
+setupReviews({ view, agents, modal, context, error, drafts, request, render });
 setupHandoff({ view, modal, context, request, error, blocked: () => busy });
 const observeTask = setupTasks({ view, agents, navigate, modal, context, request, exchange, error, render, blocked: () => busy });
 
@@ -135,6 +137,7 @@ function render(live = false, entering = false) {
   const current = state.projects.find(p => p.id === (page === "project" || page === "search" ? id : item?.projectID || channel?.projectID));
   project = current || state.projects.find(p => p.id === project?.id) || state.projects[0];
 
+  guide.update();
   $("#jump").hidden = state.reviewAvailable;
   $("#open-search").hidden = !current || page === "search";
   if (current) $("#open-search").href = "#search/" + current.id;
@@ -249,7 +252,7 @@ async function save(form) {
   if (kind === "edit") {
     const previous = state.items.find(t => t.id === id);
     for (const field of Object.keys(values)) {
-      if (previous[field] === values[field]) delete values[field];
+      if ((previous[field] ?? "") === values[field]) delete values[field];
     }
     if (!Object.keys(values).length) return modal.close();
     values.expectedAssigneeID = previous.assigneeID;
@@ -257,6 +260,7 @@ async function save(form) {
     values.expectedTitle = previous.title;
     values.expectedDescription = previous.description;
     values.expectedPriority = previous.priority;
+    if (!state.reviewAvailable) values.expectedStoryPoints = previous.storyPoints ?? "";
   }
   error();
   const route = location.hash;
@@ -346,6 +350,7 @@ function navigate(hash) {
 }
 
 function routeChanged() {
+  guide.close();
   closeSwitcher();
   drawer(false);
   modal.close();

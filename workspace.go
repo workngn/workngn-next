@@ -79,6 +79,7 @@ type workItem struct {
 	Title       string `json:"title"`
 	Description string `json:"description"`
 	Priority    string `json:"priority"`
+	StoryPoints string `json:"storyPoints,omitempty"`
 	Status      string `json:"status"`
 	AssigneeID  string `json:"assigneeID"`
 }
@@ -155,6 +156,14 @@ func (a *app) openWorkspace() error {
 }
 
 func (a *app) workspaceState(w http.ResponseWriter, r *http.Request) {
+	// Only the explicit ticket check needs to read Git. Routine workspace
+	// refreshes and revision probes stay independent of the checkout history.
+	if r.Method == http.MethodGet && a.desktop && a.repo != "" && r.URL.Query().Has("checkout") {
+		if _, err := describe(r.Context(), a.repo); err != nil {
+			problem(w, http.StatusServiceUnavailable, "Cannot read the Git checkout.")
+			return
+		}
+	}
 	a.workspace.mu.Lock()
 	data, revision := a.workspace.data, a.workspace.revision
 	a.workspace.mu.Unlock()
@@ -188,7 +197,7 @@ func (a *app) writeWorkspace(w http.ResponseWriter, r *http.Request, data worksp
 		}
 		data.TaskResults = redacted
 	}
-	reviews, active := a.workspaceReviews(data)
+	reviews, active, checkout := a.workspaceReviews(data)
 	limit := 0
 	if a.repo != "" {
 		limit = a.localJobLimit
@@ -200,6 +209,7 @@ func (a *app) writeWorkspace(w http.ResponseWriter, r *http.Request, data worksp
 		sprintRevisions = data.sprintRevisions()
 	}
 	writeJSON(w, 200, struct {
+		Checkout            string            `json:"checkout,omitempty"`
 		SprintRevisions     map[string]string `json:"sprintRevisions,omitempty"`
 		LocalJobLimit       int               `json:"localJobLimit,omitempty"`
 		LocalJobsActive     int               `json:"localJobsActive"`
@@ -213,7 +223,7 @@ func (a *app) writeWorkspace(w http.ResponseWriter, r *http.Request, data worksp
 		User                map[string]string `json:"user"`
 		Handoffs            []personalAnswer  `json:"handoffs"`
 		workspaceData
-	}{sprintRevisions, limit, active, data.standaloneRevisions(agents), data.planRevisions(agents), agents, reviews, codex, a.workspaceID, a.repo != "", map[string]string{"id": "me", "name": "You"}, data.Handoffs, data})
+	}{checkout, sprintRevisions, limit, active, data.standaloneRevisions(agents), data.planRevisions(agents), agents, reviews, codex, a.workspaceID, a.repo != "", map[string]string{"id": "me", "name": "You"}, data.Handoffs, data})
 }
 
 func validField(s string, n int, multiline bool) bool {
@@ -292,6 +302,9 @@ func (w workspaceData) validate() error {
 		if t.ID != ticketID(i) || !projects[t.ProjectID] || !label(t.Title, 200) || !validField(t.Description, 16000, true) {
 			return errors.New("Choose a project, a title of up to 200 characters and a description of up to 16,000 characters.")
 		}
+		if !validStoryPoints(t.StoryPoints) {
+			return errors.New("Leave story points blank or enter a whole number from 0 to 999.")
+		}
 		if !assigned[t.AssigneeID] || !validTicketValue("status", t.Status, assigned) || !validTicketValue("priority", t.Priority, assigned) {
 			return errors.New("Choose a valid status, priority and assignee.")
 		}
@@ -336,7 +349,7 @@ func decodeWorkspace(raw []byte, repo string) (workspaceFile, error) {
 	d.DisallowUnknownFields()
 	var file workspaceFile
 	if !utf8.Valid(raw) || d.Decode(&file) != nil || d.Decode(new(any)) != io.EOF || file.Version != 1 || file.Repo != repo ||
-		(repo != "" && (file.ReadThrough != nil || file.TicketViews != nil || file.Progress != nil || file.Sprints != nil)) ||
+		(repo != "" && (file.ReadThrough != nil || file.TicketViews != nil || file.Progress != nil || file.Sprints != nil || file.hasEstimates())) ||
 		(repo == "" && len(file.ReviewShares) > 0) || file.validate() != nil {
 		return workspaceFile{}, errors.New("cannot verify this workspace. Its data was left unchanged")
 	}

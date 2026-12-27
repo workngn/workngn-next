@@ -94,6 +94,7 @@ func TestSprintPersonalOnly(t *testing.T) {
 	}
 	defer a.close()
 	state := workspaceRequest(t, a, "/projects", `{"name":"Checkout"}`, 200)
+	workspaceRequest(t, a, "/items", `{"projectID":"P-1","title":"Review","storyPoints":"3"}`, 400)
 	if state["sprintRevisions"] != nil {
 		t.Fatal("checkout includes sprint controls")
 	}

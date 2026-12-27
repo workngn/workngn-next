@@ -55,3 +55,21 @@ test("Agents links the current checkout edit to the right project without privat
     assert(row.includes(label) && row.includes("Ticket changed") && row.includes("Ticket closed"));
   }
 });
+
+test("Mac checkout readiness keeps private data and approval in Git review", () => {
+  const state = {reviewAvailable:true, codex:{desktop:true}, checkout:"enabled",
+    agents:[{id:"A-1",provider:"codex",instructions:"Private instructions"}]};
+  const assigned = {...item, assigneeID:"A-1"};
+  const show = (change, checkout = "enabled") => String(reviewPanel({...state, checkout,
+    reviews:[{...review,status:"backlog",patch:"Private patch",...change}]},assigned));
+  assert.match(String(reviewPanel(state,assigned)), /Create the Git review/);
+  assert.match(show({}, "offline"), /Connect Codex for this checkout/);
+  assert.match(show({}, "busy"), /Wait for the active job/);
+  assert.match(show({closed:true}), /Reopen/);
+  assert.match(show({stale:true}), /Compare/);
+  assert.match(show({edit:true,status:"running"}), /Stop run/);
+  assert.match(show({edit:true,status:"failed"}), /new preview/);
+  assert.match(show({edit:true,status:"review"}), /Inspect/);
+  assert.doesNotMatch(show({handoff:true}), /Check checkout/);
+  assert.doesNotMatch(show({edit:true}), /Private instructions|Private patch|review-create/);
+});

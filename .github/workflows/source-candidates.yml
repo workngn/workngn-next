@@ -50,7 +50,8 @@ jobs:
         with:
           node-version: '24.24.0'
           package-manager-cache: false
-      - run: node --test tools/preview/channels/channels.test.mjs
+      - name: Test source release channels
+        run: node --test tools/preview/channels/*.test.mjs
       - id: candidate
         run: node tools/preview/channels/workflow.mjs
         env:

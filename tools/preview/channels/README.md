@@ -25,6 +25,8 @@ Only completed successful Checks for a main push in this repository can trigger 
 
 ## Manager review
 
+For a downloaded ZIP, follow the [operator walkthrough](OPERATOR.md) from run selection through local prerelease staging.
+
 1. At 09:00 inspect the individual channel jobs and compare the full SHA to the intended main revision. A missing run is missing evidence. If Checks were pending, rerun the original job once that exact revision passes. A rerun preserves its date and SHA.
 2. Jobs serialize by channel and SHA. The workflow skips an existing, unexpired candidate of the same name from this workflow. Lookup errors fail the job. Retention is 14 days, subject to repository limits. Expired or removed artifacts can be regenerated. Deduplication lasts only while the artifact is retained. Stable summaries can be refreshed without producing an artifact.
 3. Download the Actions artifact into an empty directory. Expect exactly `source.tar`, `NOTES.md` and `SHA256SUMS`. The tar contains only files from the checked commit under a versioned folder. Local edits and untracked files, including website work, are excluded. Packaging rejects links, submodules, app bundles and files outside the reviewed source type list in [channels.mjs](channels.mjs). Review additions to that list alongside any new file types.
@@ -107,7 +109,7 @@ For a **local Mac rehearsal only**, follow the [preview build and evidence proce
 
 ## Local tests
 
-Use Node 24.2 or newer with Git, tar and actionlint. The fixtures use disposable Git history, simulated Actions responses and Dubai dates. They need no accounts or network access.
+Use Node 24.24.0 to match CI, with Git, tar and actionlint. The Ubuntu job in Checks runs all channel tests for pull requests and pushes to main. Source candidates repeats the same suite before preparation. The fixtures use disposable Git history, simulated Actions responses and Dubai dates. They need no accounts or network access.
 
 ```sh
 node --test tools/preview/channels/*.test.mjs

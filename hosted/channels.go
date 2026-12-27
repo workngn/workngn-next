@@ -167,15 +167,9 @@ func (s Store) Messages(ctx context.Context, session Session, space, channel, af
 		return nil, hosted.ErrDenied
 	}
 	return channelRequest(ctx, s, session, space, func(ctx context.Context, tx pgx.Tx, _ hosted.Role) ([]Message, error) {
-		var position int64
-		if after == "" {
-			if err := tx.QueryRow(ctx, "SELECT 0 FROM hosted.channels WHERE workspace_id=$1 AND id=$2", space, channel).Scan(&position); err != nil {
-				return nil, err
-			}
-		} else {
-			if err := tx.QueryRow(ctx, "SELECT position FROM hosted.messages WHERE workspace_id=$1 AND channel_id=$2 AND id=$3", space, channel, after).Scan(&position); err != nil {
-				return nil, err
-			}
+		position, err := messagePosition(ctx, tx, space, channel, after)
+		if err != nil {
+			return nil, err
 		}
 		rows, err := tx.Query(ctx, "SELECT "+messageFields+" FROM hosted.messages WHERE workspace_id=$1 AND channel_id=$2 AND position>$3 ORDER BY position LIMIT $4", space, channel, position, limit)
 		if err != nil {
@@ -225,4 +219,62 @@ func (s Store) Mentions(ctx context.Context, session Session, space, after strin
 		}
 		return pgx.CollectRows(rows, pgx.RowToStructByPos[Mention])
 	})
+}
+
+// Each member can set each kind once. Retries specify the desired state.
+func (s Store) setReaction(ctx context.Context, session Session, space, channel, message, kind string, active bool) error {
+	_, err := channelRequest(ctx, s, session, space, func(ctx context.Context, tx pgx.Tx, role hosted.Role) (bool, error) {
+		if role == hosted.Viewer {
+			return false, hosted.ErrDenied
+		}
+		var ok bool
+		err := tx.QueryRow(ctx, "SELECT hosted.set_reaction($1,$2,$3,$4,$5)", space, channel, message, kind, active).Scan(&ok)
+		if err == nil && !ok {
+			return false, hosted.ErrDenied
+		}
+		return ok, err
+	})
+	return err
+}
+
+type reactionGroup struct {
+	ID        string   `json:"id"`
+	Like      []string `json:"like"`
+	Celebrate []string `json:"celebrate"`
+	Eyes      []string `json:"eyes"`
+}
+
+func (s Store) reactions(ctx context.Context, session Session, space, channel, after string, limit int) ([]reactionGroup, error) {
+	return channelRequest(ctx, s, session, space, func(ctx context.Context, tx pgx.Tx, _ hosted.Role) ([]reactionGroup, error) {
+		position, err := messagePosition(ctx, tx, space, channel, after)
+		if err != nil {
+			return nil, err
+		}
+		rows, err := tx.Query(ctx, `SELECT m.id,
+            coalesce(array_agg(r.member_id::text ORDER BY r.member_id) FILTER (WHERE reaction='like'),'{}'),
+            coalesce(array_agg(r.member_id::text ORDER BY r.member_id) FILTER (WHERE reaction='celebrate'),'{}'),
+            coalesce(array_agg(r.member_id::text ORDER BY r.member_id) FILTER (WHERE reaction='eyes'),'{}')
+            FROM hosted.message_reactions r JOIN hosted.messages m
+              ON (r.workspace_id,r.channel_id,r.message_id)=(m.workspace_id,m.channel_id,m.id)
+            WHERE m.workspace_id=$1 AND m.channel_id=$2 AND m.position>$3
+            GROUP BY m.position,m.id ORDER BY m.position LIMIT $4`, space, channel, position, limit)
+		if err != nil {
+			return nil, err
+		}
+		return pgx.CollectRows(rows, pgx.RowToStructByPos[reactionGroup])
+	})
+}
+
+func messagePosition(ctx context.Context, tx pgx.Tx, space, channel, after string) (int64, error) {
+	var position int64
+	if after == "" {
+		if err := tx.QueryRow(ctx, "SELECT 0 FROM hosted.channels WHERE workspace_id=$1 AND id=$2", space, channel).Scan(&position); err != nil {
+			return 0, err
+		}
+	} else {
+		if err := tx.QueryRow(ctx, "SELECT position FROM hosted.messages WHERE workspace_id=$1 AND channel_id=$2 AND id=$3", space, channel, after).Scan(&position); err != nil {
+			return 0, err
+		}
+	}
+	return position, nil
 }

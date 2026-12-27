@@ -35,6 +35,7 @@ async function journey(engine, width, tmp, binary) {
       const submit = dialog.locator("[type=submit]");
       const action = kind => a.locator('[data-sprint="' + kind + '"]').press("Enter");
       const summary = a.locator(".sprint summary");
+      const totals = a.locator(".sprint-estimates");
       const list = url + "#project/P-1/list";
       async function shot(name) {
         assert(await a.evaluate(() => ["#view", "dialog[open]", ".sprint-pick"].every(q => {
@@ -54,6 +55,9 @@ async function journey(engine, width, tmp, binary) {
         await expect(dialog).toContainText("Moved to Second week");
         await expect(dialog.locator(".scope-log")).toContainText("AddedWNG-3");
         await expect(dialog.locator(".scope-log")).toContainText("RemovedWNG-2");
+        await expect(totals).toHaveText("0 story points · 0 unestimated");
+        await expect(dialog).toContainText("8 story points · 0 unestimated");
+        await expect(dialog.locator(".sprint-rows")).toContainText("5 points");
         await shot("history");
         await a.keyboard.press("Escape");
         await action("start");
@@ -91,7 +95,13 @@ async function journey(engine, width, tmp, binary) {
         await a.keyboard.press("Space");
         await submit.press("Enter");
         await expect(dialog.locator(".scope-preview")).toContainText("WNG-24");
+        await expect(dialog.locator(".scope-preview")).toContainText("Proposed · 0 story points · 1 unestimated");
+        await post("items/WNG-24", {storyPoints:"13",expectedStoryPoints:""});
+        await submit.press("Enter");
+        await expect(dialog.locator(".form-error")).toContainText("changed");
+        assert.deepEqual((await snapshot()).sprints[1].tickets, ["WNG-3"]);
         await a.keyboard.press("Escape");
+        await a.reload();
         await action("complete");
         await dialog.locator("[value=release]").press("Space");
         await submit.press("Enter");
@@ -107,6 +117,24 @@ async function journey(engine, width, tmp, binary) {
       await post("projects", {name:"Other"});
       for (const title of ["Draft introduction","Review copy","Select photos"]) await post("items", {projectID:"P-1",title});
       await post("items", {projectID:"P-2", title:"Separate work"});
+      await post("items/WNG-3", {storyPoints:"5",expectedStoryPoints:""});
+      const b = await context.newPage();
+      for (const page of [a,b]) {
+        await page.goto(url + "#item/WNG-1");
+        await page.locator("[data-action=edit]").press("Enter");
+      }
+      const field = dialog.locator("[name=storyPoints]");
+      await field.fill("1.2");
+      assert.equal(await field.evaluate(el => el.checkValidity()), false);
+      await field.fill("3");
+      await shot("ticket");
+      await submit.press("Enter");
+      await expect(a.locator(".ticket-history")).toContainText("Unestimated → 3 points");
+      await b.locator("dialog[open] [name=storyPoints]").fill("7");
+      await b.locator("dialog[open] [type=submit]").press("Enter");
+      await expect(b.locator("dialog[open] .form-error")).toContainText("changed");
+      await expect(b.locator("dialog[open] [name=storyPoints]")).toHaveValue("7");
+      await b.keyboard.press("Escape");
       await a.goto(list);
       await action("create");
       await expect(dialog.locator("[name=name]")).toBeFocused();
@@ -117,16 +145,17 @@ async function journey(engine, width, tmp, binary) {
       const toggle = id => dialog.locator('[value="WNG-' + id + '"]').press("Space");
       await toggle(1);
       await toggle(3);
+      await expect(dialog.locator("#sprint-count")).toContainText("8 story points · 0 unestimated");
       await shot("plan");
       await submit.press("Enter");
       await expect(summary).toContainText("0 of 2 done");
-      const b = await context.newPage();
       await b.goto(list);
       await b.locator("[data-sprint=edit]").press("Enter");
       await b.locator("dialog[open] [name=name]").fill("Keep this draft");
       await action("edit");
       await toggle(3);
       await toggle(2);
+      await expect(dialog.locator("#sprint-count")).toContainText("3 story points · 1 unestimated");
       await submit.press("Enter");
       await expect(dialog).toHaveCount(0);
       await b.locator("dialog[open] [type=submit]").press("Enter");
@@ -166,6 +195,8 @@ async function journey(engine, width, tmp, binary) {
       await expect(search).toBeFocused();
       await expect(dialog.locator("[name=scope]")).toHaveCount(2);
       await expect(submit).toBeDisabled();
+      await expect(totals).toHaveText("3 story points · 1 unestimated");
+      await expect(dialog.locator("[data-estimate]")).toContainText("3 story points · 1 unestimated");
       await shot("backlog");
       await search.fill("missing");
       await expect(dialog.locator("[data-empty]")).toBeVisible();
@@ -175,11 +206,13 @@ async function journey(engine, width, tmp, binary) {
       await a.keyboard.press("Space");
       await search.fill("copy");
       await toggle(2);
+      await expect(dialog.locator("[data-estimate]")).toContainText("8 story points · 0 unestimated");
       await expect(dialog.locator("[data-total]")).toContainText("1 to add · 1 to remove");
       await submit.press("Enter");
       await expect(dialog.locator("[data-back]")).toBeFocused();
       await expect(dialog.locator(".scope-preview")).toContainText("Select photos");
       await expect(dialog.locator(".scope-preview")).toContainText("Review copy");
+      await expect(dialog.locator(".scope-preview")).toContainText("Proposed · 8 story points · 0 unestimated");
       await shot("review");
       await a.keyboard.press("Enter");
       await expect(search).toBeFocused();
@@ -195,6 +228,7 @@ async function journey(engine, width, tmp, binary) {
       if (!await a.locator(".scope-log").isVisible()) await summary.press("Enter");
       await expect(a.locator(".scope-log")).toContainText("Select photos");
       await expect(a.locator(".scope-log")).toContainText("Review copy");
+      await expect(totals).toHaveText("8 story points · 0 unestimated");
       await shot("board");
       await action("edit");
       await expect(dialog.locator("[name=tickets]")).toHaveCount(0);
@@ -206,9 +240,12 @@ async function journey(engine, width, tmp, binary) {
       await dialog.locator("[value=carry]").press("Space");
       await dialog.locator("[name=name]").fill("Second week");
       await dialog.locator("[name=goal]").fill("Finish the copy");
+      await expect(dialog).toContainText("8 story points · 0 unestimated");
       await shot("complete");
       await submit.press("Enter");
       await expect(summary).toContainText("0 of 1 done");
+      await expect(totals).toHaveText("5 story points · 0 unestimated");
+      await post("items/WNG-3", {storyPoints:"0",expectedStoryPoints:"5"});
       await a.reload();
       await expect(a.locator(".sprint-heading")).toContainText("Planned");
       assert.deepEqual((await snapshot()).sprints[1].tickets, ["WNG-3"]);
@@ -222,7 +259,7 @@ async function journey(engine, width, tmp, binary) {
     await run(false);
     await run(true);
     assert.deepEqual(errors, []);
-    console.log(engine.name(), width, "sprint planning, backlog, stale windows, carryover and restart passed");
+    console.log(engine.name(), width, "sprint planning, estimates, backlog, stale windows, carryover and restart passed");
   } finally { await browser.close(); }
 }
 

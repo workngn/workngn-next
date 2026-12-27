@@ -1,3 +1,4 @@
+import { estimate, totals } from "./estimates.js";
 import { html, statuses } from "./ui.js";
 
 const clock = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -40,7 +41,7 @@ export function openBacklog({ modal, current, items, save, error, blocked }) {
     return html`<fieldset><legend>${label} (${tickets.length})</legend>
       ${tickets.length ? tickets.map(t => html`<label class="check-option">
         <input type="checkbox" name="scope" value="${t.id}" ${original.has(t.id) ? "checked" : ""}>
-        <span>${t.id} · ${t.title}<small>${statuses[t.status]}</small></span>
+        <span>${t.id} · ${t.title}<small>${statuses[t.status]} · ${estimate(t.storyPoints)}</small></span>
       </label>`) : html`<small>${empty}</small>`}
     </fieldset>`;
   }
@@ -54,7 +55,7 @@ export function openBacklog({ modal, current, items, save, error, blocked }) {
           ${group("Unplanned", unplanned, "All open tickets are in this sprint.")}
           <small hidden data-empty>No matching open tickets. Try another ID or title.</small>
         </div>` : html`<strong>No open tickets in this project.</strong>`}
-      <small role="status" data-total></small>
+      <div role="status"><small data-total></small><strong data-estimate></strong></div>
     </div>
     <div class="scope-preview" hidden></div>
     <div role="alert" class="form-error" hidden></div>
@@ -91,6 +92,7 @@ export function openBacklog({ modal, current, items, save, error, blocked }) {
     }
     const added = additions().length, removed = removals().length;
     total.textContent = selected.size ? shown + " shown · " + added + " to add · " + removed + " to remove" : "Keep at least one ticket in the sprint.";
+    picker.querySelector("[data-estimate]").textContent = "Selected · " + totals(items, selected);
     submit.disabled = !selected.size || !(added || removed);
   }
   picker.oninput = event => {
@@ -119,6 +121,7 @@ export function openBacklog({ modal, current, items, save, error, blocked }) {
     if (preview.hidden) {
       const added = additions(), removed = removals();
       preview.innerHTML = html`<strong>Tickets in sprint · ${original.size} → ${selected.size}</strong>
+        <div>Current · ${totals(items, original)}<br>Proposed · ${totals(items, selected)}</div>
         ${added.length ? html`<h3>Add to sprint</h3>${ticketList(added, titles, true)}` : ""}
         ${removed.length ? html`<h3>Return to unplanned</h3>${ticketList(removed, titles, true)}` : ""}
         <small>Ticket statuses and assignments stay unchanged.</small>`;

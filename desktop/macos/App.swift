@@ -303,6 +303,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         let controller = configuration.userContentController
         controller.addScriptMessageHandler(self, contentWorld: .page, name: "workngnCopyTicket")
+        controller.addScriptMessageHandler(self, contentWorld: .page, name: "workngnGuide")
         controller.addScriptMessageHandler(self, contentWorld: .page, name: "workngnTeam")
         controller.addScriptMessageHandler(self, contentWorld: .page, name: "workngnSetup")
         if owner != nil {
@@ -674,6 +675,14 @@ extension App: WKScriptMessageHandlerWithReply {
               child?.isRunning == true, origin.permits(web.url), message.frameInfo.isMainFrame,
               source.protocol == "http", source.host == "127.0.0.1", source.port == origin.url.port else {
             replyHandler(nil, "This workspace is no longer available.")
+            return
+        }
+        // The personal WebView is ephemeral. Remember only whether to show the guide.
+        if message.name == "workngnGuide", let action = message.body as? String,
+           ["read", "hide", "show"].contains(action) {
+            let key = "firstStepsHidden"
+            if action != "read" { UserDefaults.standard.set(action == "hide", forKey: key) }
+            replyHandler(UserDefaults.standard.bool(forKey: key), nil)
             return
         }
         if message.name == "workngnCopyTicket", let copy = TicketCopy(message.body) {
