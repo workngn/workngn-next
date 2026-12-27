@@ -477,8 +477,34 @@ async function accept(ticket) {
   if (selected() === ticket) request("/api/tickets/" + ticket.id + "/accept", data);
 }
 
+function draftPreview(ticket) {
+  const bridge = desktopGit && window.webkit?.messageHandlers?.workngnDraft;
+  if (!bridge || ticket.status !== "accepted" || !/^[0-9a-f]{40}$/.test(ticket.commit) || (ticket.edit && ticket.files)) {
+    return element("p", "explain", "GitHub preview is unavailable for this ticket here.");
+  }
+  const button = element("button", "secondary", "Preview GitHub draft…");
+  button.id = "draft-preview";
+  button.type = "button";
+  const hint = element("p", "explain", "Choose a repository and base on your Mac. Confirm before contacting GitHub. This preview won’t push code or create a draft.");
+  hint.setAttribute("role", "status");
+  button.onclick = async event => {
+    if (!event.isTrusted || busy || restarted || button.disabled || selected()?.id !== ticket.id) return;
+    if (location.hash !== "#" + ticket.id) history.replaceState(null, "", "#" + ticket.id);
+    button.disabled = true;
+    try {
+      await bridge.postMessage({ workspaceID, ticketID: ticket.id, commit: ticket.commit });
+    } catch {
+      hint.textContent = "Reopen the accepted ticket in the Mac Git review window and try again.";
+    } finally {
+      button.disabled = false;
+      if (button.isConnected && selected()?.id === ticket.id) button.focus();
+    }
+  };
+  return element("section", "draft-preview", button, hint);
+}
+
 function publication(ticket) {
-  if (desktopGit) return element("p", "explain", "GitHub status is unavailable for this ticket in the Mac app.");
+  if (desktopGit) return draftPreview(ticket);
   if (receiptAccess !== "unlocked") {
     const hint = receiptAccess === "locked" ?
       "Use the private terminal link to see saved GitHub results." :
