@@ -88,7 +88,19 @@ function editor(panel, context, agent) {
   dialog.showModal();
 }
 
-function assignment(context, agent, available) {
+// A successful write replaces the directory. Keep the user's new position
+// if they moved to another control or agent while the request was pending.
+function restoreAgentFocus(panel, previous) {
+  if (previous.isConnected || document.activeElement !== document.body) return;
+  const controls = previous.matches("a") ? document.links : panel.querySelectorAll("button, select, .agent-title");
+  const replacement = [...controls].find(el =>
+    el.tagName === previous.tagName && el.className === previous.className &&
+    el.dataset.agent === previous.dataset.agent && el.href === previous.href &&
+    (!el.matches("button") || el.textContent === previous.textContent));
+  replacement?.focus();
+}
+
+function assignment(panel, context, agent, available) {
   const select = document.createElement("select");
   select.add(new Option("Choose an unassigned ticket", ""));
   for (const item of available) select.add(new Option(item.id + " · " + item.title, item.id));
@@ -103,14 +115,25 @@ function assignment(context, agent, available) {
     event.preventDefault();
     if (assign.disabled || !select.value) return;
     assign.disabled = select.disabled = true;
+    let moved;
+    const remember = event => { moved = event.target; };
+    document.addEventListener("focusin", remember);
     try {
       const item = available.find(item => item.id === select.value);
       await context.post("/api/workspace/items/" + encodeURIComponent(item.id), {
         assigneeID: agent.id, expectedAssigneeID: "", expectedStatus: item.status
       });
+      if (panel.hidden) return;
+      if (moved) {
+        restoreAgentFocus(panel, moved);
+      } else if (panel.dataset.agentId === agent.id) {
+        panel.querySelector(`.agent-ticket[href="#item/${encodeURIComponent(item.id)}"]`)?.focus({ focusVisible: true });
+      }
     } catch (err) {
       error.textContent = err.message;
       assign.disabled = select.disabled = false;
+    } finally {
+      document.removeEventListener("focusin", remember);
     }
   });
   return form;
@@ -140,7 +163,7 @@ function detail(panel, context, agent, items) {
     });
     section.append(node("p", "agent-muted", counts.filter(Boolean).join(" · ")));
   }
-  if (available.length) section.append(assignment(context, agent, available));
+  if (available.length) section.append(assignment(panel, context, agent, available));
   if (!assigned.length) {
     section.append(node("p", "agent-muted", available.length ? "No tickets assigned." :
       "No tickets assigned. Create a ticket or change its assignee in Tickets."));
