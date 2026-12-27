@@ -195,3 +195,26 @@ func TestManualCommitBinding(t *testing.T) {
 		}
 	}
 }
+
+// A separate editor can still write to the proposal while the publisher is
+// checking the destination. Simulate that change on the final lookup.
+func TestManualChangedDuringLookup(t *testing.T) {
+	f, o, h := manualFixture(t)
+	script, err := os.ReadFile(f.GH)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, f.GH, strings.Replace(string(script), "cat pulls;;", `if [ -f change ]; then printf changed > "$(cat change)"; fi; cat pulls;;`, 1))
+	proposal := filepath.Join(h.Dir, "files", sourcePath)
+	_, err = o.Draft(t.Context(), func(_ context.Context, p Preview) bool {
+		write(t, filepath.Join(f.config, "change"), proposal)
+		return true
+	})
+	data, _ := os.ReadFile(proposal)
+	if string(data) != "changed" {
+		t.Fatal("fixture did not update the proposal")
+	}
+	if err == nil || git(t, f.remote, "branch", "--list", "workngn/*") != "" {
+		t.Fatal("pushed after proposal changed")
+	}
+}

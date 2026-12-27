@@ -130,6 +130,14 @@ func (p Publisher) run(ctx context.Context, a Accepted, approval *Approval) (Pre
 	if err != nil || (!exists && v.ExistingURL != "") {
 		return empty, errDestination
 	}
+	// Destination checks can take time. The workspace lock does not stop an
+	// external editor from changing a handoff after confirmation.
+	if approval != nil && a.manualScope != "" {
+		patch, err := a.editPatch(ctx, p.Checkout, true)
+		if err != nil || patch != a.Patch {
+			return empty, errHistory
+		}
+	}
 	if approval == nil || v.ExistingURL != "" {
 		return v, nil
 	}
