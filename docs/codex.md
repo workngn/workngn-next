@@ -103,6 +103,12 @@ This command starts a personal workspace on a free local port. For Git code revi
 5. Review the result. To make a change, choose **Request revision**, enter feedback and check the previous result and selected messages in a new preview. Each revision needs fresh approval. A failed revision leaves the earlier draft available.
 6. **Accept result** records your decision and ends revision on that ticket. **Share in original thread** separately posts the full accepted text as a reply from you, linked to the ticket. Verify the content before sharing.
 
+### Start from Goals
+
+Open **Goals** in a personal project with subtasks assigned to Codex agents. The owner can see which ticket holds the profile and any remaining session requests. For an open goal with all dependencies for a subtask done, choose **Prepare Codex request…** on that subtask. Select any messages and preview the request. Only **Approve and run Codex** starts the task. The separate **Prepare checklist…** tool works offline.
+
+Keep a draft while the profile is busy. If the plan changes, check dependencies and preview again. Use **Stop run** for a single active request. **Recover stopped request** restores saved message choices or feedback when available and requires a new preview and approval. Follow **Review · Codex task** to the ticket for the full result, revision, acceptance and optional sharing. **Back to goal** returns to the same subtask. Acceptance leaves ticket status and dependencies unchanged.
+
 ### Supervise several tickets
 
 While one ticket runs, open a second ticket assigned to a Codex agent. Choose **Prepare local draft** to select messages or write revision feedback. Choose **Keep draft** to save those choices in this window. This step does not contact the CLI or queue a run. Once the profile is idle, choose **Open draft**, then **Preview request**. Check the full disclosure before approving.

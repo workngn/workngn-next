@@ -166,7 +166,7 @@ export function ticketResults(state, items, board, tasks, emptyProject = false) 
       ${items.map(item => ticketRow(state, item, tasks))}</div>`;
 }
 
-export function details(state, project, item, board, before) {
+export function details(state, project, item, board, before, fromGoal) {
   const source = state.messages.find(m => m.id === item.messageID);
   const channel = source && state.channels.find(c => c.id === source.channelID);
   return html`<article class="detail">
@@ -186,7 +186,7 @@ export function details(state, project, item, board, before) {
     ${planPanel(state, item)}
     ${ticketHistory(state, item.id, before)}
     ${reviewPanel(state, item)}
-    ${taskPanel(state, item, source)}
+    ${taskPanel(state, item, source, fromGoal)}
     ${handoffPanel(state, item, source)}
     ${source ? checklistPanel(state, item, source) : ""}
   </article>`;

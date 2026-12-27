@@ -34,14 +34,15 @@ type taskResult struct {
 func (t taskResult) reply() string { return "Codex · " + t.ItemID + "\n\n" + t.Text }
 
 type taskAction struct {
-	Action     string   `json:"action"`
-	MessageIDs []string `json:"messageIDs"`
-	Feedback   string   `json:"feedback"`
-	PreviousID string   `json:"previousID"`
-	Approval   string   `json:"approval"`
-	Approved   bool     `json:"approved"`
-	ResultID   string   `json:"resultID"`
-	TextDigest string   `json:"textDigest"`
+	GoalRevision string   `json:"goalRevision"`
+	Action       string   `json:"action"`
+	MessageIDs   []string `json:"messageIDs"`
+	Feedback     string   `json:"feedback"`
+	PreviousID   string   `json:"previousID"`
+	Approval     string   `json:"approval"`
+	Approved     bool     `json:"approved"`
+	ResultID     string   `json:"resultID"`
+	TextDigest   string   `json:"textDigest"`
 }
 
 type taskApproval struct {
@@ -63,6 +64,24 @@ func (data workspaceData) currentResult(id string) int {
 	return -1
 }
 
+// A goal preview stays tied to its plan, including dependencies that
+// may reopen in another window before the owner submits approval.
+func (data workspaceData) readyGoalTask(id, revision string) bool {
+	revisions := data.planRevisions(data.agentRevisions())
+	index := data.reviewIndex()
+	for _, plan := range data.Plans {
+		if revisions[plan.ParentID] != revision || index.items[plan.ParentID].Status == "done" {
+			continue
+		}
+		for _, task := range plan.Tasks {
+			if task.ItemID == id {
+				return !slices.ContainsFunc(task.DependsOn, func(dep string) bool { return index.items[dep].Status != "done" })
+			}
+		}
+	}
+	return false
+}
+
 func (data workspaceData) taskInput(id string, in taskAction) (providers.Task, workItem, localAgent, error) {
 	var item workItem
 	var agent localAgent
@@ -81,6 +100,9 @@ func (data workspaceData) taskInput(id string, in taskAction) (providers.Task, w
 	var task providers.Task
 	if item.ID == "" || item.Status == "done" || agent.Provider != "codex" {
 		return task, item, agent, errors.New("Assign an open ticket to a Codex agent first.")
+	}
+	if in.GoalRevision != "" && !data.readyGoalTask(id, in.GoalRevision) {
+		return task, item, agent, errors.New("The goal changed or this task is blocked. Refresh Goals and check dependencies.")
 	}
 	task = providers.Task{TicketID: id, Title: item.Title, Description: item.Description, AgentID: agent.ID, AgentName: agent.Name, AgentRole: agent.Role, Instructions: agent.Instructions}
 	if i := data.currentResult(id); i >= 0 {

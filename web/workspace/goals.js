@@ -1,3 +1,4 @@
+import { goalTasks } from "./goal-tasks.js";
 import { goalTools } from "./goal-jobs.js";
 import { badge, html, priorities } from "./ui.js";
 
@@ -9,6 +10,7 @@ export function goals(state, projectID, tasks, groups) {
     <p>Open a ticket in the list and choose Start blank plan to create its subtasks.</p>
     <a href="#project/${projectID}/list">Open tickets</a></div>`;
 
+  const codex = goalTasks(state, items, tasks);
   const tools = goalTools(state, tasks);
   const names = new Map(state.agents.map(a => [a.id, a.name]));
   const parents = new Set(plans.map(plan => plan.parentID));
@@ -21,7 +23,8 @@ export function goals(state, projectID, tasks, groups) {
       if (row.panel === "review" && tasks.has(row.id) && group !== "reply" && tools.local(row.id)) continue;
       if (!actions.has(row.id)) actions.set(row.id, []);
       const target = "#item/" + row.id + (row.panel ? "/" + row.panel : "");
-      actions.get(row.id).push(html`<a href="${target}">${label} · ${row.name}${row.note ? " · " + row.note : ""}</a>`);
+      const via = row.panel === "task" && tasks.has(row.id) ? "/goal" : "";
+      actions.get(row.id).push(html`<a href="${target}${via}">${label} · ${row.name}${row.note ? " · " + row.note : ""}</a>`);
     }
   }
   for (const {id, assigneeID} of items.values()) {
@@ -50,6 +53,7 @@ export function goals(state, projectID, tasks, groups) {
         ${blockers.length ? html`<b>${status === "done" ? "Recheck dependencies" : "Waiting on"} ${links(blockers.map(t => t.id))}</b>` : ""}
         ${dependsOn.length > blockers.length ? html`<span>Finished ${links(dependsOn.filter(id => items.get(id).status === "done"))}</span>` : ""}
       </div>
+      ${codex.action(itemID)}
       ${tools.action(itemID)}
       ${actions.has(itemID) ? html`<div class="goal-actions">${actions.get(itemID)}</div>` : ""}
     </li>`;
@@ -60,6 +64,7 @@ export function goals(state, projectID, tasks, groups) {
     ${state.reviewAvailable ? html`<p class="goal-limit"><strong>${tools.free} of ${state.localJobLimit} offline workers free</strong>
       Local demo profiles label assignments. The built-in writer formats ticket text into a Git brief without running instructions or a model.</p>`
       : html`<p>Prepare an offline checklist from a ready ticket’s thread. Open a checkout in Git Review to prepare Git briefs in its separate project workspace.</p>`}
+    ${codex.header}
     ${plans.map(plan => {
       const parent = items.get(plan.parentID);
       const total = plan.tasks.length;

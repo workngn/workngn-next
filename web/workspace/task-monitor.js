@@ -71,6 +71,10 @@ export class TaskMonitor {
     const saved = this.held.get(item.id);
     if (!saved) return;
     const { preview, context } = saved;
+    if (preview.goalRevision && !Object.values(state.planRevisions ?? {}).includes(preview.goalRevision)) {
+      this.toDraft(item.id, saved);
+      return;
+    }
     const expires = Date.parse(preview.expiresAt);
     if (context === this.context(state, item) && validCount(codex) && validCount(preview) &&
         codex.requestLimit === preview.requestLimit && Number.isFinite(expires)) {
