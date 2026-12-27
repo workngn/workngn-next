@@ -1,0 +1,35 @@
+#guide-progress {
+  flex: none; margin-left: auto; gap: 7px; min-height: 38px; padding: 6px 11px;
+  color: #8a3212; background: #fff4eb; border-color: #ffd4b9; font-size: 13px;
+}
+#guide-progress:hover { background: #ffe7d5 }
+#guide-progress:not([hidden]) ~ :is(#open-search, #refresh) { margin-left: 0 }
+#guide-reopen { margin-left: auto; padding: 9px; background: transparent; color: #edeef1; border-color: #54565f }
+#guide-reopen:hover { background: #383941 }
+#guide-reopen:focus-visible { outline-color: #ffad8c }
+body > dialog:has(.first-steps) { width: min(398px, 94vw) }
+.first-steps { padding: 18px 24px 20px; display: grid; gap: 14px }
+.first-steps header, .first-steps li { display: flex; align-items: center; gap: 11px }
+.first-steps header { justify-content: space-between }
+.first-steps ol { list-style: none; margin: 0; padding: 0 }
+.first-steps li { padding: 9px 10px; color: #565c66; font-size: 14px }
+.first-steps li > span:first-child {
+  width: 26px; height: 26px; flex: none; display: grid; place-items: center;
+  border-radius: 50%; background: #f1f2f4; font-size: 13px; font-weight: 620;
+}
+.first-steps li:has(.sr) > span:first-child { color: #166345; background: #def6ec }
+.first-steps li[aria-current=step] { background: #fff0e8; border-radius: 10px; color: #812d10; font-weight: 620 }
+.first-steps li[aria-current=step] > span { background: #963814; color: white }
+body > dialog .first-steps p { margin: 0; color: #454a54; line-height: 1.55 }
+.first-steps button { min-height: 44px }
+.first-steps .guide-toggle { border: none; color: #535962 }
+@media (max-width: 540px) {
+  #guide-progress span { display: none }
+  #heading:has(a):has(+ #guide-progress:not([hidden])) {
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; line-height: 1.3;
+  }
+  #heading:has(+ #guide-progress:not([hidden])) a { font-size: 13px }
+  #heading:has(+ #guide-progress:not([hidden])) > span { display: none }
+  #guide-progress { gap: 4px; padding-inline: 6px }
+  .first-steps { padding: 12px 16px; gap: 10px }
+}
