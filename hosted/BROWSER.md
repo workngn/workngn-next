@@ -64,6 +64,16 @@ As an owner, open **People → View usage**. Use **Refresh usage** to get a new 
 
 The [staging plan](README.md#workspace-usage-and-seats) is optional. Without a configured plan, the summary shows the active count alone. If the workspace is full, a pending invitation can be reviewed and accepted again when a seat opens, provided it has not expired or been revoked. No price, checkout or provider charges are included.
 
+## Find a ticket, message or reply
+
+Open **Search workspace** from a channel, direct conversation, ticket board, list or ticket reader. The keyboard shortcut is ⌘K on Mac or Ctrl+K. Check the workspace name, type a word or phrase and press Enter. Matching ignores case and treats punctuation literally. Search covers shared ticket IDs and text, public channel posts and replies. It excludes direct messages and unsent drafts.
+
+Use Tab and Enter to open a ticket or focus the exact post or reply. Return to the original channel, thread, direct conversation or ticket list to resume a draft. Escape closes the dialog. Finish or cancel an open ticket edit before searching.
+
+The browser checks authorized pages when you submit. It does not send the search text to the server, put it in the URL or save it. Each batch reads up to eight pages of 25 items, plus an access check, and shows at most 20 matches. **Partial results** means more records may remain even when a batch has no matches. **Continue search** replaces the current results. **Stop search** cancels the current scan. Run the search again for recent changes.
+
+Closing the dialog, hiding the tab or losing workspace access clears the search. This staging approach may transfer many authorized records when a workspace grows. There is no separate search index.
+
 ## Triage shared tickets
 
 Open **Tickets** and choose **List** or **Board**. The board groups cards by status, with each column stacked on a phone. Filter by status, priority and assignee together. Both views share the same filters. **Clear filters** shows all tickets. The active tab checks for changes every four seconds. **Refresh** checks immediately.
@@ -101,3 +111,5 @@ The channel walkthrough configures a two-seat example plan only in its test data
 Choose **Channels** on narrow screens to switch channels. The workspace name at the top opens the workspace chooser. Enter sends a message and Shift+Enter adds a line break. Workspace changes, sign-out and reload discard unsaved text.
 
 A second walkthrough uses three independent browser sessions and two workspaces in a fresh cluster. Two members open the same conversation at once, exchange a private message and keep separate channel and direct drafts. The owner outside that conversation cannot list or read it. The checks cover duplicate names, keyboard navigation, long names, switching conversations at phone widths, 320- and 390-pixel layouts, scrolling through history, reload, an interrupted permission check, removal between read and display, and rejoining as a viewer and later a member. To run only this walkthrough, use the same command with the test pattern `'^TestTeamBrowserWalkthrough$/Direct'`.
+
+The Search walkthrough uses two accounts, two workspaces and a separate direct conversation. It checks literal matches, exact reply focus, draft retention, cancellation, continuation limits and access removed both during and after a scan. Use the test pattern `'^TestTeamBrowserWalkthrough$/Search'` to run it alone.
