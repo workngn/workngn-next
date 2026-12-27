@@ -89,6 +89,8 @@ jobs:
           go test -race -tags teamsmoke -count=1 -v -run '^TestLocal(StageBrowser|StorageGates)$' ./cmd/workngn-stage | tee "$RUNNER_TEMP/restart.log"
           grep -q '^--- PASS: TestLocalStageBrowser ' "$RUNNER_TEMP/restart.log"
           grep -q '^--- PASS: TestLocalStorageGates ' "$RUNNER_TEMP/restart.log"
+          go test -race -tags teamsmoke -count=1 -v -run '^TestOIDCBrowser$' . | tee "$RUNNER_TEMP/oidc.log"
+          grep -q '^--- PASS: TestOIDCBrowser ' "$RUNNER_TEMP/oidc.log"
 
   hosted:
     name: Hosted ticket storage
