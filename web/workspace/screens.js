@@ -26,6 +26,7 @@ export function sidebar(state, project, channel, page) {
     ${!project ? html`<button class="start-link" data-action="project">${icon("plus")}Create a project</button>` : html`
       ${section("Channels", "channel", "New channel")}
       <p class="group-name">${project.name}</p>
+      ${link("#search/" + project.id, "search", "Search messages", page === "search")}
       ${state.channels.filter(c => c.projectID === project.id)
         .map(c => link("#channel/" + c.id, "hash", c.name, c === channel))}`}
   `;
@@ -52,14 +53,15 @@ export function welcome() {
   </div></div>`;
 }
 
-function messageRow(state, message, inThread) {
+function messageRow(state, message, inThread, target) {
   const shared = state.checklists?.find(c => c.replyID === message.id);
   const result = state.taskResults?.find(r => r.replyID === message.id);
   const ticketID = shared?.input.item.id || result?.itemID;
   const ticket = state.items.find(item => ticketID ? item.id === ticketID : item.messageID === message.id);
   const count = state.messages.filter(reply => reply.parentID === message.id).length;
   const date = new Date(message.createdAt);
-  return html`<article class="message">
+  return html`<article class="message" id="message-${message.id}" tabindex="-1"
+    ${target === message ? html`aria-current="location"` : ""}>
     <span class="avatar" aria-hidden="true">${state.user.name.slice(0, 1)}</span>
     <div><strong>${state.user.name}</strong>
       <time datetime="${message.createdAt}">${date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</time>
@@ -74,20 +76,21 @@ function messageRow(state, message, inThread) {
   </article>`;
 }
 
-export function conversation(state, channel, root, draft) {
+export function conversation(state, channel, root, draft, target) {
   const messages = state.messages.filter(m => m.channelID === channel.id && (m.parentID || "") === (root?.id || ""));
   const label = root ? "Reply in thread" : "Message #" + channel.name;
   return html`<div class="conversation">
-    ${root ? html`<a href="#channel/${channel.id}" class="back">${icon("back")}Back to #${channel.name}</a>` : ""}
+    ${target ? html`<a href="#search/${channel.projectID}" class="back">${icon("back")}Back to results</a>` :
+      root ? html`<a href="#channel/${channel.id}" class="back">${icon("back")}Back to #${channel.name}</a>` : ""}
     <div class="history" role="region" tabindex="0" aria-label="Messages">
-      ${root ? html`${messageRow(state, root, true)}<h2 class="divider">${messages.length} ${messages.length === 1 ? "reply" : "replies"}</h2>` :
+      ${root ? html`${messageRow(state, root, true, target)}<h2 class="divider">${messages.length} ${messages.length === 1 ? "reply" : "replies"}</h2>` :
         html`<div class="channel-intro">
           <span class="tile">${icon("hash")}</span>
           <h2>${messages.length ? "#" + channel.name : "Start a conversation"}</h2>
           <p>${messages.length ? "This is the beginning of #" + channel.name + "." :
             "Post an idea or a task in #" + channel.name + ". You can start a thread or create a ticket from any message."}</p>
         </div>`}
-      ${messages.map(m => messageRow(state, m, !!root))}
+      ${messages.map(m => messageRow(state, m, !!root, target))}
     </div>
     <form class="composer" data-kind="message" data-id="${root?.id || channel.id}" data-channel="${channel.id}" data-parent="${root?.id}">
       <textarea name="body" rows="2" maxlength="16000" required aria-label="${label}" placeholder="${label}">${draft}</textarea>

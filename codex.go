@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
 	"runtime"
 	"time"
@@ -95,9 +94,7 @@ func (c *codexConnection) unchanged() bool {
 
 // Only the computer owner can initiate login. Never route the sign-in URL
 // through the ticket service, its logs or the workspace page.
-func login(cli providers.Codex) error {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
+func login(ctx context.Context, cli providers.Codex) error {
 	status, err := cli.Login(ctx, func(url string) error {
 		browser := "/usr/bin/open"
 		if runtime.GOOS == "linux" {

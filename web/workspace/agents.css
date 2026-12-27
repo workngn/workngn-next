@@ -105,3 +105,18 @@
   .agents .agent-editor { padding: 16px }
   .agents :is(button, select, input) { min-height: 44px }
 }
+
+.agents .desktop-connection {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  max-width: 1040px;
+  margin: 0 auto 24px;
+  padding: 16px 19px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #f7f8fa;
+}
+.desktop-connection > div { flex: 1 1 280px }
+.agents .desktop-connection h3 { margin: 0 0 4px }

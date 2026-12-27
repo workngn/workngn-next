@@ -1,3 +1,4 @@
+import { desktopHandlers } from "./desktop.js";
 import { statuses } from "./ui.js";
 
 const providers = { demo: "Local demo", codex: "Codex", claude: "Claude" };
@@ -153,12 +154,39 @@ function detail(panel, context, agent, items) {
   return section;
 }
 
+function desktopSetup(setup, codex) {
+  const enabled = codex?.enabled;
+  const title = !enabled ? "Offline mode" : codex.unlocked && codex.ready ? "Codex ready" : "Check Codex connection";
+  const explanation = enabled
+    ? "Each text request needs your approval. Switching modes restarts the workspace."
+    : "Projects and checklists work offline. Optional Codex setup uses a dedicated ChatGPT profile. Runs require approval and may incur charges.";
+  const status = node("p", "agent-muted", explanation);
+  status.setAttribute("role", "status");
+  const open = button(enabled ? "Manage Codex" : "Set up Codex", async event => {
+    if (!event.isTrusted || open.disabled) return;
+    open.disabled = true;
+    try {
+      const shown = await setup.postMessage({ action: "open" });
+      if (shown !== true) throw new Error();
+      status.textContent = explanation;
+    } catch {
+      status.textContent = "Could not open setup. Use the Mac app menu to try again.";
+    } finally {
+      open.disabled = false;
+    }
+  });
+  open.id = "desktop-setup";
+  return node("section", "desktop-connection", node("div", "", node("h3", "", title), status), open);
+}
+
 export function renderAgents(panel, context) {
   const { agents, items } = context.state;
   const create = button("New agent", () => editor(panel, context), "primary");
   const header = node("div", "agent-toolbar", node("h2", "", "Directory"), create);
+  const desktop = desktopHandlers();
+  const top = desktop ? [header, desktopSetup(desktop.setup, context.state.codex)] : [header];
   if (!agents?.length) {
-    panel.replaceChildren(header, node("section", "agent-empty",
+    panel.replaceChildren(...top, node("section", "agent-empty",
       node("h3", "", "Give your first agent a role"),
       node("p", "agent-muted", "Save instructions and assign tickets to a local profile. No account or provider request is needed.")));
     return;
@@ -178,5 +206,5 @@ export function renderAgents(panel, context) {
     if (current === agent) entry.setAttribute("aria-current", "true");
     list.append(entry);
   }
-  panel.replaceChildren(header, node("div", "agent-layout", list, detail(panel, context, current, items ?? [])));
+  panel.replaceChildren(...top, node("div", "agent-layout", list, detail(panel, context, current, items ?? [])));
 }

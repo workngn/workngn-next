@@ -23,14 +23,15 @@ Open the address printed in the terminal, usually `http://127.0.0.1:8787/`. If t
 2. Send “Choose a meeting place” and reply in the thread with “Check wheelchair access.”
 3. Create a ticket from the message. Set the priority to **High**, assign it to yourself and find it on the project board. Follow its link back to the conversation.
 4. In **Agents**, add a planner with a role and instructions. Assign the ticket to the planner and restart the app to check the assignment.
+5. Open the project and choose **Search project messages** or press Command-K on Mac or Ctrl-K elsewhere. Search for “wheelchair” and open the matching reply. Use the arrow keys and Enter to navigate results. Search covers posted messages in this project and keeps the query in this tab.
 
 Assignment records who should handle the work. It never starts a provider or incurs a charge.
 
 **Try an offline checklist.** On the linked ticket, choose **Choose messages** under **Local checklist**. Select lines to turn into tasks and open questions. Preview the selection, approve creation and review the result. You can revise the selection or add a planning note before accepting. **Share in original thread** posts a reply from you with a link to the ticket. This is a fixed formatting tool. It runs without a model or network access.
 
-**Optional personal Codex tasks.** In a browser, [start an owner session](docs/codex.md#prepare-a-dedicated-profile), assign an open ticket to a Codex profile and review the exact disclosure before deciding whether to send it to OpenAI. No Git checkout is needed. Usage or charges may apply. A [Git review](#try-a-local-review) is a separate workflow.
+**Optional personal Codex tasks.** [Connect on Mac](docs/codex.md#connect-in-the-mac-app) or [start a browser owner session](docs/codex.md#prepare-a-dedicated-profile). Assign an open ticket to a Codex profile and review the exact disclosure before deciding whether to send it to OpenAI. No Git checkout is needed. Usage or charges may apply. A [Git review](#try-a-local-review) is a separate workflow.
 
-The [Mac desktop preview](desktop/macos/README.md) supports the offline workflow. It shares the default personal data folder with the browser server. Quit one before starting the other. To use Codex, close the desktop app and follow the browser instructions.
+The [Mac desktop preview](desktop/macos/README.md) starts offline every time. For optional access, choose **Agents → Set up Codex**. Save drafts before switching modes. The app and browser server share the default personal data folder. Quit one before starting the other.
 
 ### Personal data and recovery
 

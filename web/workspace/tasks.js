@@ -1,3 +1,4 @@
+import { desktopHandlers } from "./desktop.js";
 import { digest, validatePreview } from "./task-request.js";
 import { html, icon } from "./ui.js";
 
@@ -7,7 +8,14 @@ const labels = {
 };
 let pending;
 
+export function taskPending() { return Boolean(pending); }
+
 function account(codex) {
+  if (codex?.desktop && !desktopHandlers()) return "Open Workngn on your Mac to manage Codex. This browser cannot use the Mac app’s connection.";
+  if (desktopHandlers() && !codex?.ready) {
+    return codex?.enabled ? "Check the Codex connection in Agents." :
+      "Offline mode. To connect Codex, open Agents and choose Set up Codex.";
+  }
   if (!codex?.enabled) return "Codex is off. Start Workngn in a terminal with a dedicated -codex-bin and -codex-home to connect.";
   if (!codex.unlocked) return "Open the private link from your server terminal. Restart Workngn for a fresh link.";
   if (!codex.ready) return "Check your dedicated profile. Use -codex-login in a terminal to sign in with ChatGPT.";

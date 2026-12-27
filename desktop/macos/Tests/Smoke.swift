@@ -29,6 +29,7 @@ struct Smoke {
         }
         DispatchQueue.global().asyncAfter(deadline: .now() + 25) { exit(2) }
         var testedNavigation = false
+        var stage = 0
         func poll() {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                 guard let root = app.windows.first(where: { $0.title == "Workngn Next" })?.contentView else {
@@ -37,6 +38,56 @@ struct Smoke {
                 }
                 if let web = root as? WKWebView {
                     precondition(!other.isRunning)
+                    if mode == "cancel" {
+                        if stage == 1 {
+                            guard let sheet = root.window?.attachedSheet else { poll(); return }
+                            root.window?.endSheet(sheet, returnCode: .alertFirstButtonReturn)
+                            stage = 2
+                            poll()
+                            return
+                        }
+                        let setup = """
+                        const field = document.querySelector('.composer textarea');
+                        if (!field) return false;
+                        if (stage === 0) {
+                          field.value = 'Unsent test draft';
+                          field.dispatchEvent(new Event('input', {bubbles:true}));
+                          if (!window.workngnHasDrafts()) throw Error();
+                          return window.webkit.messageHandlers.workngnSetup.postMessage({action:'open'});
+                        }
+                        return field.value === 'Unsent test draft' && !window.webkit.messageHandlers.workngnOwner;
+                        """
+                        web.callAsyncJavaScript(setup, arguments: ["stage": stage], in: nil, in: .page) { result in
+                            guard case .success(let answer) = result else { exit(5) }
+                            if answer as? Bool != true { poll(); return }
+                            if stage == 0 {
+                                stage = 1
+                                poll()
+                                return
+                            }
+                            try! Data().write(to: home.appendingPathComponent("passed-cancel"))
+                            app.terminate(nil)
+                        }
+                        return
+                    }
+                    if mode == "owner" {
+                        web.callAsyncJavaScript(ownerTest, arguments: ["stage": stage], in: nil, in: .page) { result in
+                            guard case .success(let answer) = result else { exit(4) }
+                            if answer as? Bool != true { poll(); return }
+                            if stage == 0 {
+                                delegate.launch(.connect(home.appendingPathComponent("mock")))
+                            } else if stage == 1 {
+                                delegate.launch(.offline)
+                            } else {
+                                try! Data().write(to: home.appendingPathComponent("passed-owner"))
+                                app.terminate(nil)
+                                return
+                            }
+                            stage += 1
+                            poll()
+                        }
+                        return
+                    }
                     let check = """
                     (async () => {
                       if (!document.querySelector('#nav a[href="#agents"]')) return false;
@@ -73,6 +124,10 @@ struct Smoke {
                     }
                 } else if let stack = root.subviews.first as? NSStackView, let button = stack.views.last as? NSButton {
                     let text = (stack.views.first as? NSTextField)?.stringValue ?? ""
+                    if text.hasPrefix("Connecting") {
+                        poll()
+                        return
+                    }
                     if other.isRunning && text.contains("already open") {
                         lock.fileHandleForWriting.closeFile()
                         other.waitUntilExit()
@@ -94,3 +149,36 @@ struct Smoke {
         withExtendedLifetime(delegate) { app.run() }
     }
 }
+
+private let ownerTest = """
+if (!document.querySelector('#nav a[href="#agents"]')) return false;
+if (location.hash !== '#agents') { location.hash = 'agents'; return false; }
+const setupButton = document.getElementById('desktop-setup');
+if (!setupButton || setupButton.textContent !== (stage === 1 ? 'Manage Codex' : 'Set up Codex')) throw Error();
+const handlers = window.webkit.messageHandlers;
+if (!handlers.workngnSetup) throw Error();
+const snapshot = await fetch('/api/workspace').then(r => r.json());
+if (snapshot.codex.unlocked || sessionStorage.length || localStorage.length) throw Error();
+if (stage !== 1) {
+  if (handlers.workngnOwner || snapshot.codex.enabled) throw Error();
+  return true;
+}
+const call = (path, body = null, workspaceID = snapshot.workspaceID) =>
+  handlers.workngnOwner.postMessage({ path, body: body && JSON.stringify(body), workspaceID });
+const owner = JSON.parse((await call('/api/workspace', null, '')).body);
+if (!owner.codex.unlocked || !owner.codex.ready) throw Error();
+for (const args of [['/api/codex/unlock',{}], ['/api/workspace/items',{},'stale']]) {
+  if (await call(...args).then(() => true, () => false)) throw Error();
+}
+const agent = await call('/api/workspace/agents', {name:'Editor',role:'Reviewer',provider:'codex'});
+const item = await call('/api/workspace/items', {projectID:'P-1',title:'Write a reminder',assigneeID:agent.createdID});
+if (!agent.createdID || !item.createdID) throw Error();
+const path = '/api/workspace/items/' + item.createdID + '/codex';
+const preview = JSON.parse((await call(path, {action:'preview'})).body);
+if (!preview.approval) throw Error();
+const turn = await call(path, {action:'approve', approved:true, approval:preview.approval});
+if (JSON.parse(turn.body).taskResults[0]?.text !== 'Brief text.') throw Error();
+const locked = await fetch('/api/workspace').then(r => r.json());
+if (locked.taskResults[0]?.text) throw Error();
+return true;
+"""

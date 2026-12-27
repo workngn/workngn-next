@@ -66,6 +66,22 @@ async function check(engine, width, tmp, binary) {
     assert.equal(await b.locator(".detail dd").last().textContent(), "You");
     await b.goBack();
     assert.equal(await editor.inputValue(), "Keep this unfinished draft");
+    await b.keyboard.press("Control+k");
+    const search = b.locator("#message-search");
+    await search.fill("Reminder 1");
+    await search.evaluate(el => el.setSelectionRange(2, 5));
+    await a.goBack();
+    await a.locator('.message a[href="#thread/M-1"]').click();
+    await send("Reminder 1 in the thread");
+    await b.locator(".message-hit").filter({ hasText: "in the thread" }).waitFor();
+    assert.deepEqual(await search.evaluate(el => [el.value, el.selectionStart, el.selectionEnd,
+      el === document.activeElement]), ["Reminder 1", 2, 5, true]);
+    await b.keyboard.press("ArrowDown");
+    await b.keyboard.press("Enter");
+    await b.locator('.message[aria-current="location"]').filter({ hasText: "in the thread" }).waitFor();
+    await b.locator(".conversation > .back").click();
+    await b.locator(".message-hit").last().click();
+    assert.equal(await editor.inputValue(), "Keep this unfinished draft");
     assert.deepEqual(errors, []);
     console.log(engine.name(), "two windows passed");
   } finally {

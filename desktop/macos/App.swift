@@ -10,7 +10,22 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     private var input: Pipe?
     private var origin: Origin?
     private var quitting = false
-    private var retryPending = false
+    private var nextLaunch: Launch?
+    private var owner: Owner?
+    private var prompting = false
+    private var returnToAgents = false
+    enum Launch {
+        case offline
+        case connect(URL)
+        case signIn(URL)
+
+        var executable: URL? {
+            switch self {
+            case .offline: return nil
+            case .connect(let url), .signIn(let url): return url
+            }
+        }
+    }
 
     private let home: URL
 
@@ -36,6 +51,8 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         let menu = NSMenu()
         let app = NSMenu()
         menu.addItem(withTitle: "Workngn Next", action: nil, keyEquivalent: "").submenu = app
+        let settings = app.addItem(withTitle: "Codex…", action: #selector(setup), keyEquivalent: ",")
+        settings.target = self
         app.addItem(withTitle: "Hide Workngn Next", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         app.addItem(withTitle: "Quit Workngn Next", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let edit = NSMenu(title: "Edit")
@@ -51,7 +68,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         NSApp.mainMenu = menu
     }
 
-    private func message(_ text: String, retry: Bool = true) {
+    private func message(_ text: String, retry: Bool = true, cancel: Bool = false) {
         let view = NSView(frame: window.contentView!.bounds)
         let label = NSTextField(wrappingLabelWithString: text)
         label.alignment = .center
@@ -62,6 +79,9 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         if retry {
             stack.addArrangedSubview(NSButton(title: "Try again", target: self, action: #selector(start)))
         }
+        if cancel {
+            stack.addArrangedSubview(NSButton(title: "Cancel and reopen offline", target: self, action: #selector(start)))
+        }
         stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stack)
         NSLayoutConstraint.activate([stack.centerXAnchor.constraint(equalTo: view.centerXAnchor),
@@ -70,18 +90,28 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         window.contentView = view
     }
 
-    @objc private func start() {
+    @objc private func start() { launch(.offline) }
+
+    func launch(_ mode: Launch) {
         guard !quitting else { return }
+        message(mode.executable == nil ? "Opening your workspace…" : "Connecting the dedicated Codex profile…",
+                retry: false, cancel: mode.executable != nil)
         if child?.isRunning == true {
-            retryPending = input == nil
+            nextLaunch = mode
+            stop()
             return
         }
-        retryPending = false
-        message("Opening your workspace…", retry: false)
+        nextLaunch = nil
+        stop()
         let process = Process()
         process.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/workngn")
         let data = home.appendingPathComponent("Library/Application Support/workngn-next/personal")
         process.arguments = ["-desktop", "-listen", "127.0.0.1:0", "-data", data.path]
+        if let binary = mode.executable {
+            let profile = home.appendingPathComponent("Library/Application Support/workngn-next/mac-codex")
+            process.arguments! += ["-codex-bin", binary.path, "-codex-home", profile.path]
+            if case .signIn = mode { process.arguments!.append("-codex-login") }
+        }
         process.environment = ["HOME": home.path, "PATH": "/usr/bin:/bin"]
         process.currentDirectoryURL = Bundle.main.bundleURL
         let control = Pipe()
@@ -100,21 +130,40 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         }
         child = process
         input = control
+        if mode.executable != nil {
+            do {
+                owner = try Owner(process: process, input: control.fileHandleForWriting)
+            } catch {
+                stop()
+                message("Could not open a private connection. Try again to reopen offline.")
+                return
+            }
+        }
         DispatchQueue.global().async {
             let line = launchLine(output.fileHandleForReading)
-            DispatchQueue.main.async { self.open(process, line: line) }
+            DispatchQueue.main.async { self.open(process, mode: mode, line: line) }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+        let timeout: Double
+        if case .signIn = mode { timeout = 330 } else { timeout = 30 }
+        DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { [weak self] in
             guard let self, self.child === process, self.origin == nil, self.input != nil, !self.quitting else { return }
             self.stop()
             self.message("The local server took too long to start. Please try again.")
         }
     }
 
-    private func open(_ process: Process, line: String?) {
+    private func open(_ process: Process, mode: Launch, line: String?) {
         guard child === process, input != nil, !quitting else { return }
         guard let origin = Origin(line ?? ""), process.isRunning else {
             stop()
+            if case .connect(let binary) = mode, line == "login-required" {
+                confirmSignIn(binary)
+                return
+            }
+            if mode.executable != nil && line != "busy" {
+                message("Codex could not connect. Check the CLI version and profile. Try again to reopen offline.")
+                return
+            }
             message(line == "busy"
                 ? "This workspace is already open. Close the other Workngn window or local server, then try again."
                 : "Workngn could not open your workspace. Check the data folder and try again.")
@@ -124,14 +173,22 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+        let controller = configuration.userContentController
+        controller.addScriptMessageHandler(self, contentWorld: .page, name: "workngnSetup")
+        if owner != nil {
+            controller.addScriptMessageHandler(self, contentWorld: .page, name: "workngnOwner")
+        }
         let web = WKWebView(frame: window.contentView!.bounds, configuration: configuration)
         web.navigationDelegate = self
         window.contentView = web
-        web.load(URLRequest(url: origin.url))
+        let url = returnToAgents ? URL(string: "#agents", relativeTo: origin.url)!.absoluteURL : origin.url
+        web.load(URLRequest(url: url))
     }
 
     private func stop() {
         origin = nil
+        owner?.invalidate()
+        owner = nil
         input?.fileHandleForWriting.closeFile()
         input = nil
         // Request shutdown by signal too if the child has not responded to EOF.
@@ -145,8 +202,8 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         guard child === process else { return }
         if quitting {
             NSApp.reply(toApplicationShouldTerminate: true)
-        } else if retryPending {
-            start()
+        } else if let nextLaunch {
+            launch(nextLaunch)
         } else if origin != nil {
             stop()
             message("The local server stopped. Reopen the workspace to see your saved work.")
@@ -193,5 +250,117 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         if child?.isRunning == true, let origin { webView.load(URLRequest(url: origin.url)) }
+    }
+}
+
+extension App: WKScriptMessageHandlerWithReply {
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
+                               replyHandler: @escaping (Any?, String?) -> Void) {
+        let source = message.frameInfo.securityOrigin
+        guard let web = message.webView, web === window.contentView, let origin,
+              child?.isRunning == true, origin.permits(web.url), message.frameInfo.isMainFrame,
+              source.protocol == "http", source.host == "127.0.0.1", source.port == origin.url.port else {
+            replyHandler(nil, "This workspace is no longer available.")
+            return
+        }
+        if message.name == "workngnSetup", message.body as? [String: String] == ["action": "open"] {
+            replyHandler(!prompting, nil)
+            setup()
+            return
+        }
+        guard message.name == "workngnOwner", let owner, let operation = OwnerRequest(message.body) else {
+            replyHandler(nil, "Unsupported workspace request.")
+            return
+        }
+        Task {
+            do {
+                let result = try await owner.perform(operation, at: origin)
+                guard owner === self.owner, web === window.contentView, origin.permits(web.url) else {
+                    replyHandler(nil, "The workspace changed.")
+                    return
+                }
+                replyHandler(result, nil)
+            } catch {
+                replyHandler(nil, "Could not confirm the local request. Check the workspace before retrying.")
+            }
+        }
+    }
+
+    @objc private func setup() {
+        guard !prompting, window.attachedSheet == nil, let web = window.contentView as? WKWebView,
+              child?.isRunning == true, origin?.permits(web.url) == true else { return }
+        prompting = true
+        web.evaluateJavaScript("window.workngnHasDrafts?.()") { result, _ in
+            guard self.window.contentView === web else { self.prompting = false; return }
+            self.offerSetup(web, drafts: result as? Bool ?? true)
+        }
+    }
+
+    private func offerSetup(_ web: WKWebView, drafts: Bool) {
+        let alert = NSAlert()
+        let connected = owner != nil
+        alert.messageText = connected ? "Disconnect Codex?" : "Connect a local Codex CLI?"
+        alert.informativeText = (connected
+            ? "Reopen offline. The dedicated sign-in stays on this Mac."
+            : "Use a private Workngn profile on this Mac. Connecting checks ChatGPT sign-in. Each task needs separate approval.")
+            + "\n\n" + (drafts ? "You may have unsaved work. " : "")
+            + "Switching reloads the workspace, discards drafts and stops active runs. Usage already sent may count."
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: connected ? "Disconnect" : "Use ChatGPT app CLI")
+        if !connected { alert.addButton(withTitle: "Choose another…") }
+        alert.beginSheetModal(for: window) { response in
+            guard self.window.contentView === web,
+                  response == .alertSecondButtonReturn || (!connected && response == .alertThirdButtonReturn) else {
+                self.prompting = false
+                return
+            }
+            self.returnToAgents = web.url?.fragment == "agents"
+            if connected {
+                self.prompting = false
+                self.launch(.offline)
+            } else if response == .alertSecondButtonReturn {
+                let path = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
+                self.confirmCLI(URL(fileURLWithPath: path), web: web)
+            } else {
+                let picker = NSOpenPanel()
+                picker.message = "Choose a trusted Codex executable."
+                picker.canChooseDirectories = false
+                picker.beginSheetModal(for: self.window) { choice in
+                    guard choice == .OK, let url = picker.url else { self.prompting = false; return }
+                    self.confirmCLI(url, web: web)
+                }
+            }
+        }
+    }
+
+    private func confirmCLI(_ url: URL, web: WKWebView) {
+        guard window.contentView === web else { prompting = false; return }
+        let binary = url.resolvingSymlinksInPath()
+        let valid = binary.isFileURL && FileManager.default.isExecutableFile(atPath: binary.path)
+            && (try? binary.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+        let alert = NSAlert()
+        alert.messageText = valid ? "Trust this Codex executable?" : "Codex executable unavailable"
+        alert.informativeText = binary.path + "\n\n" + (valid
+            ? "This program will run with your Mac account permissions and can access the dedicated ChatGPT profile. Only continue if you trust this installation."
+            : "Check the installation or choose another executable.")
+        alert.addButton(withTitle: "Cancel")
+        if valid { alert.addButton(withTitle: "Trust and connect") }
+        alert.beginSheetModal(for: window) { choice in
+            self.prompting = false
+            guard valid, self.window.contentView === web, choice == .alertSecondButtonReturn else { return }
+            self.launch(.connect(binary))
+        }
+    }
+
+    private func confirmSignIn(_ binary: URL) {
+        message("Your dedicated profile needs ChatGPT sign-in.", retry: false)
+        let alert = NSAlert()
+        alert.messageText = "Sign in with ChatGPT?"
+        alert.informativeText = "Open your browser for this Mac’s Workngn profile. No task will run."
+        alert.addButton(withTitle: "Reopen offline")
+        alert.addButton(withTitle: "Sign in with ChatGPT")
+        alert.beginSheetModal(for: window) { choice in
+            self.launch(choice == .alertSecondButtonReturn ? .signIn(binary) : .offline)
+        }
     }
 }
