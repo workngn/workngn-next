@@ -205,3 +205,8 @@ aside { overflow-y: auto }
 @media (max-width: 500px) {
   .top .brand span { display: none }
 }
+.top { min-width: 0 }
+@media (min-width: 761px) and (max-width: 890px) {
+  .top #head, .top .project > .icon { display: none }
+  .top .project { padding-inline: 10px }
+}
