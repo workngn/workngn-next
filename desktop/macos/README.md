@@ -28,6 +28,12 @@ The app shares `~/Library/Application Support/workngn-next/personal` with the pe
 
 Each launch starts the bundled helper on a fresh loopback port and obtains its address through a private pipe. WKWebView uses an ephemeral browser store. Main-frame navigation is limited to that local root and its fragment routes. Closing the app closes the server's input pipe, including when the parent process crashes. This is a single-user workspace. Local processes running as your user are trusted.
 
+## Open the workspace in a browser
+
+Choose **File → Open Workspace in Browser…** (Shift-Command-B), then **Open in Browser**. Your default browser opens the same saved workspace at its local home page. The Mac window stays open with its unsent drafts. Edits saved in either window appear in the other. The browser cannot use the Mac app’s Codex connection or view private results.
+
+Keep the app open. Quitting or closing its last window stops the server. Connecting or disconnecting Codex restarts it. After a restart, use the File menu again to open the current address. The command is disabled until the local workspace is ready.
+
 ## Optional Codex text tasks
 
 1. Save or copy your drafts. In **Agents**, choose **Set up Codex**, or use **Workngn Next → Codex…**. Cancel keeps your current window and drafts. Switching modes restarts the local server and discards unsent work.

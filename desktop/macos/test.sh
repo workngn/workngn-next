@@ -40,4 +40,5 @@ run recover
 run cancel
 cp ../../internal/providers/testdata/codex.sh "$home/mock"
 chmod 700 "$home/mock"
+run browser
 run owner

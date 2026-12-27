@@ -29,8 +29,11 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
 
     private let home: URL
 
-    init(home: URL) {
+    private let openBrowser: (URL) -> Bool
+
+    init(home: URL, openBrowser: @escaping (URL) -> Bool) {
         self.home = home
+        self.openBrowser = openBrowser
         super.init()
     }
 
@@ -55,6 +58,9 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         settings.target = self
         app.addItem(withTitle: "Hide Workngn Next", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         app.addItem(withTitle: "Quit Workngn Next", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let file = NSMenu(title: "File")
+        menu.addItem(withTitle: "File", action: nil, keyEquivalent: "").submenu = file
+        file.addItem(withTitle: "Open Workspace in Browser…", action: #selector(openInBrowser), keyEquivalent: "B").target = self
         let edit = NSMenu(title: "Edit")
         menu.addItem(withTitle: "Edit", action: nil, keyEquivalent: "").submenu = edit
         for (title, action, key) in [("Undo", "undo:", "z"), ("Redo", "redo:", "Z"), ("Cut", "cut:", "x"),
@@ -250,6 +256,37 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         if child?.isRunning == true, let origin { webView.load(URLRequest(url: origin.url)) }
+    }
+}
+
+extension App: NSMenuItemValidation {
+    private var browserDestination: URL? {
+        guard !quitting, !prompting, input != nil, child?.isRunning == true,
+              let web = window.contentView as? WKWebView else { return nil }
+        return origin?.browserURL(for: web.url)
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        item.action != #selector(openInBrowser) || (window.attachedSheet == nil && browserDestination != nil)
+    }
+
+    @objc private func openInBrowser() {
+        guard window.attachedSheet == nil, let destination = browserDestination, let process = child else { return }
+        let alert = NSAlert()
+        alert.messageText = "Open this workspace in your default browser?"
+        alert.informativeText = "Both windows share saved work. Unsent drafts stay here. The browser can’t use the Mac app’s Codex connection. Quitting Workngn Next stops the local server."
+        alert.addButton(withTitle: "Open in Browser")
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: window) { choice in
+            guard choice == .alertFirstButtonReturn, self.child === process,
+                  self.browserDestination == destination else { return }
+            if !self.openBrowser(destination) {
+                let problem = NSAlert()
+                problem.messageText = "Couldn’t open your default browser."
+                problem.informativeText = "Check the default browser in System Settings and try again."
+                problem.beginSheetModal(for: self.window)
+            }
+        }
     }
 }
 
