@@ -1,0 +1,224 @@
+// Package publish opens owner-approved GitHub drafts for individual accepted
+// task briefs. The caller authenticates the owner and supplies persisted review
+// data. No path, executable, destination or patch comes from the approval form.
+package publish
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"os"
+	"regexp"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+type Publisher struct {
+	Checkout, Repository, Base string
+	Git, GH, GHConfigDir       string
+}
+
+type Accepted struct{ TicketID, Base, Commit, Patch string }
+
+type Approval struct {
+	Scope    string
+	Approved bool
+}
+
+type Preview struct {
+	Repository  string `json:"repository"`
+	Visibility  string `json:"visibility"`
+	Base        string `json:"base"`
+	BaseSHA     string `json:"baseSHA"`
+	Head        string `json:"head"`
+	Commit      string `json:"commit"`
+	Patch       string `json:"patch"`
+	Title       string `json:"title"`
+	Body        string `json:"body"`
+	Scope       string `json:"scope"`
+	ExistingURL string `json:"existingURL,omitempty"`
+}
+
+// Preview reads GitHub metadata and downloads the selected base. It never
+// pushes the local commit or creates a draft.
+func (p Publisher) Preview(ctx context.Context, a Accepted) (Preview, error) {
+	return p.run(ctx, a, nil)
+}
+
+// Publish repeats all checks. The caller must consume approval once. A fresh
+// preview can safely resume a partial publication on the same branch.
+func (p Publisher) Publish(ctx context.Context, a Accepted, approval Approval) (string, error) {
+	if !approval.Approved || !sha256Hex(approval.Scope) {
+		return "", errApproval
+	}
+	result, err := p.run(ctx, a, &approval)
+	if err != nil {
+		return "", err
+	}
+	return result.ExistingURL, nil
+}
+
+func sha256Hex(s string) bool { return len(s) == 64 && strings.Trim(s, "0123456789abcdef") == "" }
+
+func (p Publisher) run(ctx context.Context, a Accepted, approval *Approval) (Preview, error) {
+	var empty Preview
+	if err := p.validate(a); err != nil {
+		return empty, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	dir, err := os.MkdirTemp("/tmp", "workngn-publish-")
+	if err != nil {
+		return empty, errConfig
+	}
+	defer os.RemoveAll(dir)
+	w := workspace{p, ctx, dir}
+	if _, err = w.git("", "init", "--bare", "--quiet", "--template=", "."); err != nil {
+		return empty, errConfig
+	}
+	if _, err = w.git("", "check-ref-format", "refs/heads/"+p.Base); err != nil {
+		return empty, errConfig
+	}
+	visibility, err := w.visibility()
+	if err != nil {
+		return empty, err
+	}
+	v := Preview{Repository: p.Repository, Visibility: visibility, Base: p.Base, BaseSHA: a.Base, Commit: a.Commit, Patch: a.Patch,
+		Head: "workngn/" + a.TicketID + "-" + a.Commit, Title: "Review task brief " + a.TicketID, Body: "Review the accepted task brief for " + a.TicketID + "."}
+	if v.Head == p.Base {
+		return empty, errConfig
+	}
+	if err = w.verify(a); err != nil {
+		return empty, err
+	}
+	raw, _ := json.Marshal([]any{"workngn-draft-v1", p, v})
+	v.Scope = fmt.Sprintf("%x", sha256.Sum256(raw))
+	if approval != nil && approval.Scope != v.Scope {
+		return empty, errApproval
+	}
+	exists, err := w.refs(v)
+	if err != nil {
+		return empty, err
+	}
+	v.ExistingURL, err = w.lookup(v)
+	if err != nil || (!exists && v.ExistingURL != "") {
+		return empty, errDestination
+	}
+	if approval == nil || v.ExistingURL != "" {
+		return v, nil
+	}
+	if !exists {
+		if _, err = w.git("", "push", "--porcelain", "--no-verify", "--no-follow-tags", w.url(), a.Commit+":refs/heads/"+v.Head); err != nil {
+			return empty, errDelivery
+		}
+	}
+	if ok, err := w.refs(v); err != nil || !ok {
+		return empty, errDelivery
+	}
+	v.ExistingURL, err = w.create(v)
+	if err != nil {
+		return empty, errDelivery
+	}
+	return v, nil
+}
+
+// Rebuild the exact commit in a fresh bare repo from the remote base plus
+// one regular file. Other local objects are never available to git push.
+func (w workspace) verify(a Accepted) error {
+	if _, err := w.git("", "fetch", "--no-tags", "--no-recurse-submodules", "--depth=1", w.url(), "refs/heads/"+w.Base+":refs/heads/base"); err != nil {
+		return errDestination
+	}
+	base, err := w.git("", "rev-parse", "refs/heads/base")
+	if err != nil || strings.TrimSpace(base) != a.Base {
+		return errHistory
+	}
+	commit, err := w.read("commit", a.Commit)
+	if err != nil || !knownMetadata(a, commit) {
+		return errHistory
+	}
+	path := "docs/tasks/" + a.TicketID + ".md"
+	data, err := w.read("blob", a.Commit+":"+path)
+	if err != nil || len(data) == 0 || len(data) > 64<<10 || strings.ContainsRune(data, 0) || !utf8.ValidString(data) {
+		return errHistory
+	}
+	blob, err := w.git(data, "hash-object", "-w", "--stdin")
+	if err != nil {
+		return errHistory
+	}
+	if _, err = w.git("", "read-tree", a.Base); err != nil {
+		return errHistory
+	}
+	if _, err = w.git("", "update-index", "--add", "--cacheinfo", "100644", strings.TrimSpace(blob), path); err != nil {
+		return errHistory
+	}
+	tree, err := w.git("", "write-tree")
+	if err != nil || !strings.HasPrefix(commit, "tree "+tree) {
+		return errHistory
+	}
+	oid, err := w.git(commit, "hash-object", "-w", "-t", "commit", "--stdin")
+	if err != nil || strings.TrimSpace(oid) != a.Commit {
+		return errHistory
+	}
+	parents, err := w.git("", "rev-list", "--parents", a.Base+".."+a.Commit)
+	if err != nil || strings.TrimSpace(parents) != a.Commit+" "+a.Base {
+		return errHistory
+	}
+	patch, err := w.git("", "diff-tree", "--no-commit-id", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color", "--full-index", "--text", "-r", "-p", a.Base, a.Commit, "--")
+	if err != nil || patch != a.Patch || !strings.HasPrefix(patch, "diff --git a/"+path+" b/"+path+"\nnew file mode 100644\n") {
+		return errHistory
+	}
+	return nil
+}
+
+// Missing head is allowed only before pushing. Refuse any competing tip.
+func (w workspace) refs(v Preview) (bool, error) {
+	base, head := "refs/heads/"+v.Base, "refs/heads/"+v.Head
+	lines, err := w.git("", "ls-remote", "--refs", "--heads", w.url(), base, head)
+	if err != nil {
+		return false, errDestination
+	}
+	var found, exists bool
+	for line := range strings.SplitSeq(strings.TrimSpace(lines), "\n") {
+		switch line {
+		case v.BaseSHA + "\t" + base:
+			found = true
+		case v.Commit + "\t" + head:
+			exists = true
+		default:
+			return false, errDestination
+		}
+	}
+	if !found {
+		return false, errDestination
+	}
+	return exists, nil
+}
+
+var stamp = regexp.MustCompile(`^[0-9]{10} [+-][0-9]{4}$`)
+var nonce = regexp.MustCompile(`^[0-9a-f]{16}$`)
+
+// Publishing a commit reveals its headers and message as well as its tree.
+// Accept only the two exact identity and receipt formats used by Workngn.
+func knownMetadata(a Accepted, commit string) bool {
+	header, message, ok := strings.Cut(commit, "\n\n")
+	lines := strings.Split(header, "\n")
+	if !ok || len(lines) != 4 || lines[1] != "parent "+a.Base {
+		return false
+	}
+	identity := "Workngn Demo <demo@workngn.invalid> "
+	if strings.HasSuffix(message, "Source: Codex\n") {
+		identity = "Workngn <workngn@workngn.invalid> "
+		message = strings.TrimSuffix(message, "Source: Codex\n")
+	}
+	for i, prefix := range []string{"author ", "committer "} {
+		date, ok := strings.CutPrefix(lines[i+2], prefix+identity)
+		if !ok || !stamp.MatchString(date) {
+			return false
+		}
+	}
+	rest, ok := strings.CutPrefix(message, "Add task brief for "+a.TicketID+"\n\nBranch: workngn/"+a.TicketID+"-")
+	branchID, receipt, hasReceipt := strings.Cut(rest, "\n")
+	return ok && hasReceipt && nonce.MatchString(branchID) && receipt == fmt.Sprintf("Patch: %x\n", sha256.Sum256([]byte(a.Patch)))
+}
