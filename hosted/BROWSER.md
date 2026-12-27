@@ -22,6 +22,16 @@ As an owner, open **People → View usage**. Use **Refresh usage** to get a new 
 
 The [staging plan](README.md#workspace-usage-and-seats) is optional. Without a configured plan, the summary shows the active count alone. If the workspace is full, a pending invitation can be reviewed and accepted again when a seat opens, provided it has not expired or been revoked. No price, checkout or provider charges are included.
 
+## Triage shared tickets
+
+In **Tickets**, filter by status, priority and assignee. Filters apply together to the loaded workspace. Choose **Clear filters** to see all tickets. Reopen **Tickets** to refresh the list.
+
+Owners and members can open a ticket and choose **Update details**. Assign it to an active owner or member or leave it unassigned. To match a reference to a person, ask them for the reference beside **You** in the same workspace. Assignment references are separate from sign-in details and message author references. An inactive assignment can be kept or cleared. Viewers can inspect tickets and activity.
+
+**Save details** checks the version you opened. If another person saved first, compare the latest saved text and details with your draft, then decide whether to **Save reviewed details**. The same check applies to edits of the ticket text. **Reload ticket** opens the latest saved version.
+
+**Activity** lists changes to assignment, priority and status in save order. Each page shows up to ten entries. **Show more activity** loads the next page. Ticket descriptions and sign-in identities stay out of this list. Older tickets start recording activity after migration.
+
 ## Try two people locally
 
 Use a disposable worker with the [PostgreSQL prerequisites](README.md), Node.js, a resolvable `@playwright/test` package, and its Chromium and WebKit browsers. If the browser cache is under your home directory, set `PLAYWRIGHT_BROWSERS_PATH` to its absolute location first because the database test isolates the home directory. From the repository root run
@@ -38,6 +48,7 @@ The walkthrough configures a two-seat example plan only in its test database. Th
 3. The member replies while keeping a channel draft. Returning members choose an active workspace by name and role. Matching names include a workspace ID to distinguish them.
 4. Both people choose **Make ticket** on the same reply and review the proposed text. The first save creates one ticket. The other person keeps their draft and can open the existing ticket. **Tickets** lists both linked and standalone tickets. **Open conversation** returns to the exact source in the thread.
 5. Both edit the same standalone ticket. Each save requires the version originally read. If a teammate saved first, the editor displays the latest saved text beside the unsaved draft. Compare and adjust the draft before choosing **Save reviewed changes**. The same check applies again on every save.
-6. The owner confirms removal. The member loses the open view and the workspace disappears from the directory. A new invitation as a viewer restores read access only. Both people sign out.
+6. Both people change the same ticket’s details and review a conflict. They combine filters and inspect activity.
+7. The owner confirms removal. The member loses the open view and the workspace disappears from the directory. A new invitation as a viewer restores read access only. They check that a second workspace can reuse the same ticket ID with independent details and history. Both people sign out.
 
 Use the channel selector on narrow screens. Enter sends a message and Shift+Enter adds a line break. Team members are labeled with a short account reference. Only the identity provider can verify who owns an account. Workspace changes, sign-out and reload discard unsaved text.

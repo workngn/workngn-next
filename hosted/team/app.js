@@ -367,17 +367,91 @@ function people() {
   sidebar();
 }
 
-async function tickets() {
-  const items = await list("tickets", space);
-  const collection = node("section");
-  for (const ticket of items.reverse()) {
-    const option = button(undefined, () => readTicket(ticket), "choice");
-    option.append(node("strong", ticket.body.slice(0, 120)),
-      node("small", (ticket.messageID ? "From conversation · " : "") + ticket.id));
-    collection.append(option);
+const statuses = new Map([["backlog", "Backlog"], ["in_progress", "In progress"], ["review", "In review"], ["done", "Done"]]);
+const priorities = new Map([["low", "Low"], ["normal", "Normal"], ["high", "High"], ["urgent", "Urgent"]]);
+
+// Only opaque references scoped to this workspace cross the API. Keep the
+// complete ID for writes and distinguish members who share a short prefix.
+async function assignable() {
+  const members = (await list("members", space)).filter(m => m.role === "member" || m.role === "owner");
+  const prefixes = new Set(), repeated = new Set();
+  for (const { id } of members) {
+    const prefix = id.slice(0, 8);
+    if (prefixes.has(prefix)) repeated.add(prefix);
+    prefixes.add(prefix);
   }
-  if (!items.length) collection.append(node("p", "No tickets yet."));
-  const panel = screen("Tickets", node("h2", "Shared tickets"), collection);
+  const options = new Map([["", "Unassigned"]]);
+  for (const { id, role, self } of members) {
+    const prefix = id.slice(0, 8);
+    const label = role === "owner" ? "Owner" : "Member";
+    options.set(id, (self ? "You" : label) + " " + (repeated.has(prefix) ? id : prefix));
+  }
+  return options;
+}
+
+function assignee(people, id) {
+  return people.get(id) ?? "Inactive " + id.slice(0, 8);
+}
+
+function ticketFacts(ticket, people) {
+  const facts = node("dl", undefined, "ticket-facts");
+  for (const [field, value] of [
+    ["Status", statuses.get(ticket.status)], ["Priority", priorities.get(ticket.priority)],
+    ["Assigned to", assignee(people, ticket.assigneeID)],
+  ]) {
+    const block = node("div");
+    block.append(node("dt", field), node("dd", value));
+    facts.append(block);
+  }
+  return facts;
+}
+
+function ticketSelect(name, caption, choices, value, all = false) {
+  const label = node("label", caption);
+  const select = node("select");
+  select.name = name;
+  if (all) select.add(new Option("All", "*"));
+  for (const [id, text] of choices) select.add(new Option(text, id));
+  if (value !== undefined && choices.has(value)) select.value = value;
+  label.append(select);
+  return label;
+}
+
+async function tickets() {
+  const items = (await list("tickets", space)).reverse();
+  const people = await assignable();
+  for (const { assigneeID } of items) people.set(assigneeID, assignee(people, assigneeID));
+  const collection = node("section");
+  const filters = node("div", undefined, "ticket-filters");
+  filters.append(ticketSelect("status", "Status", statuses, undefined, true),
+    ticketSelect("priority", "Priority", priorities, undefined, true),
+    ticketSelect("assigneeID", "Assigned to", people, undefined, true));
+  const controls = [...filters.querySelectorAll("select")];
+  const total = node("span");
+  total.setAttribute("role", "status");
+  function draw() {
+    const visible = items.filter(t => controls.every(s => s.value === "*" || t[s.name] === s.value));
+    total.textContent = visible.length + " of " + items.length + " tickets";
+    collection.replaceChildren();
+    for (const ticket of visible) {
+      const option = button(undefined, () => readTicket(ticket), "choice");
+      option.append(node("strong", ticket.body.slice(0, 120)),
+        node("small", (ticket.messageID ? "From conversation · " : "") + ticket.id),
+        node("small", [statuses.get(ticket.status), priorities.get(ticket.priority),
+          assignee(people, ticket.assigneeID)].join(" · ")));
+      collection.append(option);
+    }
+    if (!visible.length) collection.append(node("p", items.length ? "No matching tickets." : "No tickets yet."));
+  }
+  filters.onchange = draw;
+  const summary = node("div", undefined, "filter-summary");
+  summary.append(total, button("Clear filters", () => {
+    for (const control of controls) control.value = "*";
+    draw();
+    controls[0].focus();
+  }));
+  draw();
+  const panel = screen("Tickets", node("h2", "Shared tickets"), filters, summary, collection);
   if (membership.role !== "viewer") panel.append(
     form([node("h3", "Create a ticket"), field("ticketID", "Unique ticket ID", 120),
       field("body", "Ticket text", 32768)], "Create ticket", async data => {
@@ -385,6 +459,82 @@ async function tickets() {
       await readTicket({ id: data.ticketID });
     }));
   sidebar();
+}
+
+async function activityPanel(target, current, people) {
+  const section = node("section", undefined, "ticket-activity");
+  section.append(node("h3", "Activity"));
+  const events = node("ol");
+  const next = button("Show more activity", load);
+  section.append(events, next);
+  let after = "";
+  async function load() {
+    const page = await post("tickets/activity", { ...target, after, limit: "10" });
+    if (page.version !== current.version) {
+      section.replaceChildren(node("p", "This ticket changed. Reload it to see the latest activity."));
+      return;
+    }
+    const items = page.events;
+    const firstNew = events.children.length;
+    for (const entry of items) {
+      const line = node("li");
+      const time = node("time", new Date(entry.at).toLocaleString());
+      time.dateTime = entry.at;
+      line.append(time);
+      if (entry.created) line.append(node("strong", "Ticket created"));
+      for (const { field, from, to } of entry.changes) {
+        const label = field === "assigneeID" ? "Assignment" : field === "priority" ? "Priority" : "Status";
+        if (!["assigneeID", "status", "priority"].includes(field)) continue;
+        const value = v => field === "assigneeID" ? assignee(people, v) : (field === "status" ? statuses : priorities).get(v);
+        line.append(node("div", label + " · " + (entry.created ? value(to) : value(from) + " → " + value(to))));
+      }
+      events.append(line);
+    }
+    next.hidden = items.length < 10;
+    if (!events.children.length) section.append(node("p", "No recorded activity yet."));
+    if (after) {
+      const focus = events.children[firstNew] || events.lastElementChild;
+      focus.tabIndex = -1;
+      focus.focus();
+    }
+    if (items.length) after = items.at(-1).id;
+  }
+  await load();
+  return section;
+}
+
+function triage(ticket, current, people, draft) {
+  const target = { workspaceID: space, ticketID: ticket.id };
+  const panel = screen("Update details", node("h2", ticket.id), node("div", current.body, "text"));
+  if (draft) {
+    notice("This ticket changed. Compare your draft with the latest details before saving.", true);
+    panel.append(node("h3", "Latest saved details"), ticketFacts(current, people), node("h3", "Your draft"));
+  }
+  const original = draft || current;
+  const choices = new Map(people);
+  if (!choices.has(current.assigneeID)) choices.set(current.assigneeID, assignee(people, current.assigneeID));
+  if (!choices.has(original.assigneeID)) choices.set(original.assigneeID, "Unavailable · choose again");
+  const editor = form([
+    ticketSelect("status", "Status", statuses, original.status),
+    ticketSelect("priority", "Priority", priorities, original.priority),
+    ticketSelect("assigneeID", "Assigned to", choices, original.assigneeID),
+    node("small", "To identify a teammate, ask for the reference beside You in this workspace."),
+  ], draft ? "Save reviewed details" : "Save details", async data => {
+    if (!people.has(data.assigneeID) && data.assigneeID !== current.assigneeID) {
+      notice("Choose an active member or clear the assignment.", true);
+      return;
+    }
+    try {
+      await post("tickets/triage", { ...target, version: current.version, ...data });
+    } catch (error) {
+      if (error !== 409) throw error;
+      return triage(ticket, await post("tickets/read", target), await assignable(), data);
+    }
+    await readTicket(ticket);
+  });
+  editor.className = "triage";
+  panel.append(editor, button("Cancel", () => readTicket(ticket)));
+  editor.elements.status.focus();
 }
 
 async function makeTicket(msg) {
@@ -415,9 +565,14 @@ async function readTicket(ticket) {
   const target = { workspaceID: space, ticketID: ticket.id };
   const current = await post("tickets/read", target);
   const source = ticket.messageID ? await post("tickets/source", target) : null;
-  const panel = screen("Ticket", node("h2", ticket.id), node("div", current.body, "text"));
+  const people = await assignable();
+  const activity = await activityPanel(target, current, people);
+  const panel = screen("Ticket", node("h2", ticket.id), node("div", current.body, "text"), ticketFacts(current, people));
   if (membership.role !== "viewer") {
-    panel.append(button("Edit ticket", () => editTicket(ticket, current)));
+    const actions = node("div", undefined, "ticket-actions");
+    actions.append(button("Update details", () => triage(ticket, current, people)),
+      button("Edit ticket", () => editTicket(ticket, current, people)));
+    panel.append(actions);
   }
   if (source) {
     const context = node("section");
@@ -427,16 +582,16 @@ async function readTicket(ticket) {
       () => openChannel(source.channel, source.message.id)));
     panel.append(context);
   }
-  panel.append(button("Reload ticket", () => readTicket(ticket)), button("All tickets", tickets));
+  panel.append(activity, button("Reload ticket", () => readTicket(ticket)), button("All tickets", tickets));
   sidebar();
 }
 
-function editTicket(ticket, current, draft = current.body, conflict = false) {
+function editTicket(ticket, current, people, draft = current.body, conflict = false) {
   const target = { workspaceID: space, ticketID: ticket.id };
   const panel = screen("Edit ticket", node("h2", ticket.id));
   if (conflict) {
     notice("This ticket changed. Compare both versions before saving again.", true);
-    panel.append(node("h3", "Latest saved text"), node("div", current.body, "text"));
+    panel.append(node("h3", "Latest saved text"), node("div", current.body, "text"), ticketFacts(current, people));
   }
   const editor = form([field("body", conflict ? "Your draft" : "Ticket text", 32768, draft)],
     conflict ? "Save reviewed changes" : "Save changes", async data => {
@@ -444,7 +599,7 @@ function editTicket(ticket, current, draft = current.body, conflict = false) {
         await post("tickets/edit", { ...target, ...data, version: current.version });
       } catch (error) {
         if (error !== 409) throw error;
-        return editTicket(ticket, await post("tickets/read", target), data.body, true);
+        return editTicket(ticket, await post("tickets/read", target), await assignable(), data.body, true);
       }
       await readTicket(ticket);
     });
