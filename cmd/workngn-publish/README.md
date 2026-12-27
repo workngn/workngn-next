@@ -1,6 +1,10 @@
 # Publish an accepted brief or source change
 
-This command runs separately from the workspace. Use a trusted Mac or Linux computer. You can keep the workspace open for a read-only preview. Stop the workspace before all other commands. Choose an accepted demo or Codex brief, a Codex source edit, or a [Mac handoff of one to eight files](../../desktop/macos/README.md#hand-off-files-to-your-own-tool) accepted in the Git window. The remote base must still equal the parent of the accepted commit. Keep the local review branch and its Git objects.
+This command runs separately from the workspace. Use a trusted Mac or Linux computer. Use `-while-open` to preview a change or check an existing pull request without stopping the workspace. Stop it before commands that save or publish a result. Choose an accepted demo or Codex brief, a single-file Codex source edit, or a [Mac handoff of one to eight files](../../desktop/macos/README.md#hand-off-files-to-your-own-tool) accepted in the Git window. The remote base must still equal the parent of the accepted commit. Keep the local review branch and its Git objects.
+
+**Coordinated Codex edits are preview only.** Use `preview` or `preview -while-open` with the accepted ticket and commit. Keep the Git objects for earlier proposals available. The publisher checks each revision, the ordered file list and the original blobs against the accepted commit and destination base. The preview shows each changed file and unchanged context file in full. Context already exists on the base branch. The commit names every selected file. Keep the preview private.
+
+For these edits the displayed branch, title and body are examples. There is no approval prompt, upload or publication receipt. Draft creation, status and refresh are disabled.
 
 For a Mac file handoff, use the original checkout and keep the handoff folder intact. Find the folder named `handoff-WNG-…` that contains the editable `files` directory. Its parent, which contains `state.json`, is the `-data` directory. The publisher verifies the original task, ordered file selection, committed blobs, review and acceptance records against the exact commit. A standalone `workngn-handoff` folder has no accepted desktop ticket and cannot be published this way.
 
@@ -30,6 +34,27 @@ Run the command above in a separate private terminal. The `-while-open` option r
 
 A new Git ticket save, even on another ticket, can invalidate the preview. A changed file, moved branch or changed destination can also stop it. Check the accepted ticket, original copy and destination, then retry. The preview describes the last verified snapshot. Work can continue changing after it appears.
 
+## Check an existing pull request with the workspace open
+
+In Mac Git Review, choose **View GitHub status…** on the accepted ticket. Or use a private terminal. First read the verified local result offline.
+
+```sh
+/path/to/workngn-publish status -while-open \
+  -repo /path/to/checkout -data /path/to/tickets -ticket WNG-1
+```
+
+The JSON includes the saved receipt and a snapshot fingerprint. Check the pull request URL, base branch and full accepted commit. To contact GitHub, use those exact values and the fingerprint in a separate read.
+
+```sh
+/path/to/workngn-publish refresh -while-open \
+  -repo /path/to/checkout -data /path/to/tickets \
+  -ticket WNG-1 -commit FULL_ACCEPTED_SHA -snapshot SNAPSHOT_FINGERPRINT \
+  -repository OWNER/REPOSITORY -base main \
+  -git /usr/bin/git -gh /path/to/gh -gh-config /path/to/private-gh-config
+```
+
+This result is temporary. The command sends GitHub the repository, pull request number and accepted commit ID. It checks that exact head before and after fetching check runs and commit statuses. A changed head, destination, pull request state during the check, or replaced local record stops the refresh. Start again from the offline lookup. Check counts describe the accepted commit at the displayed time. They do not certify merge eligibility.
+
 ## Other commands
 
 Close the Mac Git window or stop the server using this data folder. Omit `-while-open` and use the same checkout, ticket, commit and destination. Publication requires a fresh preview and your separate approval.
@@ -49,6 +74,6 @@ Restart the workspace with the same checkout and data directory. To see saved Gi
 go run . -repo /path/to/checkout -data /path/to/tickets -receipts
 ```
 
-Open the private link printed in your terminal within five minutes. Keep it private. This session can view saved results for accepted briefs. It cannot view source edits, their publication results or run a provider. For a manual file handoff, reopen the same Mac Git window and select the accepted ticket. For a Codex source edit, omit `-receipts`, [start with Codex](../../docs/codex.md) and use its private terminal link. Viewing a saved result does not start a model request.
+Open the private link printed in your terminal within five minutes. Keep it private. This session can view saved results for accepted briefs. It cannot view source edits, their publication results or run a provider. For a manual file handoff, reopen the same Mac Git window and select the accepted ticket. For a single-file Codex source edit, omit `-receipts`, [start with Codex](../../docs/codex.md) and use its private terminal link. Viewing a saved result does not start a model request.
 
-The ticket shows the last recorded pull request state, check counts, merge commit when available and the time saved. Opening the ticket reads the local file only. To update it, stop the workspace and run the publisher’s `refresh` command before restarting. Unknown checks and zero reported checks do not mean that checks passed.
+The ticket shows the last recorded pull request state, check counts, merge commit when available and the time saved. Opening the ticket reads the local file only. To replace the saved snapshot, stop the workspace and run the publisher’s `refresh` command before restarting. Unknown checks and zero reported checks do not mean that checks passed.

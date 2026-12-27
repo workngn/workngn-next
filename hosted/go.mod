@@ -3,8 +3,11 @@ module github.com/workngn/workngn-next/hosted
 go 1.27.0
 
 require (
+	github.com/coreos/go-oidc/v3 v3.22.0
+	github.com/go-jose/go-jose/v4 v4.1.8
 	github.com/jackc/pgx/v5 v5.14.0
 	github.com/workngn/workngn-next v0.0.0
+	golang.org/x/oauth2 v0.38.0
 )
 
 require (

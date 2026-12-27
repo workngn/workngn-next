@@ -36,6 +36,7 @@ type approval struct {
 }
 
 type pairing struct {
+	accounts map[string]string // immutable after startup; nil only for disposable runs
 	mu       sync.Mutex
 	pending  map[string]*approval
 	proofs   map[[32]byte]approval
@@ -81,7 +82,7 @@ func (p *pairing) decide(ref, alias string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	a := p.pending[ref]
-	if a == nil || !p.now().Before(a.deadline) || (alias != "" && !validAlias.MatchString(alias)) {
+	if a == nil || !p.now().Before(a.deadline) || (alias != "" && (!validAlias.MatchString(alias) || p.accounts != nil && p.accounts[alias] == "")) {
 		return false
 	}
 	select {
@@ -114,6 +115,13 @@ func (p *pairing) verify(ctx context.Context, proof string) (hosteddb.Subject, e
 	delete(p.proofs, key)
 	if !ok || ctx.Err() != nil || !p.now().Before(a.deadline) {
 		return hosteddb.Subject{}, hosted.ErrDenied
+	}
+	if p.accounts != nil {
+		subject := p.accounts[a.alias]
+		if subject == "" {
+			return hosteddb.Subject{}, hosted.ErrDenied
+		}
+		return hosteddb.Subject{Issuer: localIssuer, ID: subject}, nil
 	}
 	return hosteddb.Subject{Issuer: "local.staging", ID: a.alias}, nil
 }

@@ -229,6 +229,8 @@ aside { overflow-y: auto }
 .file-handoff p { margin: 8px 0 }
 .file-handoff pre { unicode-bidi: plaintext; background: #f7f8f9; padding: 12px; border-radius: 8px; margin-top: 6px; color: #282a30; font-size: 13px }
 .file-handoff button { margin: 12px 10px 0 0; white-space: normal }
+.draft-preview .actions { margin: 0 0 12px; justify-content: flex-start }
+.draft-preview .actions button { margin: 0 }
 .edit-files { padding: 0; list-style: none; margin: 14px 0; border: 1px solid var(--border); border-radius: 10px }
 .edit-files li { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between; padding: 10px 14px; font-size: 14px }
 .edit-files li + li { border-top: 1px solid var(--border) }

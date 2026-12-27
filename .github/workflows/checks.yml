@@ -46,10 +46,7 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           prefix="$(brew --prefix)"
-          for formula in postgresql@19 postgresql@18 postgresql@17 postgresql; do
-            bindir="$prefix/opt/$formula/bin"
-            if test -x "$bindir/initdb"; then break; fi
-          done
+          bindir="$prefix/opt/postgresql@19/bin"
           if ! test -x "$bindir/initdb"; then
             brew install postgresql@19
             bindir="$(brew --prefix postgresql@19)/bin"
@@ -89,6 +86,11 @@ jobs:
           grep -q '^--- PASS: TestTeamBrowserWalkthrough ' "$RUNNER_TEMP/team.log"
           go test -race -tags teamsmoke -count=1 -v -run '^TestStageBrowser$' ./cmd/workngn-stage | tee "$RUNNER_TEMP/stage.log"
           grep -q '^--- PASS: TestStageBrowser ' "$RUNNER_TEMP/stage.log"
+          go test -race -tags teamsmoke -count=1 -v -run '^TestLocal(StageBrowser|StorageGates)$' ./cmd/workngn-stage | tee "$RUNNER_TEMP/restart.log"
+          grep -q '^--- PASS: TestLocalStageBrowser ' "$RUNNER_TEMP/restart.log"
+          grep -q '^--- PASS: TestLocalStorageGates ' "$RUNNER_TEMP/restart.log"
+          go test -race -tags teamsmoke -count=1 -v -run '^TestOIDCBrowser$' . | tee "$RUNNER_TEMP/oidc.log"
+          grep -q '^--- PASS: TestOIDCBrowser ' "$RUNNER_TEMP/oidc.log"
 
   hosted:
     name: Hosted ticket storage

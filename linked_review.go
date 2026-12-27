@@ -228,6 +228,9 @@ func (a *app) createLinkedTicket(expected workItem) (string, error) {
 	origin := idx.origin(item, t)
 	t.Origin = &origin
 	if err := a.save(append(slices.Clip(a.tickets), t)); err != nil {
+		if err == errPublishing {
+			return "", err
+		}
 		return "", errors.New("Could not confirm the new Git ticket. Refresh before trying again.")
 	}
 	return t.ID, nil

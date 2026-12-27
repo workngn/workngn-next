@@ -1,14 +1,27 @@
 // Start the actual disposable CLI. Only non-secret comparison references
 // reach the simulated terminal. Never print request or response contents.
-const { spawn } = require("node:child_process");
+const { spawn, spawnSync } = require("node:child_process");
 const { once } = require("node:events");
 const { createInterface } = require("node:readline");
 const tls = require("node:tls");
 const { chromium, webkit } = require("@playwright/test");
 const [bin, pg] = process.argv.slice(2);
-const child = spawn(bin, ["-pg-bin", pg], {env:{PATH:"/usr/bin:/bin",PGHOST:"blocked.invalid"}});
-const finished = once(child,"exit");
-const lines = createInterface({input:child.stdout})[Symbol.asyncIterator]();
+const env={PATH:"/usr/bin:/bin",PGHOST:"blocked.invalid"};
+const local=process.argv[4]==="local";
+let child, finished, lines;
+function launch(...args) {
+  child=spawn(bin,["-pg-bin",pg,...args],{env});
+  finished=once(child,"exit");
+  lines=createInterface({input:child.stdout})[Symbol.asyncIterator]();
+}
+async function stop() {
+  await Promise.all(browsers.splice(0).map(b=>b.close()));
+  if(!child)return;
+  if(child.exitCode===null)child.stdin.end("quit\n");
+  const [status]=await finished;
+  child=null;
+  check(status===0);
+}
 let phase = "startup";
 const check = ok => { if (!ok) throw Error("check failed"); };
 async function waitFor(prefix) {
@@ -40,7 +53,7 @@ async function open(type,width,url){
   await button(page,"Sign in").waitFor();
   return page;
 }
-async function pair(page,account) {
+async function pair(page,account,blocked) {
   phase="compare pairing reference in "+page.viewportSize().width;
   await button(page,"Sign in").press("Enter");
   phase="open pairing dialog "+page.viewportSize().width;
@@ -58,6 +71,10 @@ async function pair(page,account) {
     await dialog.waitFor({state:"detached"});
     return;
   }
+  if(blocked){
+    child.stdin.write("approve "+ref+" "+blocked+"\n");
+    await waitFor("No change.");
+  }
   if(!account){
     child.stdin.write("deny "+ref+"\n");
     phase="close declined prompt";
@@ -71,7 +88,75 @@ async function pair(page,account) {
   await button(page,"Create workspace").waitFor();
   check(await page.evaluate(()=>!localStorage.length&&!sessionStorage.length&&!document.cookie));
 }
+async function restart(workspaceID,owner,root,original) {
+  const dir=root+"/history", archive=root+"/copy", restored=root+"/restored";
+  const admin=(args,ok=true)=>{
+    const result=spawnSync(bin,["-pg-bin",pg,...args],{env,timeout:25000,input:""});
+    check(result.status!==null && (result.status===0)===ok);
+  };
+  phase="create durable ticket";
+  await click(owner,"Tickets");
+  await click(owner,"New ticket");
+  await owner.getByLabel("Unique ticket ID").fill("UX-42");
+  await owner.getByLabel("Ticket text").fill("Verify the schedule.");
+  await click(owner,"Create ticket");
+  await button(owner,"Update details").waitFor();
+  admin(["-local","open","-dir",dir],false);
+  await stop();
+
+  async function reopen(folder){
+    launch("-local","open","-dir",folder);
+    const url=new URL(await waitFor("https://"));
+    check(url.hostname!==original.hostname);
+    const a=await open(chromium,1280,url);
+    const b=await open(webkit,390,url);
+    await pair(a,"alice","unknown");
+    await a.locator("#choices button").press("Enter");
+    await click(a,"Tickets");
+    await a.getByText("UX-42",{exact:true}).first().waitFor();
+    return [a,b];
+  }
+  phase="normal restart";
+  const [a,b]=await reopen(dir);
+  await pair(b,"bob");
+  await b.locator("#choices button").press("Enter");
+  await click(b,"Direct messages");
+  await b.locator(".direct-choices button[data-peer]").press("Enter");
+  await b.locator("#messages").getByText("Yes, from noon.",{exact:true}).waitFor();
+  await stop();
+  phase="backup and suspension";
+  admin(["-local","backup","-dir",dir,"-archive",archive]);
+  admin(["-local","disable","-dir",dir,"-accounts","bob"]);
+  const [,blocked]=await reopen(dir);
+  await pair(blocked,"","bob");
+  await stop();
+  phase="restore requires independent grants";
+  const restore=["-local","restore","-archive",archive];
+  admin([...restore,"-dir",root+"/ownerless","-grants",workspaceID+":bob:member"],false);
+  admin(["-local","open","-dir",root+"/ownerless"],false);
+  admin([...restore,"-dir",restored,"-grants",workspaceID+":alice:owner"]);
+  const [,disabled]=await reopen(restored);
+  await pair(disabled,"","bob");
+  await stop();
+  phase="reconciliation without direct message continuity";
+  const fresh=root+"/reconciled";
+  admin([...restore,"-dir",fresh,"-grants",workspaceID+":alice:owner,"+workspaceID+":bob:member"]);
+  const [,member]=await reopen(fresh);
+  await pair(member,"bob");
+  await member.locator("#choices button").press("Enter");
+  await click(member,"Direct messages");
+  await member.locator(".direct-choices button[data-peer]").press("Enter");
+  await member.getByText("No direct messages yet.",{exact:true}).waitFor();
+  check(!(await member.locator("#messages").textContent()).includes("Thursday"));
+  await stop();
+}
 async function exercise(){
+  const root=process.argv[5];
+  if(local){
+    const result=spawnSync(bin,["-pg-bin",pg,"-local","init","-dir",root+"/history","-accounts","alice,bob"],{env});
+    check(result.status===0);
+    launch("-local","open","-dir",root+"/history");
+  }else launch();
   const fp=(await waitFor("Certificate SHA-256 ")).split(" ").pop();
   const url=new URL(await waitFor("https://"));
   check(/^stage-[a-z0-9]+\.localhost$/.test(url.hostname)&&url.pathname==="/team/"&&!url.search&&!url.hash);
@@ -133,6 +218,7 @@ async function exercise(){
       await p.locator("#messages").getByText(body,{exact:true}).waitFor({timeout:10000});
     }
   }
+  if(local)return restart(workspaceID,owner,root,url);
   phase="runner controls";
   await require("./runner.cjs")({owner,guest,workspaceID,url,fp,button,click,step:value=>{phase=value}});
   phase="session recovery";
@@ -154,9 +240,6 @@ async function exercise(){
  try{ await exercise(); }
  catch(error){console.error("Stopped at",phase,error.name,error.message.match(/net::ERR_[A-Z_]+/)?.[0] || "");process.exitCode=1;}
  finally{
-  await Promise.all(browsers.map(b=>b.close()));
-  if(child.exitCode===null) child.stdin.end("quit\n");
-  const [status]=await finished;
-  if(status!==0){console.error("Service cleanup failed");process.exitCode=1;}
+  try{await stop()}catch{console.error("Service cleanup failed");process.exitCode=1;}
  }
 })();

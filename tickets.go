@@ -110,6 +110,10 @@ func (a *app) create(w http.ResponseWriter, r *http.Request) {
 	item.ID = ticketID(len(a.tickets))
 	err := a.save(append(a.tickets, item))
 	a.mu.Unlock()
+	if err == errPublishing {
+		problem(w, http.StatusConflict, err.Error())
+		return
+	}
 	if err != nil {
 		problem(w, http.StatusInternalServerError, "Could not save the ticket. Check the data folder and refresh before retrying.")
 		return

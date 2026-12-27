@@ -107,7 +107,7 @@ func (r Receipt) valid(id, commit string) bool {
 			return false
 		}
 	}
-	return true
+	return c.Passed+c.Failed+c.Pending+c.Other <= 2000
 }
 
 // ReadReceipt only reads a private regular file and validates the URL, ticket
@@ -177,6 +177,19 @@ func (l *locked) refresh(ctx context.Context, r Receipt) (Receipt, error) {
 	if err := l.Publisher.validate(l.accepted); err != nil {
 		return Receipt{}, err
 	}
+	latest, err := l.Publisher.readStatus(ctx, r)
+	if err != nil {
+		return Receipt{}, err
+	}
+	if err = l.save(latest); err != nil {
+		return Receipt{}, err
+	}
+	return latest, nil
+}
+
+// Only read the exact PR in the verified receipt. Never ask for a new draft,
+// recover a branch or infer a merge from a missing head.
+func (p Publisher) readStatus(ctx context.Context, r Receipt) (Receipt, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	dir, err := os.MkdirTemp("/tmp", "workngn-status-")
@@ -184,25 +197,31 @@ func (l *locked) refresh(ctx context.Context, r Receipt) (Receipt, error) {
 		return Receipt{}, errConfig
 	}
 	defer os.RemoveAll(dir)
-	w := workspace{l.Publisher, ctx, dir}
+	w := workspace{p, ctx, dir}
+	previous := r
 	if err = w.readPR(&r); err != nil {
 		return Receipt{}, err
 	}
+	if previous.State == "merged" && (r.State != "merged" || r.MergeCommit != previous.MergeCommit) {
+		return Receipt{}, errDestination
+	}
+	before := r
 	r.Checks = w.checks(r.Commit)
 	// Recheck after pagination in case the PR changed while collecting checks.
 	if err = w.readPR(&r); err != nil {
 		return Receipt{}, err
 	}
-	r.UpdatedAt = time.Now().UTC()
-	if err = l.save(r); err != nil {
-		return Receipt{}, err
+	if ctx.Err() != nil || r.State != before.State || r.MergeCommit != before.MergeCommit || !r.valid(previous.TicketID, previous.Commit) {
+		return Receipt{}, errDestination
 	}
+	r.UpdatedAt = time.Now().UTC()
 	return r, nil
 }
 
 func (w workspace) readPR(r *Receipt) error {
 	var response struct {
 		pull
+		Draft    *bool
 		Merged   *bool
 		MergeSHA string `json:"merge_commit_sha"`
 	}
@@ -210,19 +229,19 @@ func (w workspace) readPR(r *Receipt) error {
 		return errDestination
 	}
 	p := response.pull
-	if p.URL != r.URL || strconv.Itoa(p.Number) != r.number() || p.Base.Repo.FullName != r.Repository || p.Head.Repo.FullName != r.Repository || p.Head.Ref != r.Head || p.Base.Ref != r.Base || p.Head.SHA != r.Commit || response.Merged == nil {
+	if p.URL != r.URL || strconv.Itoa(p.Number) != r.number() || p.Base.Repo.FullName != r.Repository || p.Head.Repo.FullName != r.Repository || p.Head.Ref != r.Head || p.Base.Ref != r.Base || p.Head.SHA != r.Commit || response.Merged == nil || response.Draft == nil || !sha.MatchString(p.Base.SHA) {
 		return errDestination
 	}
 	r.MergeCommit = ""
 	switch {
-	case *response.Merged && p.State == "closed" && sha.MatchString(response.MergeSHA):
+	case *response.Merged && !*response.Draft && p.State == "closed" && sha.MatchString(response.MergeSHA):
 		r.State = "merged"
 		r.MergeCommit = response.MergeSHA
 	case *response.Merged:
 		return errDestination
 	case p.State == "closed":
 		r.State = "closed"
-	case p.State == "open" && p.Draft:
+	case p.State == "open" && *response.Draft:
 		r.State = "draft"
 	case p.State == "open":
 		r.State = "open"

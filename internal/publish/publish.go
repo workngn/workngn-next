@@ -29,32 +29,48 @@ type Accepted struct {
 	// Populated only from the private desktop acceptance record.
 	manualDir, manualScope string
 	manualFiles            []runner.HandoffFile
+	codexFiles             []runner.EditFile
 }
 
-func (a Accepted) isEdit() bool { return a.Path != "" || a.manualFiles != nil }
+func (a Accepted) isEdit() bool { return a.Path != "" || a.manualFiles != nil || a.codexFiles != nil }
+
+func (a Accepted) selection() []runner.HandoffFile {
+	if a.codexFiles == nil {
+		return a.manualFiles
+	}
+	files := make([]runner.HandoffFile, len(a.codexFiles))
+	for i, f := range a.codexFiles {
+		files[i] = runner.HandoffFile{Path: f.Path, Blob: f.Blob}
+	}
+	return files
+}
 
 func (a Accepted) names() string {
-	if a.manualFiles == nil {
+	files := a.selection()
+	if files == nil {
 		return a.Path
 	}
-	paths := make([]string, len(a.manualFiles))
-	for i, f := range a.manualFiles {
+	paths := make([]string, len(files))
+	for i, f := range files {
 		paths[i] = f.Path
 	}
 	return strings.Join(paths, ", ")
 }
 
 type PublishedFile struct {
-	Path    string `json:"path"`
-	Content string `json:"content"`
+	Unchanged bool   `json:"unchanged,omitempty"`
+	Path      string `json:"path"`
+	Content   string `json:"content"`
 }
 
 type Approval struct {
 	Scope    string
 	Approved bool
+	desktop  *Preview
 }
 
 type Preview struct {
+	Coordinated bool            `json:"coordinated,omitempty"`
 	Files       []PublishedFile `json:"files,omitempty"`
 	Path        string          `json:"path"`
 	Content     string          `json:"content"`
@@ -95,6 +111,9 @@ func sha256Hex(s string) bool { return len(s) == 64 && strings.Trim(s, "01234567
 
 func (p Publisher) run(ctx context.Context, a Accepted, approval *Approval, recheck func(context.Context) error) (Preview, error) {
 	var empty Preview
+	if a.codexFiles != nil && approval != nil {
+		return empty, errCoordinated
+	}
 	if err := p.validate(a); err != nil {
 		return empty, err
 	}
@@ -132,7 +151,11 @@ func (p Publisher) run(ctx context.Context, a Accepted, approval *Approval, rech
 			v.Title = "Review manual source edit " + a.TicketID
 		}
 		v.Body = "Review the accepted change to `" + a.Path + "` for " + a.TicketID + "."
-		if a.manualFiles != nil {
+		if a.codexFiles != nil {
+			v.Coordinated = true
+			v.Title = "Review coordinated Codex edit " + a.TicketID
+		}
+		if a.manualFiles != nil || a.codexFiles != nil {
 			v.Body = "Review the accepted changes for " + a.TicketID + "."
 		}
 	}
@@ -142,8 +165,10 @@ func (p Publisher) run(ctx context.Context, a Accepted, approval *Approval, rech
 	if err = w.verify(a, &v); err != nil {
 		return empty, err
 	}
-	raw, _ := json.Marshal([]any{"workngn-draft-v1", p, v})
-	v.Scope = fmt.Sprintf("%x", sha256.Sum256(raw))
+	if !v.Coordinated {
+		raw, _ := json.Marshal([]any{"workngn-draft-v1", p, v})
+		v.Scope = fmt.Sprintf("%x", sha256.Sum256(raw))
+	}
 	if approval != nil && (!approval.Approved || approval.Scope != v.Scope) {
 		return empty, errApproval
 	}
@@ -157,13 +182,17 @@ func (p Publisher) run(ctx context.Context, a Accepted, approval *Approval, rech
 	}
 	// Destination checks can take time. The workspace lock does not stop an
 	// external editor from changing a handoff after confirmation.
+	supervised := approval != nil && approval.desktop != nil
+	if supervised && v.ExistingURL != approval.desktop.ExistingURL {
+		return empty, errDestination
+	}
 	livePreview := approval == nil && recheck != nil
-	if livePreview {
+	if livePreview || supervised {
 		if current, err := w.lookup(v); err != nil || current != v.ExistingURL {
 			return empty, errDestination
 		}
 	}
-	if livePreview || approval != nil && a.manualFiles != nil && v.ExistingURL == "" {
+	if livePreview || supervised || approval != nil && a.manualFiles != nil && v.ExistingURL == "" {
 		if visibility, err := w.visibility(); err != nil || visibility != v.Visibility {
 			return empty, errDestination
 		}
@@ -192,6 +221,17 @@ func (p Publisher) run(ctx context.Context, a Accepted, approval *Approval, rech
 	if ok, err := w.refs(v); err != nil || !ok {
 		return empty, errDelivery
 	}
+	if supervised {
+		if visibility, err := w.visibility(); err != nil || visibility != v.Visibility {
+			return empty, errDelivery
+		}
+		if existing, err := w.lookup(v); err != nil || existing != "" {
+			return empty, errDelivery
+		}
+		if err := recheck(ctx); err != nil {
+			return empty, errDelivery
+		}
+	}
 	v.ExistingURL, err = w.create(v)
 	if err != nil {
 		return empty, errDelivery
@@ -213,7 +253,7 @@ func (w workspace) verify(a Accepted, v *Preview) error {
 	if err != nil || !knownMetadata(a, commit) {
 		return errHistory
 	}
-	selected := a.manualFiles
+	selected := a.selection()
 	if selected == nil {
 		path := a.Path
 		if !a.isEdit() {
@@ -241,12 +281,15 @@ func (w workspace) verify(a Accepted, v *Preview) error {
 		}
 		id := strings.TrimSpace(blob)
 		if id == file.Blob {
+			if v.Coordinated {
+				v.Files = append(v.Files, PublishedFile{Path: file.Path, Content: data, Unchanged: true})
+			}
 			continue
 		}
 		if _, err = w.git("", "update-index", "--add", "--cacheinfo", "100644", id, file.Path); err != nil {
 			return errHistory
 		}
-		if a.manualFiles != nil {
+		if a.manualFiles != nil || v.Coordinated {
 			v.Files = append(v.Files, PublishedFile{Path: file.Path, Content: data})
 		} else {
 			v.Path, v.Content = file.Path, data

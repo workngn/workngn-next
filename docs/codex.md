@@ -154,7 +154,7 @@ Choose one to four regular, non-executable, tracked `.go`, `.js`, `.ts`, `.tsx` 
 
 One approval sends all selected files in one request. A context file can stay unchanged. Workngn requires an ordered replacement for every selected path, with at most 32 KiB of source in total. It refuses incomplete responses, unexpected paths and entirely unchanged work. Review the whole diff, including tests, before accepting the single commit. A revision sends the previous complete proposal and your feedback for fresh approval. Its diff still compares against the original base.
 
-The separate publisher cannot publish coordinated Codex edits. Keep the local checkout, Git objects and private data together for later review. Back up your project data before upgrading. Older builds cannot open history containing these multi-file tickets.
+After acceptance you can [preview the coordinated edit](../cmd/workngn-publish/README.md) against a GitHub base. The preview shows changed files and unchanged context. Publishing coordinated edits is disabled. Keep the local checkout, Git objects and private data together for later review. Back up your project data before upgrading. Older builds cannot open history containing these multi-file tickets.
 
 ## Stop, recover or disconnect
 

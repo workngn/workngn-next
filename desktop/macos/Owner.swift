@@ -64,6 +64,14 @@ final class Owner {
         session = URLSession(configuration: config, delegate: LocalOnly(), delegateQueue: nil)
     }
 
+    func beginDraft(_ request: DraftRequest, destination: DraftDestination, gh: URL, profile: URL,
+                    channel: DraftChannel, inspect: Bool = false) async -> DraftChannel.Reply? {
+        guard scope == .handoff, process.isRunning, !key.isEmpty, request.workspaceID == workspaceID else { return nil }
+        return await channel.exchange(["Inspect": inspect, "Key": key, "WorkspaceID": request.workspaceID, "TicketID": request.ticketID,
+                                       "Commit": request.commit, "Repository": destination.repository,
+                                       "Base": destination.base, "GH": gh.path, "Profile": profile.path])
+    }
+
     func invalidate() {
         key = ""
         session.invalidateAndCancel()

@@ -231,6 +231,7 @@ async function test(engine, home, binary) {
     await expect(page.locator(".file-handoff .publication")).toHaveCount(0);
     const accepted = await field("commit").textContent();
     assert.notEqual(accepted,reviewed);
+    await expect(page.locator(".draft-preview")).not.toContainText("coordinated edits");
     const draft = page.locator("#draft-preview");
     await draft.evaluate(button => button.click());
     assert.deepEqual(await page.evaluate(() => window.drafts), []);
@@ -250,6 +251,58 @@ async function test(engine, home, binary) {
     await expect(observer.locator("#ticket")).toContainText("Private file handoff");
     await expect(observer.locator("body")).not.toContainText(multi.url);
     await expect(observer.locator("#draft-preview")).toHaveCount(0);
+    await expect(observer.locator("#github-status")).toHaveCount(0);
+    const status = page.locator("#github-status");
+    for (const width of [375, 1040]) {
+      await page.setViewportSize({ width, height: 740 });
+      await status.evaluate(button => button.click());
+      assert.deepEqual(await page.evaluate(() => window.drafts), []);
+      await status.focus();
+      await page.keyboard.press("Enter");
+      await expect(status).toBeDisabled();
+      assert.deepEqual(await page.evaluate(() => window.drafts.splice(0)), [{ workspaceID, ticketID: "WNG-3", action: "status" }]);
+      await page.evaluate(() => window.dismiss(true));
+      await expect(status).toBeFocused();
+      assert(await page.locator(".draft-preview").evaluate(el => el.scrollWidth <= el.clientWidth));
+      if (process.env.WORKNGN_STATUS_SHOTS) await page.screenshot({
+        path: path.join(process.env.WORKNGN_STATUS_SHOTS, width + "-" + engine.name() + ".png"),
+      });
+    }
+    // The native helper can read an existing receipt while the app holds
+    // its directory lock. Simulate a GET-only remote using private files.
+    const publisher = binary + "-publish";
+    const params = ["-while-open", "-repo", repo, "-data", store, "-ticket", multi.ticketID];
+    const lookup = () => JSON.parse(execFileSync(publisher, ["status", ...params], { env, encoding: "utf8" }));
+    const offline = lookup();
+    assert.equal(offline.receipt.commit, accepted);
+    assert.equal(offline.receipt.url, multi.url);
+    const gh = path.join(home, "fake-gh");
+    const config = path.join(home, "private");
+    fs.mkdirSync(config, { mode: 0o700 });
+    const repoInfo = { full_name: multi.repository };
+    fs.writeFileSync(path.join(config, "pull"), JSON.stringify({
+      html_url: multi.url, number: 18, draft: false, merged: true, state: "closed", merge_commit_sha: multi.mergeCommit,
+      head: { repo: repoInfo, ref: multi.head, sha: accepted },
+      base: { repo: repoInfo, ref: multi.base, sha: head.trim() },
+    }));
+    fs.writeFileSync(gh, `#!/bin/sh
+set -eu
+cd "$GH_CONFIG_DIR"
+case "$5 $6" in
+ "GET repos/sample/project/pulls/18") cat pull;;
+ "GET repos/sample/project/commits/${accepted}/check-runs?"*) echo '{"total_count":1,"check_runs":[{"id":1,"head_sha":"${accepted}","status":"completed","conclusion":"success"}]}';;
+ "GET repos/sample/project/commits/${accepted}/status?"*) echo '{"total_count":0,"statuses":[],"sha":"${accepted}"}';;
+ *) exit 1;;
+esac
+`, { mode: 0o700 });
+    const result = execFileSync(publisher, ["refresh", ...params, "-snapshot", offline.snapshot, "-commit", accepted,
+      "-repository", multi.repository, "-base", multi.base, "-gh", gh, "-gh-config", config, "-git", "/usr/bin/git"],
+      { env, encoding: "utf8" });
+    for (const part of ["Temporary GitHub result", multi.url + " merged", accepted, multi.mergeCommit, "1 passed", "UTC"]) {
+      assert(result.includes(part));
+    }
+    assert.deepEqual(lookup(), offline);
+    await expect(saved).toContainText("2 passed");
     assert(!JSON.stringify(await state()).includes(multi.url));
     const summary = "Project ticket WNG-1 · Git review WNG-3 accepted locally. No merge or push.";
     await expect(field("summary")).toHaveText(summary);
@@ -281,6 +334,7 @@ async function test(engine, home, binary) {
   try {
     const binary = path.join(root, "workngn");
     execFileSync("go", ["build", "-o", binary, "."]);
+    execFileSync("go", ["build", "-o", binary + "-publish", "./cmd/workngn-publish"]);
     for (const engine of [chromium, webkit]) await test(engine, path.join(root, engine.name()), binary);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });

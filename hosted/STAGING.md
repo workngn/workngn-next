@@ -1,5 +1,9 @@
 # Try a shared workspace on one Mac
 
+To keep team work across restarts on a Mac, follow the separate
+[local storage guide](LOCAL.md). The default exercise below removes
+its database on exit.
+
 Run this exercise on a trusted development Mac with **invented data only**.
 One operator controls all the disposable identities. Each launch starts
 an empty PostgreSQL cluster and a loopback HTTPS server. Stopping the

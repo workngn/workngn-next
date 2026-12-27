@@ -19,12 +19,18 @@ cp ../../LICENSE "$contents/Resources/"
 cp Info.plist "$contents/"
 (
     cd ../..
-    CGO_ENABLED=0 GOPROXY=off GOTOOLCHAIN=local go build -trimpath -buildvcs=false -o "$contents/Helpers/workngn" .
-    CGO_ENABLED=0 GOPROXY=off GOTOOLCHAIN=local go build -trimpath -buildvcs=false -o "$contents/Helpers/workngn-publish" ./cmd/workngn-publish
+    export CGO_ENABLED=0 GOPROXY=off GOTOOLCHAIN=local
+    tags=""
+    if [ "${WORKNGN_DRAFT_VERIFY:-0}" = 1 ]; then
+        export CGO_ENABLED=1
+        tags=workngn_draft
+    fi
+    go build -tags "$tags" -trimpath -buildvcs=false -o "$contents/Helpers/workngn" .
+    go build -tags "$tags" -trimpath -buildvcs=false -o "$contents/Helpers/workngn-publish" ./cmd/workngn-publish
 )
 xcrun swiftc -target "$(uname -m)-apple-macosx13.0" -O -swift-version 5 \
-    App.swift CodexExecutable.swift Backup.swift Checkout.swift Draft.swift DraftBridge.swift Origin.swift Owner.swift Handoff.swift GitCodex.swift SessionLimit.swift Launcher.swift -o "$contents/MacOS/Workngn"
-codesign --force --sign - "$contents/Helpers/workngn"
-codesign --force --sign - "$contents/Helpers/workngn-publish"
+    App.swift CodexExecutable.swift Backup.swift Checkout.swift DraftBridge.swift Origin.swift Draft.swift DraftChannel.swift Owner.swift Handoff.swift GitCodex.swift SessionLimit.swift Launcher.swift -o "$contents/MacOS/Workngn"
+codesign --force --sign - -i ai.workngn.next.preview.workspace "$contents/Helpers/workngn"
+codesign --force --sign - -i ai.workngn.next.preview.publisher "$contents/Helpers/workngn-publish"
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
