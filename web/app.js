@@ -364,7 +364,7 @@ function element(tag, className, ...children) {
 }
 
 function visibleTicket(t) {
-  if (t.handoff) return { id: t.id, status: t.status, handoff: true, title: "Manual file handoff", description: "" };
+  if (t.handoff) return { id: t.id, status: t.status, handoff: true, review: t.review, title: "Manual file handoff", description: "" };
   if (receiptAccess !== "unlocked") {
     delete t.receipt;
     delete t.receiptInvalid;
@@ -596,11 +596,32 @@ function localRunner(ticket, path) {
   return section;
 }
 
+function projectLinks(ticket) {
+  const review = ticket.review;
+  if (!review || review.ticketID !== ticket.id) return "";
+  const item = element("a", "revision-link", "Project ticket " + review.itemID);
+  item.id = "review-item";
+  item.href = "/workspace/#item/" + encodeURIComponent(review.itemID);
+  const box = element("section", "revisions", item);
+  if (review.threadID) {
+    const thread = element("a", "revision-link", review.replyID ? "View shared reply" : "Original thread");
+    thread.id = "review-thread";
+    thread.href = "/workspace/#thread/" + encodeURIComponent(review.threadID);
+    if (review.replyID) thread.href += "/" + encodeURIComponent(review.replyID) + "/review";
+    box.append(" · ", thread);
+  }
+  if (review.stale) box.append(element("p", "", "The project ticket changed. This review uses the earlier text."));
+  else if (review.summary && !review.handoff && !review.replyID) {
+    box.append(element("p", "", "Open the project ticket to preview a reply for the original thread."));
+  }
+  return box;
+}
+
 function renderTicket(t) {
   const article = $("#ticket");
   if (t.handoff) {
     article.replaceChildren(element("div", "ticket-meta", element("code", "", t.id), badge(t)),
-      element("h1", "", t.title), filePanel(t));
+      element("h1", "", t.title), projectLinks(t), filePanel(t));
     return;
   }
   if (t.edit && !codex.unlocked) {
@@ -611,6 +632,7 @@ function renderTicket(t) {
   const path = t.edit ? t.path : "docs/tasks/" + t.id + ".md";
   article.replaceChildren(element("div", "ticket-meta", element("code", "", t.id), badge(t),
     element("span", "demo", t.provider === "codex" ? "Codex" : "Offline demo")), element("h1", "", t.title));
+  if (t.review) article.append(projectLinks(t));
   if (t.provider === "demo" && t.agentID && t.runID && t.base) {
     article.append(element("dl", "job-details",
       element("dt", "", "Local agent"), element("dd", "", t.agentID),

@@ -89,6 +89,15 @@ function filePanel(ticket) {
       block("commit", "Review commit", data.commit);
       block("patch", "Exact diff", data.patch);
     }
+    const review = data.review;
+    if (data.status === "accepted" && review?.handoff && review.ticketID === ticketID &&
+        review.summary && !review.stale && !review.replyID) {
+      note("The original thread will receive only the reply below. Anyone with workspace access can read it.");
+      block("summary", "Reply to original thread", review.summary);
+      control("share", "Share in thread…", () => send("share", {
+        approved: true, commit: data.commit, patchDigest: data.patchDigest, summary: review.summary
+      }));
+    }
     if (["prepared", "review"].includes(data.status)) {
       control("cancel", "Cancel handoff…", () => send("cancel", { approved: true }));
       control("review", data.patch ? "Review again…" : "Review changes…", () => send("review"), !data.patch);
@@ -133,13 +142,14 @@ function filePanel(ticket) {
         }
         saved(data);
         const index = tickets.findIndex(t => t.id === ticketID);
-        tickets[index] = visibleTicket({ id: ticketID, status: data.status, handoff: true });
+        tickets[index] = visibleTicket({ id: ticketID, status: data.status, handoff: true, review: data.review });
         renderQueue();
         const article = $("#ticket");
         article.replaceChildren(element("div", "ticket-meta", element("code", "", ticketID), badge(tickets[index])),
-          element("h1", "", data.title), panel);
+          element("h1", "", data.title), projectLinks(tickets[index]), panel);
       }
-      if (!opening || document.activeElement === $("main") || document.activeElement === document.body) panel.firstChild.focus();
+      if (action === "share") $("#review-thread")?.focus();
+      else if (!opening || document.activeElement === $("main") || document.activeElement === document.body) panel.firstChild.focus();
     } catch (error) {
       if (active()) {
         clearTimeout(previewTimeout);

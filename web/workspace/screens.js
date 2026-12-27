@@ -1,3 +1,4 @@
+import { reviewPanel } from "./reviews.js";
 import { monitor } from "./task-monitor.js";
 import { matches, ticketControls } from "./triage.js";
 import { taskPanel } from "./tasks.js";
@@ -59,7 +60,8 @@ function messageRow(state, message, inThread, target) {
   const shared = state.checklists?.find(c => c.replyID === message.id);
   const result = state.taskResults?.find(r => r.replyID === message.id);
   const external = state.handoffs?.find(r => r.replyID === message.id);
-  const ticketID = shared?.input.item.id || result?.itemID || external?.itemID;
+  const review = state.reviews?.find(row => row.replyID === message.id);
+  const ticketID = shared?.input.item.id || result?.itemID || external?.itemID || review?.itemID;
   const ticket = state.items.find(item => ticketID ? item.id === ticketID : item.messageID === message.id);
   const count = state.messages.filter(reply => reply.parentID === message.id).length;
   const date = new Date(message.createdAt);
@@ -79,11 +81,11 @@ function messageRow(state, message, inThread, target) {
   </article>`;
 }
 
-export function conversation(state, channel, root, draft, target) {
+export function conversation(state, channel, root, draft, target, fromReview = false) {
   const messages = state.messages.filter(m => m.channelID === channel.id && (m.parentID || "") === (root?.id || ""));
   const label = root ? "Reply in thread" : "Message #" + channel.name;
   return html`<div class="conversation">
-    ${target ? html`<a href="#search/${channel.projectID}" class="back">${icon("back")}Back to results</a>` :
+    ${target && !fromReview ? html`<a href="#search/${channel.projectID}" class="back">${icon("back")}Back to results</a>` :
       root ? html`<a href="#channel/${channel.id}" class="back">${icon("back")}Back to #${channel.name}</a>` : ""}
     <div class="history" role="region" tabindex="0" aria-label="Messages">
       ${root ? html`${messageRow(state, root, true, target)}<h2 class="divider">${messages.length} ${messages.length === 1 ? "reply" : "replies"}</h2>` :
@@ -165,6 +167,7 @@ export function details(state, project, item, board) {
     <h3>Description</h3><p>${item.description || "No description yet."}</p>
     ${source ? html`<h3>Original message</h3><blockquote>${source.body}</blockquote>
       <a class="back" href="#thread/${source.parentID || source.id}">Open thread in #${channel.name} ${icon("arrow")}</a>` : ""}
+    ${reviewPanel(state, item)}
     ${taskPanel(state, item, source)}
     ${handoffPanel(state, item, source)}
     ${source ? checklistPanel(state, item, source) : ""}

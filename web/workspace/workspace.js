@@ -1,3 +1,4 @@
+import { setupReviews } from "./reviews.js";
 import { monitor } from "./task-monitor.js";
 import { setupMessageSearch } from "./message-search.js";
 import { watchWorkspace, updateHistory } from "./live.js";
@@ -77,6 +78,7 @@ const context = {
 const messageSearch = setupMessageSearch(view, context);
 const filters = setupTriage(view, context, ticketResults);
 setupChecklists({ view, modal, context, request, error });
+setupReviews({ view, modal, context, error, drafts });
 setupHandoff({ view, modal, context, request, error, blocked: () => busy });
 const observeTask = setupTasks({ view, modal, context, request, exchange, error, render, blocked: () => busy });
 
@@ -92,7 +94,7 @@ function render(live = false) {
   if (!state) return;
   monitor.reconcile(state);
   if (!live) error();
-  let [page, id, layout] = location.hash.slice(1).split("/");
+  let [page, id, layout, via] = location.hash.slice(1).split("/");
   if (!page || page === "start") {
     page = state.channels.length ? "channel" : "start";
     id = state.channels[0]?.id;
@@ -120,7 +122,7 @@ function render(live = false) {
     heading = root ? "Thread" : "#" + channel.name;
     const target = layout && state.messages.find(m => m.id === layout && m.channelID === channel.id &&
       (m.parentID || "") === (root?.id || ""));
-    body = conversation(state, channel, root, drafts.get(root?.id || channel.id), target);
+    body = conversation(state, channel, root, drafts.get(root?.id || channel.id), target, via === "review");
   } else if (current && page === "search") {
     heading = "Search";
     body = messageSearch(state, current);
@@ -217,8 +219,8 @@ async function save(form) {
     else if (kind === "channel") navigate("#channel/" + created);
     else if (kind === "ticket") navigate("#item/" + created);
     else {
-      if (kind === "message" && route.split("/").length === 3) {
-        window.history.replaceState(null, "", route.slice(0, route.lastIndexOf("/")));
+      if (kind === "message" && route.split("/").length >= 3) {
+        window.history.replaceState(null, "", route.split("/").slice(0, 2).join("/"));
       }
       render();
       $(kind === "message" ? ".composer textarea" : '[data-action="edit"]')?.focus();
