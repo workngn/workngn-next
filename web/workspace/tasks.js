@@ -1,10 +1,10 @@
 import { canRequest as hasRequests, remaining, matchesCount, sessionNote, countHelp } from "./request-limit.js";
-import { monitor } from "./task-monitor.js";
+import { monitor, taskActivity } from "./task-monitor.js";
 import { desktopHandlers } from "./desktop.js";
 import { digest, validatePreview } from "./task-request.js";
 import { html, icon } from "./ui.js";
 import { labels, task, taskHistory, taskThread } from "./task-history.js";
-export { stoppedSelection } from "./task-history.js";
+export { stoppedSelection } from "./task-monitor.js";
 
 export function taskPending() { return Boolean(monitor.pending.size || monitor.held.size || monitor.drafts.size); }
 
@@ -127,8 +127,24 @@ function disclosure(preview, input) {
   </form>`;
 }
 
-export function setupTasks({ view, modal, context, request, exchange, error, render, blocked }) {
+export function setupTasks({ view, agents, navigate, modal, context, request, exchange, error, render, blocked }) {
   let timer;
+  function activityLink(id) {
+    return agents.querySelector('[data-activity-ticket="' + id + '"]');
+  }
+  // A pending marker or an expired preview can change without a workspace
+  // revision. Leave the directory, selection and any edits in place.
+  function updateActivity() {
+    const panel = agents.querySelector(".task-activity");
+    if (agents.hidden || !panel) return;
+    const open = panel.querySelector("details")?.open;
+    const focused = document.activeElement.closest(".run-row")?.dataset.item;
+    panel.outerHTML = taskActivity(context.state);
+    const more = agents.querySelector(".task-activity details");
+    if (more && open) more.open = true;
+    if (focused) activityLink(focused)?.focus({ preventScroll: true });
+  }
+
   function goalRow(id) {
     return view.querySelector('[data-subtask="' + id + '"]');
   }
@@ -170,6 +186,7 @@ export function setupTasks({ view, modal, context, request, exchange, error, ren
       error(item.id + " · Cannot confirm this run. Refresh before trying again. " + err.message);
     } finally {
       monitor.pending.delete(item.id);
+      updateActivity();
     }
   }
 
@@ -271,6 +288,7 @@ export function setupTasks({ view, modal, context, request, exchange, error, ren
       if (!current()) return;
       const selection = { messageIDs: input.Messages.map(m => m.ID), feedback: input.Feedback };
       monitor.keep(context.state, item, preview, selection, () => {
+        updateActivity();
         if (blocked() || document.querySelector("dialog[open]")) return;
         if (view.querySelector(".task")?.dataset.item === item.id || goalRow(item.id)) {
           const focused = document.activeElement.closest("[data-item]")?.dataset.item === item.id;
@@ -298,16 +316,22 @@ export function setupTasks({ view, modal, context, request, exchange, error, ren
     };
   }
 
-  view.addEventListener("click", async event => {
-    const button = event.target.closest("[data-task]");
-    if (!button || blocked()) return;
+  async function handleTask(event) {
+    const directory = event.currentTarget === agents;
+    const button = event.target.closest(directory ? "[data-supervise]" : "[data-task]");
+    if (!button || blocked() || event.currentTarget.hidden || modal.open) return;
     const state = context.state;
+    if (state.reviewAvailable || !state.codex?.unlocked) return;
     const goal = button.closest("[data-goal-task]");
-    const id = (goal || button.closest(".task")).dataset.item;
+    const id = (goal || button.closest(directory ? ".run-row" : ".task")).dataset.item;
     const item = state.items.find(t => t.id === id);
+    if (!item) return;
     const { agent, result, latest, entries, recover } = task(state, item);
     const path = "/api/workspace/items/" + encodeURIComponent(id) + "/codex";
-    const action = button.dataset.task;
+    const action = directory ? button.dataset.supervise : button.dataset.task;
+    if (directory && (!["cancel", "recover"].includes(action) || !latest?.id || latest.id !== button.dataset.result)) {
+      return error("The run changed. Refresh the ticket.");
+    }
     if (action === "history") {
       if (state.reviewAvailable || !state.codex?.unlocked || !entries.length) return;
       function show(before) {
@@ -359,6 +383,7 @@ export function setupTasks({ view, modal, context, request, exchange, error, ren
       const plan = goal && state.plans.find(p => p.tasks.some(task => task.itemID === id));
       const revision = plan ? state.planRevisions[plan.parentID] : undefined;
       if (goal && !revision) return;
+      if (directory) navigate("#item/" + encodeURIComponent(id) + "/task");
       openPreview(item, path, agent, result, thread, draft, action === "recover" && entries.length, revision);
       return;
     }
@@ -374,9 +399,13 @@ export function setupTasks({ view, modal, context, request, exchange, error, ren
         const textDigest = await digest(result.text);
         await context.post(path, { action, approved: true, resultID: result.id, textDigest });
       }
-      focus(id);
+      if (directory) {
+        if (!agents.hidden && document.activeElement === document.body) activityLink(id)?.focus();
+      } else focus(id);
     } catch (err) { error(err.message); }
     finally { button.disabled = false; }
-  });
+  }
+  view.addEventListener("click", handleTask);
+  agents.addEventListener("click", handleTask);
   return observe;
 }

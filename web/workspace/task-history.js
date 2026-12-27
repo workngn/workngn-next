@@ -1,5 +1,5 @@
 import { html } from "./ui.js";
-import { monitor } from "./task-monitor.js";
+import { monitor, stoppedSelection } from "./task-monitor.js";
 import { canRequest as hasRequests } from "./request-limit.js";
 
 export const labels = {
@@ -15,14 +15,6 @@ export function taskThread(state, item) {
 
 function threadBodies(state, item) {
   return new Map(taskThread(state, item).map(m => [m.id, m.body]));
-}
-
-export function stoppedSelection(agent, attempt, result) {
-  if (!agent || attempt?.status !== "failed" || attempt.agentID !== agent.id ||
-      (attempt.previousID || "") !== (result?.id || "") || (result && result.status !== "review")) return;
-  if (result && !attempt.feedback?.trim()) return;
-  if (!result && (attempt.feedback || !attempt.messageIDs?.length)) return;
-  return { messageIDs: attempt.messageIDs || [], feedback: attempt.feedback || "" };
 }
 
 export function task(state, item) {
@@ -42,15 +34,10 @@ export function task(state, item) {
 
   function recover(attempt, thread) {
     if (!prepare || attempt?.itemID !== item.id) return;
-    const selection = stoppedSelection(agent, attempt, result);
-    if (!selection) return;
-    const ids = selection.messageIDs;
-    if (ids.length > 5 || new Set(ids).size !== ids.length) return;
-    if (ids.length) {
+    return stoppedSelection(agent, attempt, result, id => {
       thread ??= threadBodies(state, item);
-      if (!ids.every(id => thread.has(id))) return;
-    }
-    return selection;
+      return thread.has(id);
+    });
   }
   return {
     agent, entries, latest, result, current: decided ? result : latest,
