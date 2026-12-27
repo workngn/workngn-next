@@ -1,4 +1,5 @@
 import { setupReviews } from "./reviews.js";
+import { inbox, inboxGroups } from "./inbox.js";
 import { monitor } from "./task-monitor.js";
 import { setupMessageSearch } from "./message-search.js";
 import { watchWorkspace, updateHistory } from "./live.js";
@@ -59,8 +60,9 @@ async function request(path, payload) {
 
 async function refresh() {
   try {
+    const opening = !state;
     await request("/api/workspace");
-    render();
+    render(false, opening);
   } catch (err) {
     error(err.message);
   }
@@ -90,7 +92,7 @@ watchWorkspace({
   },
 });
 
-function render(live = false) {
+function render(live = false, entering = false) {
   if (!state) return;
   monitor.reconcile(state);
   if (!live) error();
@@ -107,7 +109,8 @@ function render(live = false) {
 
   $("#open-search").hidden = !current || page === "search";
   if (current) $("#open-search").href = "#search/" + current.id;
-  $("#nav").innerHTML = sidebar(state, project, channel, page);
+  const groups = inboxGroups(state);
+  $("#nav").innerHTML = sidebar(state, project, channel, page, groups.count);
   $("#user").textContent = state.user.name;
   view.hidden = page === "agents";
   agents.hidden = !view.hidden;
@@ -115,13 +118,16 @@ function render(live = false) {
   if (page === "agents") {
     heading = "Agents";
     renderAgents(agents, context);
+  } else if (page === "inbox") {
+    heading = "Inbox";
+    body = inbox(groups, id);
   } else if (page === "start") {
     heading = "Get started";
     body = welcome();
   } else if (channel) {
     heading = root ? "Thread" : "#" + channel.name;
     const target = layout && state.messages.find(m => m.id === layout && m.channelID === channel.id &&
-      (m.parentID || "") === (root?.id || ""));
+      ((m.parentID || "") === (root?.id || "") || (via === "review" && m === root)));
     body = conversation(state, channel, root, drafts.get(root?.id || channel.id), target, via === "review");
   } else if (current && page === "search") {
     heading = "Search";
@@ -146,6 +152,14 @@ function render(live = false) {
   if (!live || !updateHistory(view, body)) view.innerHTML = body || "";
   view.scrollTop = scroll;
   if (stopFocused) ($('[data-task="cancel"]') || $("#task-title"))?.focus();
+  if (entering && item && ["task", "handoff", "check", "review"].includes(layout)) {
+    const target = document.getElementById(layout + "-title");
+    if (target) {
+      target.tabIndex = -1;
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: "start" });
+    }
+  }
   const history = $(".history");
   if (history) {
     const target = history.querySelector('[aria-current="location"]');
@@ -287,8 +301,8 @@ function navigate(hash) {
 function routeChanged() {
   drawer(false);
   modal.close();
-  render();
-  if (!$(".message[aria-current]")) ($("#message-search") || $("#heading")).focus();
+  render(false, true);
+  if (!$(".message[aria-current]") && !view.contains(document.activeElement)) ($("#message-search") || $("#heading")).focus();
 }
 window.addEventListener("hashchange", () => {
   if (!takeConnection()) return routeChanged();

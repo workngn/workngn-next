@@ -12,13 +12,16 @@ const agentName = (state, id) => {
   return state.agents.find(agent => agent.id === id)?.name ?? id;
 };
 
-export function sidebar(state, project, channel, page) {
+export function sidebar(state, project, channel, page, inboxCount) {
   const link = (href, symbol, name, active) => html`<a href="${href}" ${active ? 'aria-current=page' : ''}>
     ${icon(symbol)}<span>${name}</span></a>`;
   const section = (name, action, label) => html`<div class="group-title">${name}
     <button class="icon-button" aria-label="${label}" title="${label}" data-action="${action}">${icon("plus")}</button></div>`;
   return html`
-    ${!project ? link("#start", "project", "Get started", page !== "agents") : ""}
+    ${!project ? link("#start", "project", "Get started", page === "start") : ""}
+    <a href="#inbox" ${page === "inbox" ? "aria-current=page" : ""}>
+      ${icon("inbox")}<span>Inbox</span>${inboxCount ? html`<span class="inbox-count">${inboxCount}</span>` : ""}
+    </a>
     ${link("#agents", "agent", "Agents", page === "agents")}
     ${state.codex?.enabled ? html`<p class="codex-state">Codex · ${!state.codex.unlocked ? "Locked" :
       monitor.active(state).size ? "1 active" : state.codex.ready ? "Ready" : "Check sign-in"}</p>` : ""}
