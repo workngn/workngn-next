@@ -302,24 +302,7 @@ async function choose() {
   close.disabled = true;
   screen("Workspaces", node("h2", "Open a shared workspace"), choices,
     form([node("h3", "Have an invitation?"), reference(), field("inviteID", "Invitation ID")],
-      "Review invitation", async data => {
-        const invite = await post("invites/read", data);
-        screen("Invitation", node("h2", invite.name), node("p", "Your role will be " + invite.role + "."),
-          node("small", "Workspace ID · " + data.workspaceID),
-          button("Accept invitation", async () => {
-            // Consume the preview before sending. Even an uncertain response
-            // requires a fresh review and must not leave invitation details up.
-            const stamp = generation;
-            screen("Workspaces", node("p", "Checking invitation…"));
-            try {
-              await post("invites/accept", data);
-              await enterSpace(data.workspaceID);
-            } catch (error) {
-              if (stamp === generation) await choose();
-              throw error;
-            }
-          }, "primary"), button("Back", choose));
-      }),
+      "Review invitation", reviewInvitation),
     button("Request an invitation", requestInvitation),
     form([node("h3", "Start a team"), field("name", "New workspace name", 120)],
       "Create workspace", async data => {
@@ -330,6 +313,56 @@ async function choose() {
     ...(localMac ? [] : [close]));
   showChoices(choices, await directory());
   close.disabled = false;
+}
+
+async function reviewInvitation(data, afterDenial = false) {
+  const stamp = generation;
+  screen("Invitation", node("p", "Checking invitation…"));
+  let invite;
+  try {
+    invite = await post("invites/read", data);
+  } catch (error) {
+    if (stamp !== generation) return;
+    await choose();
+    notice(error === 403 ? "Access denied. Check your account and both IDs, or ask the owner for a new invitation." :
+      "Could not check the invitation. Review it again when you’re connected.", true);
+    return;
+  }
+  // A denial alone says nothing about capacity. Only a fresh, authorized
+  // preview can show that the same invitation was still pending.
+  if (afterDenial) {
+    screen("Invitation", node("h2", "You haven’t joined yet"),
+      node("p", "Your invitation is still pending. The workspace may be full."),
+      node("p", "Ask the owner to check People → View usage. When a seat opens, review this invitation again before it expires."),
+      button("Review invitation again", () => reviewInvitation(data), "primary"),
+      button("Back to workspaces", choose));
+    return;
+  }
+  screen("Invitation", node("h2", invite.name), node("p", "Your role will be " + invite.role + "."),
+    node("small", "Workspace ID · " + data.workspaceID),
+    node("p", "This invitation does not reserve a seat. The workspace checks for room when you accept."),
+    button("Accept invitation", () => acceptInvitation(data), "primary"), button("Back", choose));
+}
+
+async function acceptInvitation(data) {
+  // Consume the preview before sending. Never repeat an uncertain acceptance.
+  const stamp = generation;
+  screen("Workspaces", node("p", "Checking invitation…"));
+  try {
+    await post("invites/accept", data);
+  } catch (error) {
+    if (stamp !== generation) return;
+    if (error === 403) return reviewInvitation(data, true);
+    await choose();
+    notice("Could not confirm whether you joined. Check your workspaces before reviewing the invitation again.", true);
+    return;
+  }
+  try {
+    await enterSpace(data.workspaceID);
+  } catch (error) {
+    if (stamp === generation) await choose();
+    throw error;
+  }
 }
 
 async function list(kind, workspaceID, channelID, after = "", endpoint = "list") {
@@ -735,6 +768,34 @@ function invitationRole() {
   return role;
 }
 
+function invitationSeats() {
+  const panel = node("div", undefined, "invitation-seats");
+  const status = node("div");
+  status.setAttribute("role", "status");
+  panel.append(status, button("Check seats again", check));
+
+  async function check() {
+    const stamp = generation;
+    status.replaceChildren(node("p", "Checking seats…"));
+    try {
+      const {seatAvailable} = await post("workspaces/usage", {workspaceID:space, scope:"seats"});
+      if (typeof seatAvailable !== "boolean") throw Error("Missing seat availability");
+      status.replaceChildren(node("h3", seatAvailable ? "A seat is available" : "New joins blocked"),
+        node("p", seatAvailable ? "Invitations do not reserve seats. The workspace checks again when someone accepts." :
+          "Check People → View usage. When a seat opens, ask the recipient to review the same invitation if it’s still valid."));
+    } catch (error) {
+      if (stamp !== generation) return;
+      if (error === 403) {
+        await choose();
+        throw error;
+      }
+      status.replaceChildren(node("h3", "Could not check seats"),
+        node("p", "Check again before asking someone to join."));
+    }
+  }
+  return {panel, check};
+}
+
 async function reviewRequest({code}) {
   const request = await post("invite-requests/read", {workspaceID:space, code});
   const checked = node("input");
@@ -742,27 +803,32 @@ async function reviewRequest({code}) {
   checked.required = true;
   const compare = node("label", undefined, "compare-reference");
   compare.append(checked, "I compared the reference with the requester through a separate trusted channel.");
+  const seats = invitationSeats();
   screen("Review request", node("h2", membership.name), node("small", "Workspace ID · " + space),
     node("p", "This reference identifies the signed-in account for this request. It does not verify a person’s name."),
     node("strong", "Confirmation reference"), node("code", request.confirmation, "confirmation"),
-    node("small", "Request expires by " + new Date(request.expiresAt).toLocaleString()),
+    node("small", "Request expires by " + new Date(request.expiresAt).toLocaleString()), seats.panel,
     form([compare, invitationRole()], "Confirm invitation", async ({role}) => {
       const stamp = generation;
       screen("Review request", node("p", "Creating invitation…"));
+      let invitation;
       try {
-        showInvitation(await post("invite-requests/confirm", {
+        invitation = await post("invite-requests/confirm", {
           workspaceID:space, code, confirmation:request.confirmation, role
-        }));
+        });
       } catch (error) {
         if (stamp === generation) await people();
         throw error;
       }
+      return showInvitation(invitation);
     }), button("Cancel", people));
+  return seats.check();
 }
 
 function showInvitation(invitation) {
+  const seats = invitationSeats();
   screen("Invitation created", node("h2", "Send both IDs privately"),
-    node("p", "Only the intended recipient can use this invitation. It expires in seven days."),
+    node("p", "Only the intended recipient can use this invitation. It expires in seven days."), seats.panel,
     node("strong", "Workspace ID"), node("code", space), node("strong", "Invitation ID"), node("code", invitation.inviteID),
     button("Revoke invitation", async () => {
       try {
@@ -774,6 +840,7 @@ function showInvitation(invitation) {
       await people();
       notice("Invitation revoked.");
     }, "danger"), button("Back to people", people));
+  return seats.check();
 }
 
 async function ownership(memberID = "") {
@@ -871,7 +938,7 @@ async function people() {
     form([node("h3", "Invite by identity provider"),
       node("small", "Use this option if you already verified the exact provider and recipient IDs."),
       ...recipient(), invitationRole()], "Create invitation", async data => {
-      showInvitation(await post("invites/create", { workspaceID: space, ...data }));
+      return showInvitation(await post("invites/create", { workspaceID: space, ...data }));
     }));
   panel.append(form([node("h3", "Remove a member"), ...recipient()], "Review removal", data => {
     screen("Remove access", node("h2", "Remove this person?"),

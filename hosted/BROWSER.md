@@ -36,6 +36,12 @@ The client keeps drafts, workspace data and the CSRF value in memory. Each prote
 
 Requests expire after at most 15 minutes and end on sign-out. A new request replaces the previous one across all workspaces for that account. Once the owner creates an invitation, the request is spent. The invitation is separate and the owner can revoke it. If you already know the exact verified provider and recipient IDs, **Invite by identity provider** remains available.
 
+### When someone cannot join
+
+**Owners** can check for room while reviewing a request and after creating an invitation. **Check seats again** updates the result without changing the invitation. A full workspace can still issue invitations. Open **People → View usage** to check the limit. Let the recipient know when a seat opens.
+
+**Invitees** can lose the last seat between review and acceptance. If joining fails and the server confirms the invitation is still pending, ask the owner to check for room. Use **Review invitation again** to recheck the workspace and role, then choose **Accept invitation**. If you left the page, enter the same two IDs under **Have an invitation?**. Ask for a new invitation if the old one expired or was revoked. If the result is uncertain, check your workspaces first.
+
 ## Choose a display name
 
 Open **People** in the shared workspace. Everyone, including a viewer, can choose their own name for this workspace. Enter up to 60 characters and choose **Save name**. Save an empty field to clear the name. If another tab saved a change first, compare the saved name with your draft before trying again.
