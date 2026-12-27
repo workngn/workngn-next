@@ -28,15 +28,27 @@ Only completed successful Checks for a main push in this repository can trigger 
 1. At 09:00 inspect the individual channel jobs and compare the full SHA to the intended main revision. A missing run is missing evidence. If Checks were pending, rerun the original job once that exact revision passes. A rerun preserves its date and SHA.
 2. Jobs serialize by channel and SHA. The workflow skips an existing, unexpired candidate of the same name from this workflow. Lookup errors fail the job. Retention is 14 days, subject to repository limits. Expired or removed artifacts can be regenerated. Deduplication lasts only while the artifact is retained. Stable summaries can be refreshed without producing an artifact.
 3. Download the Actions artifact into an empty directory. Expect exactly `source.tar`, `NOTES.md` and `SHA256SUMS`. The tar contains only files from the checked commit under a versioned folder. Local edits and untracked files, including website work, are excluded. Packaging rejects links, submodules, app bundles and files outside the reviewed source type list in [channels.mjs](channels.mjs). Review additions to that list alongside any new file types.
-4. Check the files before extraction. On Linux substitute `sha256sum -c SHA256SUMS` for the first command.
+4. Verify the unpacked handoff offline before opening the notes or extracting the source. Keep the tar intact for verification.
+
+## Verify an unpacked source candidate offline
+
+Use a trusted local checkout at the exact main commit that passed Checks. Supply the full SHA, channel and exact artifact name from the independent run record. The version is the entire artifact name from the table above. Run the trusted verifier from the repository root. Never run a tool from the incoming archive.
+
+For example, for a beta slot on December 28 use the following after substituting the recorded SHA and directory.
 
 ```sh
-shasum -a 256 -c SHA256SUMS
-git get-tar-commit-id < source.tar
-cat NOTES.md
+sha='replace with the checked full commit SHA'
+folder='/absolute/path/to/unpacked-artifact'
+node tools/preview/channels/verify.mjs "$sha" beta "beta-2026-12-28-$sha" "$folder"
 ```
 
-Match the embedded commit to the full SHA in the run and notes. Checksums detect damage. They cannot establish publisher identity. Review the commit and diff separately. Notes summarize the checked tip only.
+For canary use `canary` and `canary-YYYY-MM-DD-FULL_SHA`. For test use `test` and `test-FULL_SHA`. Stable has no source handoff. The directory must contain exactly three ordinary files with no links. Use a private, unchanged directory and keep the verification record outside it.
+
+The verifier checks the channel and Dubai calendar slot and requires local HEAD to match the supplied SHA. It recreates the expected archive, tip notes and canonical checksums from committed files in temporary storage. It compares all three byte for byte without extracting the incoming tar, executing its contents, fetching missing Git objects or consulting GitHub. Replacing a file and rewriting its checksums still fails.
+
+Require exit status zero and `Source-only handoff verified`. Record the version, revision and three displayed SHA-256 digests. Review `NOTES.md` and the full diff separately. Hand over the three unchanged files together for source review only. The notes summarize the checked tip and repeat the build's Checks claim. Offline comparison cannot establish the actual CI result, publisher identity or release approval.
+
+On any mismatch, stop. Check the original run record and local revision, then obtain a fresh copy. Differences in the packaging tool, Git archive format or local Git attributes can also cause a mismatch. Preserve the received files for review instead of regenerating their checksums.
 
 ## Stable and local Mac evidence
 
@@ -53,6 +65,6 @@ For a **local Mac rehearsal only**, follow the [preview build and evidence proce
 Use Node 24.2 or newer with Git, tar and actionlint. The fixtures use disposable Git history, simulated Actions responses and Dubai dates. They need no accounts or network access.
 
 ```sh
-node --test tools/preview/channels/channels.test.mjs
+node --test tools/preview/channels/*.test.mjs
 actionlint .github/workflows/source-candidates.yml
 ```
