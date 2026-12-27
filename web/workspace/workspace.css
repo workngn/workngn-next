@@ -232,3 +232,33 @@ body > dialog .check-form p.cost { color: #713712; background: #fff0e6; padding:
 @media (max-width: 530px) {
   .triage:has(#ticket-reset:not([hidden])) + .ticket-results .board section:not(:has(.ticket)) { display: none }
 }
+
+#open-search { display: inline-grid; place-items: center; margin-left: auto; border-radius: 8px }
+#open-search:hover { background: #f2f3f5 }
+#open-search:not([hidden]) + #refresh { margin-left: 0 }
+.message-search { max-width: 920px; padding: 30px var(--pad); margin: auto }
+.message-search [role=search] { display: grid; grid-template-columns: minmax(0, 1fr) minmax(155px, 26%); gap: 10px }
+.message-search label { position: relative }
+.message-search label .glyph { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); color: var(--muted) }
+.message-search input, .message-search select { width: 100%; height: 46px; font-size: 16px; text-overflow: ellipsis }
+.message-search input { appearance: none; padding-left: 39px }
+#message-keys, .hit-count, .hit-info { font-size: 13px; color: var(--muted) }
+#message-keys { margin-top: 8px }
+.hit-count { margin-top: 26px; padding-bottom: 12px; border-bottom: 1px solid var(--border) }
+.message-hit { display: grid; gap: 7px; padding: 17px 10px; border-bottom: 1px solid var(--border) }
+.message-hit:hover { background: #f7f8fa }
+.hit-info, .hit-info span { display: flex; gap: 8px; align-items: center; flex-wrap: wrap }
+.hit-info strong { font-size: 14px; color: #30333b }
+.hit-info span { gap: 5px; font-weight: 560; color: #7d381e }
+.hit-info .glyph { width: 15px; height: 15px }
+.hit-info time { margin-left: auto }
+.hit-text mark { background: #ffe0c9; color: inherit; border-radius: 3px }
+#more-hits { display: block; margin: 20px auto }
+.message[aria-current] { margin-inline: -10px; padding-inline: 10px; background: #fff3eb; border-radius: 10px; box-shadow: inset 3px 0 var(--accent) }
+@media (max-width: 580px) {
+  .message-search { padding-top: 19px }
+  .message-search [role=search] { grid-template-columns: minmax(0, 1fr) }
+  #message-keys { display: none }
+  .hit-info time { width: 100%; margin: 0 }
+  .message-hit { padding-inline: 0 }
+}

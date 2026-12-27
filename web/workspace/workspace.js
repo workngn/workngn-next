@@ -1,3 +1,4 @@
+import { setupMessageSearch } from "./message-search.js";
 import { watchWorkspace, updateHistory } from "./live.js";
 import { setupTriage } from "./triage.js";
 import { desktopHandlers, hasDrafts } from "./desktop.js";
@@ -70,6 +71,7 @@ const context = {
   },
 };
 
+const messageSearch = setupMessageSearch(view, context);
 const filters = setupTriage(view, context, ticketResults);
 setupChecklists({ view, modal, context, request, error });
 const observeTask = setupTasks({ view, modal, context, request, exchange, error, render, blocked: () => busy });
@@ -93,9 +95,11 @@ function render(live = false) {
   const root = page === "thread" && state.messages.find(m => m.id === id && !m.parentID);
   const channel = state.channels.find(c => c.id === (page === "channel" ? id : root?.channelID));
   const item = page === "item" && state.items.find(t => t.id === id);
-  const current = state.projects.find(p => p.id === (page === "project" ? id : item?.projectID || channel?.projectID));
+  const current = state.projects.find(p => p.id === (page === "project" || page === "search" ? id : item?.projectID || channel?.projectID));
   project = current || state.projects.find(p => p.id === project?.id) || state.projects[0];
 
+  $("#open-search").hidden = !current || page === "search";
+  if (current) $("#open-search").href = "#search/" + current.id;
   $("#nav").innerHTML = sidebar(state, project, channel, page);
   $("#user").textContent = state.user.name;
   view.hidden = page === "agents";
@@ -109,7 +113,12 @@ function render(live = false) {
     body = welcome();
   } else if (channel) {
     heading = root ? "Thread" : "#" + channel.name;
-    body = conversation(state, channel, root, drafts.get(root?.id || channel.id));
+    const target = layout && state.messages.find(m => m.id === layout && m.channelID === channel.id &&
+      (m.parentID || "") === (root?.id || ""));
+    body = conversation(state, channel, root, drafts.get(root?.id || channel.id), target);
+  } else if (current && page === "search") {
+    heading = "Search";
+    body = messageSearch(state, current);
   } else if (current && page === "project") {
     if (layout) board = layout === "board";
     heading = "Tickets";
@@ -131,7 +140,13 @@ function render(live = false) {
   view.scrollTop = scroll;
   if (stopFocused) ($('[data-task="cancel"]') || $("#task-title"))?.focus();
   const history = $(".history");
-  if (history) history.scrollTop = history.scrollHeight;
+  if (history) {
+    const target = history.querySelector('[aria-current="location"]');
+    if (!live && target) {
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: target.offsetHeight > history.clientHeight ? "start" : "center" });
+    } else history.scrollTop = history.scrollHeight;
+  }
   const starter = $(".welcome input");
   if (starter) starter.value = drafts.get("project") || "";
   observeTask();
@@ -197,6 +212,9 @@ async function save(form) {
     else if (kind === "channel") navigate("#channel/" + created);
     else if (kind === "ticket") navigate("#item/" + created);
     else {
+      if (kind === "message" && route.split("/").length === 3) {
+        window.history.replaceState(null, "", route.slice(0, route.lastIndexOf("/")));
+      }
       render();
       $(kind === "message" ? ".composer textarea" : '[data-action="edit"]')?.focus();
     }
@@ -208,6 +226,7 @@ async function save(form) {
 }
 
 $("#menu").innerHTML = icon("menu");
+$("#open-search").innerHTML = icon("search");
 $("#refresh").innerHTML = icon("refresh");
 $("#menu").onclick = () => drawer(true);
 $("#shade").onclick = $("#close-nav").onclick = () => drawer(false);
@@ -238,6 +257,13 @@ view.addEventListener("input", event => {
   if (form) drafts.set(form.dataset.id || form.dataset.kind, event.target.value);
 });
 document.addEventListener("keydown", event => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k" && !event.altKey && !event.shiftKey &&
+      !event.isComposing && project && !$("dialog[open]")) {
+    event.preventDefault();
+    navigate("#search/" + project.id);
+    $("#message-search")?.select();
+    return;
+  }
   if (event.key === "Escape" && !$("#shade").hidden) drawer(false);
   if (event.key === "Enter" && !event.shiftKey && !event.isComposing && event.target.matches(".composer textarea")) {
     event.preventDefault();
@@ -255,7 +281,7 @@ function routeChanged() {
   drawer(false);
   modal.close();
   render();
-  $("#heading").focus();
+  if (!$(".message[aria-current]")) ($("#message-search") || $("#heading")).focus();
 }
 window.addEventListener("hashchange", () => {
   if (!takeConnection()) return routeChanged();
