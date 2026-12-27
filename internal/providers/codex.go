@@ -47,8 +47,12 @@ type Preview struct {
 
 // Consent must be consumed once by the server following an explicit owner action.
 type Consent struct {
-	Scope    string
-	Approved bool
+	ExpiresAt time.Time
+	// OnDispatch runs once after the complete turn request is written, even
+	// when cancellation or an uncertain response follows.
+	OnDispatch func() `json:"-"`
+	Scope      string
+	Approved   bool
 }
 
 func digest(fields ...any) string {
@@ -271,8 +275,11 @@ func (c Codex) generate(ctx context.Context, b request, consent Consent) (string
 	if err = s.account(); err != nil {
 		return "", s.failure(err)
 	}
+	if s.ctx.Err() != nil || (!consent.ExpiresAt.IsZero() && !time.Now().Before(consent.ExpiresAt)) {
+		return "", errConsent
+	}
 	s.rpc.pinned = true
-	answer, err := s.turn(id, p, b.edit != nil)
+	answer, err := s.turn(id, p, b.edit != nil, consent.OnDispatch)
 	if err != nil {
 		return "", s.failure(err)
 	}
@@ -285,14 +292,14 @@ func (c Codex) generate(ctx context.Context, b request, consent Consent) (string
 	return answer, nil
 }
 
-func (s *session) turn(id string, p Preview, editing bool) (string, error) {
+func (s *session) turn(id string, p Preview, editing bool, onDispatch func()) (string, error) {
 	type turn struct {
 		ID, Status string
 		Error      any
 	}
 	var start struct{ Turn turn }
 	input := []object{{"type": "text", "text": p.Prompt}}
-	if err := s.rpc.call("turn/start", object{"threadId": id, "model": p.Model, "input": input, "environments": []any{}}, &start); err != nil {
+	if err := s.rpc.callWithDispatch("turn/start", object{"threadId": id, "model": p.Model, "input": input, "environments": []any{}}, &start, onDispatch); err != nil {
 		return "", err
 	}
 	if start.Turn.ID == "" || start.Turn.Status != "inProgress" {

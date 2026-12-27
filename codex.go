@@ -18,16 +18,19 @@ import (
 )
 
 type readiness struct {
-	Enabled  bool   `json:"enabled"`
-	Unlocked bool   `json:"unlocked"`
-	Ready    bool   `json:"ready"`
-	Version  string `json:"version"`
-	Account  string `json:"account"`
-	Plan     string `json:"plan"`
-	Message  string `json:"message"`
+	RequestLimit      int    `json:"requestLimit,omitempty"`
+	RemainingRequests *int   `json:"remainingRequests,omitempty"`
+	Enabled           bool   `json:"enabled"`
+	Unlocked          bool   `json:"unlocked"`
+	Ready             bool   `json:"ready"`
+	Version           string `json:"version"`
+	Account           string `json:"account"`
+	Plan              string `json:"plan"`
+	Message           string `json:"message"`
 }
 
 type codexConnection struct {
+	requests        sessionRequests
 	cli             providers.Codex
 	binary, profile os.FileInfo
 	// All mutable fields use app.mu except pending, serialized by app.worker.
@@ -256,6 +259,9 @@ func (a *app) preview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.codex.pending = nil
+	if !a.allowRequest(w) {
+		return
+	}
 	if !a.codex.unchanged() {
 		problem(w, 409, "The Codex executable or profile changed. Restart Workngn.")
 		return
@@ -291,6 +297,7 @@ func (a *app) preview(w http.ResponseWriter, r *http.Request) {
 	if t.Edit {
 		response["source"] = input
 	}
+	a.codex.requests.disclose(response)
 	writeJSON(w, 200, response)
 }
 
@@ -302,6 +309,9 @@ type confirmation struct {
 func (a *app) runCodex(w http.ResponseWriter, r *http.Request, i int, t ticket, in confirmation) {
 	p := a.codex.pending
 	a.codex.pending = nil // never replay, even on failure or uncertain delivery
+	if !a.allowRequest(w) {
+		return
+	}
 	if p == nil || !in.Approved || p.id != in.Approval || p.workspace != a.workspaceID || p.ticket != t || !time.Now().Before(p.expires) {
 		problem(w, 409, "Preview this ticket again before approving a Codex request.")
 		return
@@ -339,7 +349,7 @@ func (a *app) runCodex(w http.ResponseWriter, r *http.Request, i int, t ticket, 
 		return
 	}
 	var text string
-	consent := providers.Consent{Scope: p.scope, Approved: true}
+	consent := a.requestConsent(p.scope, p.expires)
 	if t.Edit {
 		text, err = a.codex.cli.GenerateEdit(ctx, t.editRequest(input), consent)
 	} else {

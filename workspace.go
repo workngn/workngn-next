@@ -151,6 +151,7 @@ func (a *app) writeWorkspace(w http.ResponseWriter, r *http.Request, data worksp
 	if owner {
 		a.mu.RLock()
 		codex["ready"] = a.codex.status.Ready
+		a.codex.requests.disclose(codex)
 		a.mu.RUnlock()
 		codex["unlocked"] = true
 	} else {
