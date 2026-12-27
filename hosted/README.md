@@ -17,14 +17,25 @@ go test -race -count=1 -v ./...
 
 Run these checks separately from the root module. Missing tools fail the test. No database service, URL, password or shared cluster is required. The tests initialize a new cluster in a private temporary directory, disable TCP, restrict the Unix socket to the current user and stop the cluster on cleanup. Use only a trusted single-user worker because the disposable fixture uses local trust authentication.
 
-## What the rehearsal proves
+## Database roles and migration
 
-1. Apply [migration 001](migrations/001_tickets.sql) in one transaction on an empty database. Seed invented users and create a ticket through the adapter.
-2. Back up the schema and data in custom format, excluding session rows. Exercise ticket create, edit and read, including two tenants using the same ticket ID, overlapping requests, rollback on a failed commit and revocation while a request waits for a row lock.
-3. Restore the snapshot to a different database in the disposable cluster. Confirm that the previous session cannot read the restored ticket. Issue fresh fixture sessions, verify the saved text and repeat the access checks.
+The disposable cluster gives a non-superuser migration owner a new database. The owner applies [001](migrations/001_tickets.sql) and [002](migrations/002_runtime.sql) together. The second migration invalidates legacy sessions. The cluster administrator creates the following two separate group roles before migration. Both are non-login roles with no administrative powers.
 
-## Integration boundaries
+- `workngn_identity` can issue a session after trusted verification. Its login has no ticket access.
+- `workngn_runtime` can read and create tickets and update their body, subject to PostgreSQL row policies. It can resolve the current session, check membership, create a workspace for that session and revoke the session. It cannot list sessions, change membership directly, alter a ticket's workspace or issue sessions.
 
-Only a trusted server may select a session row from verified sign-in. Never take that reference directly from a request body or treat a workspace ID as authentication. Each operation calls the workspace policy inside a new read-committed transaction and holds session and membership locks through commit. Every ticket lookup and mutation uses both workspace and ticket ID. Concurrent edits serialize and the last committed text wins. Callers must reconcile an uncertain commit before retrying a write.
+Neither login may own the schema, inherit the other role or bypass row security. The setup uses separate identity, runtime and migration pools. Tests also check direct SQL grants independently of the Go policy.
 
-The fixture uses an administrative database role. Policy enforcement here belongs to the adapter. Before deployment, define restricted database roles, authenticate requests, protect backups, reconcile membership changes made after a backup and test recovery on independent infrastructure. Excluding sessions forces fresh sign-in but cannot recover a role revocation made after the backup. No billing, agent execution, publishing or live service is enabled.
+## Staging request flow
+
+1. A trusted server calls `Issuer.SignIn` with evidence validated by its configured verifier. The verifier must check issuer, signature, audience, expiry and replay protection. Only the issuer and subject pair identifies a user. The test verifier recognizes invented identities only. No real verifier, browser callback or deployment is included.
+2. A future HTTPS handler sets the returned host-only, secure, HTTP-only, strict SameSite cookie. It returns the separate request value to same-origin code with caching disabled. Keep this value in memory. Never log either value or put them in URLs. The database stores a digest of the pair. Sessions last at most one hour.
+3. Call `Gate.Resolve` on every same-origin HTTPS POST, including reads. Configure the exact trusted host and require the separate value in `X-Workngn-CSRF`. The resulting reference grants nothing on its own. Store methods bind it to one transaction, resolve current server records and hold row locks across the operation. The database enforces membership and ticket scope as well as the Go checks.
+4. `CreateWorkspace` creates a new workspace and its initial owner together. Only the display name comes from the client. Equal names produce separate tenants. Ticket keys always include the workspace. Concurrent edits serialize and the last committed text wins. Reconcile uncertain commits before retrying.
+5. On sign-out, call `Store.SignOut` to invalidate the server session before clearing both browser values. If a reload loses the in-memory request value, return to verified sign-in and replace the cookie and request value together. A cookie alone cannot resume access. The abandoned pair expires at its original deadline. There is no recovery from local storage or an unverified client claim.
+
+## Recovery rehearsal and limits
+
+The rehearsal creates a ticket and backs up the database without session or membership rows. It revokes a membership after the backup, restores into a different database and checks that old sessions and fresh sessions both lack access. The test then imports a separate synthetic list of current memberships. The revoked user stays locked out. Both databases exercise overlapping ticket numbers, concurrent reads and writes, pending revocations and rollback at commit.
+
+Keep deployment disabled. Real recovery needs an independent, authenticated membership source, reconciliation of identity changes and protected backups. When current access cannot be established, keep restored tickets unavailable. A production service also needs sign-in integration, abuse controls, session lifecycle handling and independent recovery infrastructure. There is no billing, runner enrollment or publishing authority here.

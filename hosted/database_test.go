@@ -50,9 +50,9 @@ func tool(t *testing.T, name string, args ...string) {
 	}
 }
 
-func pool(t *testing.T, dir, db string) *pgxpool.Pool {
+func pool(t *testing.T, dir, db, role string) *pgxpool.Pool {
 	t.Helper()
-	cfg, err := pgxpool.ParseConfig("host=" + dir + " port=5432 dbname=" + db + " user=fixture sslmode=disable")
+	cfg, err := pgxpool.ParseConfig("host=" + dir + " port=5432 dbname=" + db + " user=" + role + " sslmode=disable")
 	if err != nil {
 		t.Fatal(err)
 	}
