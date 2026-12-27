@@ -49,7 +49,7 @@ Quit the Mac app or press Ctrl+C in the browser server’s terminal to stop. Aft
 
 Use `-data "/absolute/path/to/private-folder"` to choose a different folder. Keep it outside the application and any repository. Stop the app before copying the whole folder to a private backup. To test a restore, copy the backup into a fresh private folder, preserve owner-only file permissions and launch with `-data` pointing to the copy. Check the project, conversation, ticket link and agent assignment before replacing existing data. Never combine two workspace files. If the app detects an outside change, stop and inspect both copies before continuing.
 
-Back up the data **before** changing builds. Newer workspaces can contain checklist, manual handoff and Codex result history that older builds cannot open. To roll back, use the older build with a separate copy of its matching pre-update backup. Keep the newer data so you do not lose later work. Back up the data folder separately from the dedicated Codex profile.
+Back up the data **before** changing builds. Test the restore on a disposable copy. Older builds may reject the `ticketActivity` field or newer checklist, manual handoff and Codex result history. Existing tickets start recording changes to assignee, status and priority after the update. Earlier changes are unknown. To roll back, use the older build with a separate copy of its matching pre-update backup. Keep the newer data so you do not lose later work. Back up the data folder separately from the dedicated Codex profile.
 
 ## Shared workspace staging test
 
