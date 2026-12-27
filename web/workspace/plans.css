@@ -32,3 +32,25 @@
   .triage:has(#ticket-readiness) label:first-child { grid-column: 1 / -1 }
   .list .task-links { padding-left: 0 }
 }
+
+.toolbar { flex-wrap: wrap }
+.goals { max-width: 980px; overflow-wrap: anywhere; font-size: 14px; line-height: 1.5 }
+.goals p, .goals li { color: var(--muted) }
+.goals section { margin-block: 24px 34px }
+.goals header, .goal-actions { display: flex; align-items: center; gap: 6px 14px; flex-wrap: wrap }
+.goals h2 { margin-right: auto; font-size: 18px }
+.goals a { display: inline-block; padding-block: 4px; text-decoration: underline; text-underline-offset: 3px }
+.goals strong a, .goals h2 a { text-decoration: none; color: #212328 }
+.goals a:hover { text-decoration: underline }
+.goals progress { display: block; width: 100%; height: 7px; accent-color: #338765; margin: 6px 0 10px }
+.goals ul { list-style: none; padding: 0 }
+.goals li { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 6px 14px; padding-block: 12px; border-bottom: 1px solid var(--border) }
+.goals li > div:not(.goal-actions) { display: grid; justify-items: start; align-content: start; gap: 4px }
+.goals b { color: #854414; font-weight: 560 }
+.goals .goal-ready, .goal-actions { color: #19634e; font-weight: 600 }
+.goals li span a, .goals li b a { margin-right: 6px }
+.goal-actions { grid-column: 1 / -1 }
+@media (max-width: 640px) {
+  .goals li { grid-template-columns: minmax(0, 1fr) }
+  .goals li > div:nth-child(2) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px }
+}

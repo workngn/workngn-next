@@ -1,0 +1,49 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { goals } = require("../workspace/goals.js");
+const { inboxGroups } = require("../workspace/inbox.js");
+const { taskIndex } = require("../workspace/readiness.js");
+
+function fixture() {
+  const items = ["Goal", "Draft", "Publish", "Other", "Proof", "Private", "Secret"].map((title, i) => ({
+    title, id: "WNG-" + (i+1), projectID: i < 5 ? "P-1" : "P-2", status: "backlog", assigneeID: "A-1",
+  }));
+  return { items, projects: [{id:"P-1"}, {id:"P-2"}], agents: [{id:"A-1",name:"<Editor>"}],
+    plans: [
+      {parentID:"WNG-1",tasks:[{itemID:"WNG-2",dependsOn:[]},{itemID:"WNG-3",dependsOn:["WNG-2"]}]},
+      {parentID:"WNG-4",tasks:[{itemID:"WNG-5",dependsOn:[]}]},
+      {parentID:"WNG-6",tasks:[{itemID:"WNG-7",dependsOn:[]}]},
+    ] };
+}
+const render = state => String(goals(state, "P-1", taskIndex(state), inboxGroups(state)));
+
+test("goals flag overlapping work by agent ID across plans only within this project", () => {
+  const s = fixture();
+  const first = render(s);
+  assert.match(first, /2 ready tasks/);
+  assert.match(first, /2 ready · 1 waiting · 0 done · 0 to review/);
+  assert.match(first, /Waiting on/);
+  assert.match(first, /&lt;Editor&gt;/);
+  assert.doesNotMatch(first, /Private|Secret|WNG-7/);
+  s.agents.push({id:"A-2", name:"<Editor>"});
+  s.items[4].assigneeID = "A-2";
+  assert.doesNotMatch(render(s), /2 ready tasks/);
+  s.items[1].status = s.items[2].status = "done";
+  assert.match(render(s), /2 of 2 done/);
+  s.items[0].status = "done";
+  s.items[1].status = "backlog";
+  assert.match(render(s), /Recheck dependencies/);
+  assert.match(render(s), /Goal marked done/);
+});
+
+test("review and stopped actions link to tickets without exposing task data", () => {
+  const s = fixture();
+  s.taskResults = [{itemID:"WNG-2",status:"review",text:"Never render me"},
+    {itemID:"WNG-5",status:"failed",log:"Internal log"}];
+  const body = render(s);
+  assert.match(body, /#item\/WNG-2\/task/);
+  assert.match(body, /Owner access required/);
+  assert.match(body, /1 to review/);
+  assert.match(body, /Stopped/);
+  assert.doesNotMatch(body, /Never render me|Internal log/);
+});

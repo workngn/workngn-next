@@ -72,11 +72,21 @@ export function planPanel(state, item) {
   const check = state.checklists?.find(c => c.id === plan.checklistID);
   return html`<section class="checklist plan">
     <h3 id="plan-title" tabindex="-1">Subtasks · ${done} of ${plan.tasks.length} done</h3>
+    <a href="#project/${item.projectID}/goals">View project goals</a>
     <progress aria-labelledby="plan-title" value="${done}" max="${plan.tasks.length}"></progress>
     ${plan.tasks.map(task => {
       const t = items.get(task.itemID);
+      const finished = task.dependsOn.filter(id => items.get(id).status === "done");
+      const reopened = t.status === "done" ? tasks.get(t.id).blockers : [];
       return html`<div class="plan-task"><strong>${link(t.id)}</strong>
-        <small>${labels[t.assigneeID]} · ${statuses[t.status]}${t.status === "done" ? "" : html` · ${readiness(task)}`}</small></div>`;
+        <small>${labels[t.assigneeID]} · ${statuses[t.status]}${t.status === "done" ? "" : html` · ${readiness(task)}`}</small>
+        ${reopened.length ? html`<small>Recheck dependencies ·
+          ${reopened.map(({id}) => html`<a href="#item/${id}">${id}</a> `)}
+        </small>` : ""}
+        ${finished.length ? html`<small>Finished dependencies ·
+          ${finished.map(id => html`<a href="#item/${id}">${id}</a> `)}
+        </small>` : ""}
+      </div>`;
     })}
     ${check ? questions(checklistLines(state, check).questions) : ""}
   </section>`;
