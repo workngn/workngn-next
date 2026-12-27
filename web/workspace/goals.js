@@ -1,3 +1,4 @@
+import { routingControl } from "./goal-routing.js";
 import { goalTasks } from "./goal-tasks.js";
 import { goalTools } from "./goal-jobs.js";
 import { badge, html, priorities } from "./ui.js";
@@ -10,6 +11,7 @@ export function goals(state, projectID, tasks, groups) {
     <p>Open a ticket in the list and choose Start blank plan to create its subtasks.</p>
     <a href="#project/${projectID}/list">Open tickets</a></div>`;
 
+  const route = routingControl(state, items, tasks);
   const codex = goalTasks(state, items, tasks);
   const tools = goalTools(state, tasks);
   const names = new Map(state.agents.map(a => [a.id, a.name]));
@@ -74,6 +76,7 @@ export function goals(state, projectID, tasks, groups) {
           <h2 id="goal-${parent.id}"><a href="#item/${parent.id}">${parent.id} · ${parent.title}</a></h2>
           ${badge(parent.status)}
           <span>${done} of ${total} done</span>
+          ${route(plan)}
           ${tools.control(plan)}
         </header>
         <progress aria-labelledby="goal-${parent.id}" value="${done}" max="${total}"></progress>

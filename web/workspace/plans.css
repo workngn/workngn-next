@@ -67,3 +67,10 @@
 .goal-local span { color: var(--muted); font-weight: 400 }
 .brief-review code { display: block; margin: 3px 0 10px; color: inherit }
 .brief-review .check-text { max-height: 36dvh; overflow: auto; font-size: 13px }
+
+.routing-load { background: #f6f7f9; padding: 12px 15px; border-radius: 12px; font-size: 14px }
+.routing-load > div { margin-top: 9px; border-top: 1px solid var(--border); padding-top: 8px }
+.routing-load b { color: #19634e }
+.routing-load summary { font-size: 13px; padding-top: 4px }
+.goal-routing select { min-width: 0; text-overflow: ellipsis }
+.goal-routing [role=status] { margin-right: auto; font-size: 14px }
