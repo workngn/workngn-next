@@ -13,6 +13,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     private var quitting = false
     private var repliedToQuit = false
     private var personalClosed = false
+    private var teamWindows: [UUID: TeamWindow] = [:]
     private var checkout: Checkout?
     private var restored: Checkout?
     private let pickCheckout: BackupPicker
@@ -247,6 +248,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         configuration.websiteDataStore = .nonPersistent()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         let controller = configuration.userContentController
+        controller.addScriptMessageHandler(self, contentWorld: .page, name: "workngnTeam")
         controller.addScriptMessageHandler(self, contentWorld: .page, name: "workngnSetup")
         if owner != nil {
             controller.addScriptMessageHandler(self, contentWorld: .page, name: "workngnOwner")
@@ -285,10 +287,11 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        personalClosed && checkout?.closing != false && restored?.closing != false
+        teamWindows.isEmpty && personalClosed && checkout?.closing != false && restored?.closing != false
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        for team in Array(teamWindows.values) { team.window.close() }
         guard savingBackup || child?.isRunning == true || checkout != nil || restored != nil else { return .terminateNow }
         quitting = true
         if let checkout, !checkout.closing { checkout.window.close() }
@@ -354,6 +357,7 @@ extension App: NSMenuItemValidation {
             return !quitting && !prompting && checkout?.closing != true && window.attachedSheet == nil
         }
         if item.action == #selector(openRestored), let restored { return !quitting && !restored.closing }
+        if teamWindows.values.contains(where: { $0.window.isKeyWindow }) { return false }
         if personalClosed || checkout?.window.isKeyWindow == true || restored?.window.isKeyWindow == true { return false }
         if item.action == #selector(restoreWorkspace) || item.action == #selector(openRestored) {
             return !quitting && !prompting && restored == nil && window.attachedSheet == nil
@@ -581,6 +585,24 @@ extension App: WKScriptMessageHandlerWithReply {
               child?.isRunning == true, origin.permits(web.url), message.frameInfo.isMainFrame,
               source.protocol == "http", source.host == "127.0.0.1", source.port == origin.url.port else {
             replyHandler(nil, "This workspace is no longer available.")
+            return
+        }
+        if message.name == "workngnTeam", message.body as? [String: String] == ["action": "open"] {
+            guard !prompting, !quitting, window.attachedSheet == nil else { replyHandler(false, nil); return }
+            prompting = true
+            Task { [self] in
+                defer { prompting = false }
+                guard let address = await TeamAddress.choose(window), !quitting, !personalClosed,
+                      web === window.contentView, origin.permits(web.url), child?.isRunning == true else {
+                    replyHandler(false, nil)
+                    return
+                }
+                let id = UUID()
+                let team = TeamWindow { [weak self] in self?.teamWindows[id] = nil }
+                teamWindows[id] = team
+                team.start(address)
+                replyHandler(true, nil)
+            }
             return
         }
         if message.name == "workngnSetup", message.body as? [String: String] == ["action": "open"] {
