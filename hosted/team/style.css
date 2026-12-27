@@ -50,6 +50,13 @@ blockquote, .text { background: #f5f6f8; border-radius: 9px; padding: 16px; whit
 #composer { padding-top: 12px; border-top: 1px solid var(--line); flex: none; display: grid; gap: 8px }
 #composer textarea { max-height: 30dvh }
 #composer blockquote { max-height: 14dvh; overflow-y: auto }
+nav select { display: none }
+nav strong.workspace-name { margin-top: 6px; font-size: 14px; text-transform: none; letter-spacing: 0 }
+.panel button.choice { width: 100%; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; text-align: left; padding: 14px }
+.choice small { flex-basis: 100%; font-weight: 400 }
+.choice span { color: var(--muted); text-transform: capitalize }
+.message button { margin-right: 6px }
+article:focus { outline: 2px solid #de5832; background: #fff5ef }
 @media(max-width:760px) {
   body { display: flex; flex-direction: column }
   .brand { height: 50px }
@@ -57,11 +64,14 @@ blockquote, .text { background: #f5f6f8; border-radius: 9px; padding: 16px; whit
   aside button { flex: none; width: auto; white-space: nowrap; min-height: 42px; padding: 8px 12px }
   #logout { position: absolute; top: 6px; right: 12px; margin: 0; min-height: 36px }
   .brand span { display: none }
-  nav { display: flex; gap: 6px; padding: 4px; overflow-x: auto; overflow-y: hidden }
   nav:empty, nav strong { display: none }
   header { height: auto; min-height: 56px; padding-block: 6px }
   main { flex: 1 }
   #view.chat { padding-bottom: 10px }
   .panel { margin-top: 8px }
   .message button { min-height: 42px }
+  nav { padding: 4px; display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 3px }
+  nav button { margin: 0; text-align: center; padding-inline: 3px }
+  nav select { display: block; grid-column: 1 / -1; padding: 6px 10px; color: white; background: #36373e; border-color: #545662 }
+  nav .channel-link { display: none }
 }

@@ -29,8 +29,9 @@ The test creates a temporary PostgreSQL cluster and a loopback TLS server. Its s
 
 1. A keyboard user signs in on desktop Chromium, creates a workspace and posts in a channel.
 2. The owner creates a member invitation. Pass both IDs privately to the intended recipient. They review the name and role in a 390-pixel WebKit window before accepting.
-3. The member replies to the original message while keeping a draft. The owner sees the reply.
-4. The owner creates a ticket and shares its ID. The member opens it and saves an edit. Both users see literal ticket text. The editor checks the latest body before saving and leaves a stale draft intact. Simultaneous writes between the check and the save can still race.
-5. The owner reviews and confirms removal. The member loses the open view and cannot reopen the workspace. Both people sign out.
+3. The member replies while keeping a channel draft. Returning members choose an active workspace by name and role. Matching names include a workspace ID to distinguish them.
+4. Both people choose **Make ticket** on the same reply and review the proposed text. The first save creates one ticket. The other person keeps their draft and can open the existing ticket. **Tickets** lists both linked and standalone tickets. **Open conversation** returns to the exact source in the thread.
+5. Both edit the same standalone ticket. Each save requires the version originally read. If a teammate saved first, the editor displays the latest saved text beside the unsaved draft. Compare and adjust the draft before choosing **Save reviewed changes**. The same check applies again on every save.
+6. The owner confirms removal. The member loses the open view and the workspace disappears from the directory. A new invitation as a viewer restores read access only. Both people sign out.
 
-Use the horizontally scrollable navigation on narrow screens. Enter sends a message and Shift+Enter adds a line break. Team members are labeled with a short account reference. Only the identity provider can verify who owns an account.
+Use the channel selector on narrow screens. Enter sends a message and Shift+Enter adds a line break. Team members are labeled with a short account reference. Only the identity provider can verify who owns an account. Workspace changes, sign-out and reload discard unsaved text.
