@@ -86,3 +86,67 @@ go test -race -tags teamsmoke -count=1 -run TestStageBrowser ./cmd/workngn-stage
 The second check builds the service and drives the terminal and two
 headless browsers with synthetic data. It compares the certificate
 fingerprint and restricts page requests to this run's origin.
+
+## Check a local runner connection
+
+This exercise requires an operator at the local Mac and a signed-in
+workspace owner. It checks enrollment and revocation only. It cannot fetch
+a job, read repository files, contact a provider or publish anything.
+
+1. Keep the staging terminal running. The workspace owner opens **People**
+   and confirms the workspace ID. Agree on a public project label such as
+   `design-kit`. Use only lowercase ASCII letters, digits and hyphens,
+   starting with a letter, up to 40 characters. Never use a private name,
+   repository URL or path.
+2. In another terminal, build the runner from `hosted`. Switch to the root
+   of a disposable Git checkout you control. Replace the three uppercase
+   placeholders with the exact team URL and SHA-256 certificate fingerprint
+   from the staging terminal and the workspace ID from **People**.
+
+   ```sh
+   probe_dir=$(mktemp -d)
+   go build -o "$probe_dir/workngn-runner" ./cmd/workngn-runner
+   cd "$disposable_checkout"
+   "$probe_dir/workngn-runner" -stage TEAM_URL -fingerprint SHA256 \
+     -workspace WORKSPACE_ID -project design-kit
+   ```
+
+3. Check the displayed scope and your current directory. Type
+   `enroll design-kit` only if you own this checkout and agree to the
+   connection. The runner opens one outbound HTTPS request and prints a
+   comparison reference. Keep the terminal open.
+4. In the signed-in browser, open the printed **/runners/** address.
+   Choose the correct workspace, compare the full workspace ID and project
+   with the local operator, and enter the reference from that terminal.
+   Choose **Approve connection**. Confirm both the page and the runner
+   report enrollment. The reference identifies the connection. It grants
+   no access by itself. Decline any request you do not recognize.
+5. Choose **Revoke connection** or press Return in the runner terminal.
+   **Refresh status** reads a new snapshot. A new connection always
+   requires both approvals again.
+
+The runner checks ownership and identity of the checkout root and its
+ordinary `.git` directory using filesystem metadata. Both must belong to
+the current non-root user and disallow group and other writes. Linked
+worktrees and symlinked Git directories are unsupported. No Git command,
+hook or provider runs during enrollment. The project label is scoped to
+this workspace and live connection. The service cannot independently
+verify possession or contents of a checkout. Trust the local operator
+and compare the reference through a trusted channel.
+
+The runner pins the exact stage certificate and connects only to numeric
+IPv4 loopback without a proxy, DNS lookup or redirects. Only the workspace
+ID and project label are in the outgoing JSON. The service keeps up to
+eight open streams in memory and accepts up to 32 starts per minute.
+Pending requests expire after two minutes. Approval lasts at most 15
+minutes. The service rechecks the approving session and current ownership
+on each one-second heartbeat. The runner checks directory identity every
+half second and stops after five seconds of silence. A sustained role
+change, sign-out, detected directory replacement, disconnect, failed
+authorization check or service restart ends the enrollment. Changes
+reversed between checks can be missed. This status signal must never
+serve as execution authority.
+
+The browser walkthrough also builds the runner, exercises both approvals
+against disposable Git roots, checks a wrong fingerprint and reference,
+and confirms owner revocation, directory replacement and local disconnect.
