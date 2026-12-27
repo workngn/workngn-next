@@ -261,6 +261,33 @@ func (a API) execute(ctx context.Context, session Session, path string, in map[s
 			return nil, errMalformed
 		}
 		return nil, a.Store.RemoveMember(ctx, session, workspace, recipient)
+	case "/api/direct/open":
+		if !fields(in, "workspaceID", "memberID") || !validUUID.MatchString(in["memberID"]) {
+			return nil, errMalformed
+		}
+		return a.Store.OpenDirect(ctx, session, workspace, in["memberID"])
+	case "/api/direct/send":
+		if !fields(in, "workspaceID", "conversationID", "body") || !validUUID.MatchString(in["conversationID"]) || !validMessageBody(in["body"]) {
+			return nil, errMalformed
+		}
+		return a.Store.SendDirect(ctx, session, workspace, in["conversationID"], in["body"])
+	case "/api/direct/messages", "/api/direct/list":
+		limit, err := strconv.Atoi(in["limit"])
+		if err != nil || strconv.Itoa(limit) != in["limit"] || !validDirectPage(in["after"], limit) {
+			return nil, errMalformed
+		}
+		if path == "/api/direct/list" {
+			if !fields(in, "workspaceID", "after", "limit") {
+				return nil, errMalformed
+			}
+			pairs, err := a.Store.DirectList(ctx, session, workspace, in["after"], limit)
+			return map[string]any{"conversations": pairs}, err
+		}
+		if !fields(in, "workspaceID", "conversationID", "after", "limit") || !validUUID.MatchString(in["conversationID"]) {
+			return nil, errMalformed
+		}
+		messages, err := a.Store.DirectMessages(ctx, session, workspace, in["conversationID"], in["after"], limit)
+		return map[string]any{"messages": messages}, err
 	case "/api/channels/create":
 		if !fields(in, "workspaceID", "name") {
 			return nil, errMalformed

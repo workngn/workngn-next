@@ -91,8 +91,7 @@ function filePanel(ticket) {
       note("Review creates a commit on a separate local branch. Your working files stay in place. Workngn cannot verify who made the edit.");
     } else if (data.status === "accepted") {
       note("Local acceptance does not merge or publish the change.");
-      if (data.files) note("Publishing multi-file handoffs through Workngn is unavailable.");
-      else panel.append(savedPublication({ ...data, id: ticketID }, true));
+      panel.append(savedPublication({ ...data, id: ticketID }, true));
     } else {
       note("This ticket is closed. Inspect any partial files before starting another ticket. Existing copies and branches remain on this Mac.");
     }

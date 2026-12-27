@@ -28,7 +28,7 @@ Neither login may own the schema, inherit the other role or bypass row security.
 
 ### Initialize or upgrade
 
-For an empty database, `Migrate` applies all thirteen migrations in one transaction. It runs once during setup. Never call it at request time or against an existing schema.
+For an empty database, `Migrate` applies all fourteen migrations in one transaction. It runs once during setup. Never call it at request time or against an existing schema.
 
 1. [001](migrations/001_tickets.sql) creates the workspace and ticket tables.
 2. [002](migrations/002_runtime.sql) separates runtime and identity access and invalidates legacy sessions.
@@ -43,6 +43,7 @@ For an empty database, `Migrate` applies all thirteen migrations in one transact
 11. [011](migrations/011_member_names.sql) adds voluntary names and replaces existing message author IDs with workspace-specific references.
 12. [012](migrations/012_contributions.sql) adds an author index and a lookup restricted to the current member. Allow time for indexing message history before reopening writes.
 13. [013](migrations/013_invite_requests.sql) adds temporary workspace-specific invitation requests. Exclude `hosted.invite_requests` data from recovery exports along with sessions, memberships and invitations.
+14. [014](migrations/014_direct.sql) assigns each membership a private messaging period and adds participant-only conversations. Allow for a membership table rewrite.
 
 For an existing staging database, pause writes and take a protected backup. Check the full history in `hosted.schema_version` against the sequence above. Stop and investigate any gaps or unexpected versions. As the migration owner, apply only the remaining scripts once in numerical order, each in a transaction. Allow for locks, ticket rewrites in 008 and message updates in 011. Verify old message and linked ticket authors against the new directory. Verify the history and test access, ticket links and conflict handling before reopening writes with matching service and browser builds.
 
@@ -73,7 +74,7 @@ The intended recipient can check the workspace name and offered role before join
 
 Migration 004 adds workspace channels and one level of replies.
 
-Every active workspace role can read the full channel history. Owners create channels. Members and owners can post or reply. There are no private channels or direct messages. The runtime role reads rows under membership policies. It has no direct write grant on either table. Restricted functions assign author IDs from the session and check membership before writes. Posts in one channel serialize through commit so a later page cannot skip an earlier pending post.
+Every active workspace role can read the full channel history. Owners create channels. Members and owners can post or reply. All channels are shared. Direct messages use separate storage and access checks. The runtime role reads rows under membership policies. It has no direct write grant on either table. Restricted functions assign author IDs from the session and check membership before writes. Posts in one channel serialize through commit so a later page cannot skip an earlier pending post.
 
 From this directory run `go test -race -count=1 -run 'TestTeamChannel|TestChannelDatabasePolicy' .` with the disposable fixture prerequisites above. These tests cover two independent sign-ins, cross-workspace and cross-channel rejection, direct database permissions, a role change while writing, 20 simultaneous replies and pagination. They restore channels and messages to a fresh database without restoring sessions, invitations or memberships. Access stays closed until a fresh sign-in and independent membership reconciliation. A removed member stays locked out.
 
@@ -94,6 +95,18 @@ Run `go test -race -count=1 -run 'TestExport|TestUpgradeTicketSources|TestIndepe
 ## Workspace names
 
 [Display names](HTTP.md#names-in-a-workspace) are optional and local to each workspace. They are visible to active members and stored alongside workspace references. They carry no proof of identity. Removing someone hides their directory entry while retaining their name in protected storage. The same identity can recover its previous name if admitted again. Treat these names as sensitive during backup and recovery. Discard client caches of author IDs before reopening an upgraded workspace.
+
+## Private conversations
+
+The [direct message API](HTTP.md#direct-messages) uses two dedicated tables. Neither database login has direct read or write privileges on them. Restricted functions check the session, both participants, the workspace and both active membership periods. There is no owner override. Direct messages are excluded from channel, ticket, usage, agent and account export paths.
+
+Each removal ends a membership period. Both people lose access to that conversation, even after a later invitation. Role changes alone preserve the period. A viewer can still read their conversations but neither participant can send while either person is a viewer.
+
+Messages remain in the database and protected backups after removal. No automatic erasure schedule or end-to-end encryption is provided. Operators with database or backup access can read the content. Keep backups private and keep the service in staging.
+
+Restore content without any membership grants. Fresh grants receive new `direct_period` values, which leave old conversations inaccessible. Only reuse a period when an independent current roster proves uninterrupted membership for that exact workspace and verified identity. Check both participants independently. Never infer current authorization from backed-up message rows, pair references or old grants. If continuity is uncertain, issue a fresh period and leave the earlier history sealed.
+
+Run `go test -race -count=1 -run 'TestDirectPrivacyAPI|TestDirectConcurrencyAndRoles|TestIndependentClusterRecovery' .` in this module to exercise participant isolation, concurrent creation, removal, viewer restrictions and independent-cluster recovery.
 
 ## Ticket triage and history
 

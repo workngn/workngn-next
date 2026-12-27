@@ -44,6 +44,10 @@ Success returns HTTP 200. A dash in the response column means an empty object.
 | `/api/invites/revoke` | `workspaceID`, `inviteID` | — |
 | `/api/invites/accept` | `workspaceID`, `inviteID` | — |
 | `/api/members/remove` | `workspaceID`, `recipientIssuer`, `recipientID` | — |
+| `/api/direct/open` | `workspaceID`, `memberID` | `id`, `memberID` |
+| `/api/direct/list` | `workspaceID`, `after`, `limit` | `conversations` |
+| `/api/direct/messages` | `workspaceID`, `conversationID`, `after`, `limit` | `messages` |
+| `/api/direct/send` | `workspaceID`, `conversationID`, `body` | `id`, `authorID`, `body`, `createdAt` |
 | `/api/channels/create` | `workspaceID`, `name` | `channel` |
 | `/api/channels/list` | `workspaceID`, `after`, `limit` | `channels` |
 | `/api/messages/create` | `workspaceID`, `channelID`, `parentID`, `body` | `message` |
@@ -73,6 +77,14 @@ All active workspace roles can list channels and messages. Pages are oldest firs
 Owners and members can turn a message or reply into a ticket. Send the reviewed ticket text as `body` (1 to 32,768 UTF-8 bytes, excluding blank inputs). A source can have only one ticket. If another writer created it first or a request ended without confirmation, refresh the ticket list before retrying. The service never replaces that writer’s text during creation.
 
 Any active member, including a viewer, can list tickets using the same pagination fields as channels. Ticket objects contain `id`, `body`, `version`, `status`, `priority`, `assigneeID`, `channelID` and `messageID`. The last two are empty for independent tickets. Use `/api/tickets/source` with a linked ticket ID to read the channel, original message and top-level thread message. For a top-level source, `message` and `root` are identical. Edits keep the original link.
+
+### Direct messages
+
+Select someone else by their exact workspace directory ID. Open returns the existing conversation or creates one for the two current membership periods. Both people must be active owners or members to open or send. A downgrade to viewer preserves access to existing history through list and messages but blocks sending for both participants. An owner outside a conversation gets no special access.
+
+List returns only the caller’s accessible pairs. Each contains the conversation `id` and the other person’s `memberID`. Messages contain the fields returned by send. Body limits match channel messages. Start either list with an empty `after` and a decimal string `limit` from 1 to 100. Use the last returned ID as the next cursor for that same list. Records are ordered by creation. A cursor from a different conversation is denied.
+
+Removing either person makes the old conversation unavailable to both. Rejoining permits a new conversation with no prior messages. On denial, clear private content and drafts and refresh access. Never attach unsent text to a new conversation ID. Direct posts are excluded from channel history, ticket sources, workspace usage counts and contribution exports. See [retention and recovery](README.md#private-conversations).
 
 ### Invitation requests
 

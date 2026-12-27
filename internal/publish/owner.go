@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"syscall"
@@ -108,7 +109,10 @@ func (l *locked) verify(ctx context.Context, requireBranch bool) error {
 			Edit                                                          bool
 			Title, Description, Log, AgentID, LocalRunID                  string
 			RevisionOf, PreviousCommit, PreviousBlob, RevisedBy, Feedback string
-			Handoff                                                       *struct{ ID, Scope string }
+			Handoff                                                       *struct {
+				ID, Scope string
+				Files     []runner.HandoffFile
+			}
 		}
 	}
 	if json.Unmarshal(raw, &h) != nil || h.Version != 1 || h.Repo != l.Checkout {
@@ -134,6 +138,7 @@ func (l *locked) verify(ctx context.Context, requireBranch bool) error {
 				}
 				a.manualDir = filepath.Join(l.Data, "handoff-"+t.ID+"-"+t.Handoff.ID)
 				a.manualScope = t.Handoff.Scope
+				a.manualFiles = t.Handoff.Files
 				if a.handoff(l.Checkout).TicketScope(t.Base, t.Blob, task) != a.manualScope {
 					return errStore
 				}
@@ -150,7 +155,7 @@ func (l *locked) verify(ctx context.Context, requireBranch bool) error {
 	verify, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	switch {
-	case a.Path != "":
+	case a.isEdit():
 		a.Patch, err = a.editPatch(verify, l.Checkout, requireBranch)
 	case provider == "demo":
 		check := runner.VerifyHistory
@@ -166,7 +171,7 @@ func (l *locked) verify(ctx context.Context, requireBranch bool) error {
 	if err != nil {
 		return err
 	}
-	if l.state != nil && a != l.accepted {
+	if l.state != nil && !reflect.DeepEqual(a, l.accepted) {
 		return errStore
 	}
 	l.accepted, l.state = a, info
@@ -174,12 +179,18 @@ func (l *locked) verify(ctx context.Context, requireBranch bool) error {
 }
 
 func (a Accepted) handoff(repo string) runner.Handoff {
-	return runner.Handoff{Repo: repo, Dir: a.manualDir, TicketID: a.TicketID, Path: a.Path, ExpectedScope: a.manualScope}
+	return runner.Handoff{Repo: repo, Dir: a.manualDir, TicketID: a.TicketID, Path: a.Path, ExpectedScope: a.manualScope, Files: a.manualFiles}
 }
 
 // Edit history stores the selected blob ID, never source or diff text.
-// The runner independently verifies the single-file change and Git receipt.
+// The runner independently verifies the selected changes and Git receipt.
 func (a Accepted) editPatch(ctx context.Context, repo string, requireBranch bool) (string, error) {
+	if a.manualFiles != nil {
+		if a.manualScope == "" || a.Path != "" || a.Blob != "" {
+			return "", errHistory
+		}
+		return a.handoff(repo).AcceptedPatch(ctx, a.Base, "", a.Commit, requireBranch)
+	}
 	if !sha.MatchString(a.Blob) {
 		return "", errHistory
 	}
@@ -239,11 +250,11 @@ func (o Owner) Draft(ctx context.Context, confirm func(context.Context, Preview)
 	if err = l.verify(approval, true); err != nil {
 		return Receipt{}, err
 	}
-	url, err := l.Publisher.Publish(approval, l.accepted, Approval{Approved: true, Scope: p.Scope})
+	result, err := l.Publisher.run(approval, l.accepted, &Approval{Approved: true, Scope: p.Scope}, func(ctx context.Context) error { return l.verify(ctx, true) })
 	if err != nil {
 		return Receipt{}, err
 	}
-	r := Receipt{Version: 1, TicketID: o.TicketID, Commit: o.Commit, URL: url, Repository: p.Repository, Base: p.Base, Head: p.Head, State: "draft", UpdatedAt: time.Now().UTC()}
+	r := Receipt{Version: 1, TicketID: o.TicketID, Commit: o.Commit, URL: result.ExistingURL, Repository: p.Repository, Base: p.Base, Head: p.Head, State: "draft", UpdatedAt: time.Now().UTC()}
 	if err = l.save(r); err != nil {
 		return r, errRecording
 	}

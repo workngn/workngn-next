@@ -16,6 +16,7 @@ import (
 type recoveryGrant struct {
 	subject Subject
 	role    hosted.Role
+	period  string
 }
 
 // Apply a complete synthetic roster in one transaction. A missing identity
@@ -24,9 +25,9 @@ func reconcileFixture(ctx context.Context, db *pgxpool.Pool, space string, roste
 	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		owner := false
 		for _, g := range roster {
-			tag, err := tx.Exec(ctx, `INSERT INTO hosted.memberships (workspace_id,user_id,role,active)
- SELECT $1,user_id,$2,true FROM hosted.identities WHERE issuer=$3 AND subject=$4`,
-				space, g.role, g.subject.Issuer, g.subject.ID)
+			tag, err := tx.Exec(ctx, `INSERT INTO hosted.memberships (workspace_id,user_id,role,active,direct_period)
+ SELECT $1,user_id,$2,true,coalesce(nullif($5,'')::uuid,gen_random_uuid()) FROM hosted.identities WHERE issuer=$3 AND subject=$4`,
+				space, g.role, g.subject.Issuer, g.subject.ID, g.period)
 			if err != nil {
 				return err
 			}
@@ -70,6 +71,12 @@ func TestIndependentClusterRecovery(t *testing.T) {
 	var channel Channel
 	var root, reply Message
 	var ticket Ticket
+	var continuous, sealed DirectConversation
+	var private DirectMessage
+	// Synthetic continuity evidence fixed outside the archive. Never use
+	// values from backed-up conversations to decide who regains access.
+	const ownerPeriod = "00000000-0000-4000-8000-000000000001"
+	const readerPeriod = "00000000-0000-4000-8000-000000000002"
 
 	// The source subtest owns its cluster. All its pools and the server are
 	// closed and its data directory removed before the destination starts.
@@ -89,6 +96,9 @@ func TestIndependentClusterRecovery(t *testing.T) {
 			checkOutcome(t, err, nil)
 			checkOutcome(t, store.AcceptInvite(ctx, session, space, invite), nil)
 		}
+		_, err = config.Exec(ctx, `UPDATE hosted.memberships m SET direct_period=CASE i.subject WHEN 'first' THEN $2::uuid ELSE $3::uuid END
+ FROM hosted.identities i WHERE m.workspace_id=$1 AND m.user_id=i.user_id AND i.subject IN ('first','reader')`, space, ownerPeriod, readerPeriod)
+		checkOutcome(t, err, nil)
 		_, err = store.SetMemberName(ctx, owner, space, "", "Organizer")
 		checkOutcome(t, err, nil)
 		_, err = store.SetMemberName(ctx, writer, space, "", "Former contributor")
@@ -98,6 +108,14 @@ func TestIndependentClusterRecovery(t *testing.T) {
 		root, err = store.PostMessage(ctx, owner, space, channel.ID, "", "Where?")
 		checkOutcome(t, err, nil)
 		reply, err = store.PostMessage(ctx, writer, space, channel.ID, root.ID, "At the library.")
+		checkOutcome(t, err, nil)
+		continuous, err = store.OpenDirect(ctx, reader, space, root.AuthorID)
+		checkOutcome(t, err, nil)
+		private, err = store.SendDirect(ctx, reader, space, continuous.ID, "Private notes")
+		checkOutcome(t, err, nil)
+		sealed, err = store.OpenDirect(ctx, writer, space, root.AuthorID)
+		checkOutcome(t, err, nil)
+		_, err = store.SendDirect(ctx, owner, space, sealed.ID, "Previously shared")
 		checkOutcome(t, err, nil)
 		ticket, err = store.TicketFromMessage(ctx, reader, space, channel.ID, reply.ID, "Book a room")
 		checkOutcome(t, err, nil)
@@ -170,6 +188,10 @@ func TestIndependentClusterRecovery(t *testing.T) {
 		if err != nil || len(spaces) > 0 {
 			t.Fatal("unexpected workspace discovery", err)
 		}
+		_, err = store.DirectList(ctx, session, space, "", 10)
+		checkOutcome(t, err, hosted.ErrDenied)
+		_, err = store.DirectMessages(ctx, session, space, continuous.ID, "", 10)
+		checkOutcome(t, err, hosted.ErrDenied)
 		_, err = store.Messages(ctx, session, space, channel.ID, "", 10)
 		checkOutcome(t, err, hosted.ErrDenied)
 		_, err = store.Activity(ctx, session, target, 0, 10)
@@ -193,10 +215,10 @@ func TestIndependentClusterRecovery(t *testing.T) {
 	// This current fixture comes from outside the dump and never queries the
 	// original database. Issuer and subject together identify each person.
 	roster := []recoveryGrant{
-		{Subject{"test.provider", "first"}, hosted.Owner},
-		{Subject{"test.provider", "reader"}, hosted.Viewer},
+		{Subject{"test.provider", "first"}, hosted.Owner, ownerPeriod},
+		{Subject{"test.provider", "reader"}, hosted.Viewer, readerPeriod},
 	}
-	incomplete := append(slices.Clone(roster), recoveryGrant{Subject{"test.provider", "unknown"}, hosted.Member})
+	incomplete := append(slices.Clone(roster), recoveryGrant{Subject{"test.provider", "unknown"}, hosted.Member, ""})
 	if reconcileFixture(ctx, db, space, incomplete) == nil {
 		t.Fatal("accepted an unresolved identity")
 	}
@@ -231,6 +253,18 @@ func TestIndependentClusterRecovery(t *testing.T) {
 		if err != nil || len(spaces) != 1 || spaces[0].Role != role || spaces[0].ID != space {
 			t.Fatal("unexpected recovered role", err)
 		}
+		pairs, err := store.DirectList(ctx, session, space, "", 10)
+		if err != nil || len(pairs) != 1 || pairs[0].ID != continuous.ID {
+			t.Fatal("missing authorized private pair", err)
+		}
+		posts, err := store.DirectMessages(ctx, session, space, continuous.ID, "", 10)
+		if err != nil || !slices.Equal(posts, []DirectMessage{private}) {
+			t.Fatal("direct history changed", err)
+		}
+		_, err = store.SendDirect(ctx, session, space, continuous.ID, "blocked by viewer")
+		checkOutcome(t, err, hosted.ErrDenied)
+		_, err = store.DirectMessages(ctx, session, space, sealed.ID, "", 10)
+		checkOutcome(t, err, hosted.ErrDenied)
 		channels, err := store.Channels(ctx, session, space, "", 10)
 		if err != nil || !slices.Equal(channels, []Channel{channel}) {
 			t.Fatal("channel mismatch", err)
@@ -282,6 +316,15 @@ func TestIndependentClusterRecovery(t *testing.T) {
 	}
 	_, err = store.Edit(ctx, owner, target, "stale version", ticket.Version)
 	checkOutcome(t, err, ErrTicketConflict)
+	// A later new grant, even to the exact old subject, must not
+	// recover a conversation sealed by the interruption.
+	reinvite, err := store.Invite(ctx, owner, space, Subject{"test.provider", "second"}, hosted.Member)
+	checkOutcome(t, err, nil)
+	checkOutcome(t, store.AcceptInvite(ctx, removed, space, reinvite), nil)
+	for _, user := range []Session{owner, removed} {
+		_, err = store.DirectMessages(ctx, user, space, sealed.ID, "", 10)
+		checkOutcome(t, err, hosted.ErrDenied)
+	}
 	end := time.Now()
 	t.Logf("new cluster and roles %s, restore %s, access checks %s, roster %s, final verification %s, total recovery %s", provisioned.Sub(start), restored.Sub(provisioned), verified.Sub(restored), reconciled.Sub(verified), end.Sub(reconciled), end.Sub(start))
 }

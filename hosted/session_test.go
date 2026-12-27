@@ -14,7 +14,7 @@ const origin = "https://staging.invalid"
 
 func fixtureVerify(_ context.Context, proof string) (Subject, error) {
 	switch proof {
-	case "first", "second":
+	case "first", "second", "third":
 		return Subject{"test.provider", proof}, nil
 	default:
 		return Subject{}, errors.New("unverified")

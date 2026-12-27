@@ -40,6 +40,16 @@ These names are voluntary and unverified. Leave out email addresses and private 
 
 The directory and conversations update when names change. Open **Tickets** or reload a ticket to refresh names in assignments and history. Matching names include a short reference. People without names have a role and reference. Removed members leave the directory and their old messages show **Former member**.
 
+## Send a direct message
+
+1. In a workspace choose **Direct messages**. Find the teammate under **Start a conversation** or **Conversations**. Names are unverified. Compare the full member reference with the other person's **Your member reference** in this same workspace. References are different in other workspaces.
+2. Open the conversation and check the name and reference above the messages. Enter sends the text and Shift+Enter adds a line break. Both participants must be active owners or members to send.
+3. Return through **Direct messages** to resume the conversation. New messages arrive while the tab is active. After reload, choose the workspace again. Drafts stay separate from channels and other recipients in this tab. Reloading, switching workspaces or losing access discards unsent text.
+
+Only the two active participants can read the conversation in Workngn. Other workspace owners have no special access. If either participant becomes a viewer, both can read existing messages but neither can send. Removal closes the conversation for both. Rejoining starts fresh. A failed access check hides the conversation. Once access returns, reopen it to check which messages arrived before retrying.
+
+The server and its backups store the messages. This is access control without end-to-end encryption. Others may retain copies of content they already saw. Direct messages stay out of channels, ticket creation, agent requests, member directories and contribution downloads.
+
 ## Download your contributions
 
 Open **People** in a workspace and choose **Download my contributions**. Owners, members and viewers can save their own display name, posts and replies as `workngn-contributions.json`. The file excludes tickets and other people’s messages. Protect it like any other copy of your conversations.
@@ -73,7 +83,7 @@ cd hosted
 go test -race -tags teamsmoke -count=1 -run '^TestTeamBrowserWalkthrough$' .
 ```
 
-The walkthrough configures a two-seat example plan only in its test database. The test creates a temporary PostgreSQL cluster and a loopback TLS server. Its synthetic identity adapter exists only in the test build. Two independent browser profiles use the real session and authorization paths. No public staging service or real accounts are involved.
+The channel walkthrough configures a two-seat example plan only in its test database. The test creates a temporary PostgreSQL cluster and a loopback TLS server. Its synthetic identity adapter exists only in the test build. Two independent browser profiles use the real session and authorization paths. No public staging service or real accounts are involved.
 
 1. A keyboard user signs in on desktop Chromium, creates a workspace and posts in a channel.
 2. The owner creates a member invitation. Pass both IDs privately to the intended recipient. They review the name and role in a 390-pixel WebKit window before accepting.
@@ -85,3 +95,5 @@ The walkthrough configures a two-seat example plan only in its test database. Th
 8. The owner confirms removal while another member window is preparing a download. No file is offered. The member loses the open view and the workspace disappears from the directory. A new invitation as a viewer restores read access only. They check that a second workspace can reuse the same ticket ID with independent details and history. Both people sign out.
 
 Use the channel selector on narrow screens. Enter sends a message and Shift+Enter adds a line break. Workspace changes, sign-out and reload discard unsaved text.
+
+A second walkthrough uses three independent browser sessions and two workspaces in a fresh cluster. Two members open the same conversation at once, exchange a private message and keep separate channel and direct drafts. The owner outside that conversation cannot list or read it. The checks cover duplicate names, keyboard navigation, a 390-pixel viewport, reload, an interrupted permission check, removal between read and display, and rejoining as a viewer and later a member. To run only this walkthrough, use the same command with the test pattern `'^TestTeamBrowserWalkthrough$/Direct'`.

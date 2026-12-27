@@ -114,8 +114,13 @@ func (s Store) Channels(ctx context.Context, session Session, space, after strin
 
 const messageFields = `id,coalesce(parent_id,''),author_id,body,created_at`
 
+func validMessageBody(body string) bool {
+	return strings.TrimSpace(body) != "" && utf8.ValidString(body) && utf8.RuneCountInString(body) <= 16000 &&
+		!strings.ContainsFunc(body, func(r rune) bool { return unicode.IsControl(r) && r != '\t' && r != '\r' && r != '\n' })
+}
+
 func (s Store) PostMessage(ctx context.Context, session Session, space, channel, parent, body string) (Message, error) {
-	if strings.TrimSpace(body) == "" || !utf8.ValidString(body) || utf8.RuneCountInString(body) > 16000 || strings.ContainsFunc(body, func(r rune) bool { return unicode.IsControl(r) && r != '\t' && r != '\r' && r != '\n' }) {
+	if !validMessageBody(body) {
 		return Message{}, hosted.ErrDenied
 	}
 	return channelRequest(ctx, s, session, space, func(ctx context.Context, tx pgx.Tx, role hosted.Role) (Message, error) {

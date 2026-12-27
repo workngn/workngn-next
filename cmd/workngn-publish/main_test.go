@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"github.com/workngn/workngn-next/internal/publish"
+	"io"
 	"strings"
 	"testing"
 )
@@ -45,5 +46,30 @@ func TestConfirmSource(t *testing.T) {
 	p.Content += "\x1b[2J"
 	if confirm(t.Context(), strings.NewReader("PUBLISH abc\n"), &out, p, "abc") {
 		t.Fatal("unsafe source disclosure")
+	}
+}
+
+type shortWriter struct{}
+
+func (shortWriter) Write(b []byte) (int, error) { return len(b) / 2, nil }
+
+func TestConfirmAllChangedFiles(t *testing.T) {
+	p := publish.Preview{Files: []publish.PublishedFile{
+		{Path: "main.go", Content: "// omitted by diff\npackage main\n"},
+		{Path: "main_test.go", Content: "package main\n// regression"},
+	}, Metadata: "Edit main.go, app.js, main_test.go for WNG-1\n", Patch: "diff --git a/main.go b/main.go\n"}
+	accept := func(w io.Writer) bool { return confirm(t.Context(), strings.NewReader("PUBLISH abc\n"), w, p, "abc") }
+	var out bytes.Buffer
+	if !accept(&out) || accept(shortWriter{}) {
+		t.Fatal("approval needs complete output")
+	}
+	for _, value := range []string{"main.go (32 bytes, ends in a newline)", "main_test.go (26 bytes, no final newline)", p.Files[0].Content, p.Files[1].Content, p.Metadata, p.Patch} {
+		if !strings.Contains(out.String(), value) {
+			t.Fatalf("missing disclosure %q", value)
+		}
+	}
+	p.Files[1].Content += "\x1b[2J"
+	if accept(&out) {
+		t.Fatal("unsafe terminal content in second file")
 	}
 }
