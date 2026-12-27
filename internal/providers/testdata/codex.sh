@@ -36,6 +36,7 @@ while read -r line;do
  answer='Brief text.'
  case "$mode" in
   edit) answer='.ticket { min-width: 0; overflow-wrap: anywhere; }\n';;
+  revision) answer='.ticket { min-width: 0; overflow-wrap: anywhere; }\n.ticket:focus-visible { outline: 2px solid currentColor; }\n';;
   hang) sleep 30;;
   over) head -c 600000 /dev/zero; exit;;
   tool) echo '{"id":5,"method":"item/commandExecution/requestApproval","params":{}}';;

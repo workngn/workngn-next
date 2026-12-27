@@ -209,7 +209,7 @@ func (a *app) accept(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer a.worker.Unlock()
-	if in.Commit == "" || in.Commit != t.Commit {
+	if t.RevisedBy != "" || in.Commit == "" || in.Commit != t.Commit {
 		problem(w, http.StatusConflict, "The commit changed. Refresh and review the current diff before accepting.")
 		return
 	}

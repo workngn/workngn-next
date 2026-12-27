@@ -169,6 +169,14 @@ aside { overflow-y: auto }
   fieldset .check { display: none }
 }
 
+.revisions { padding: 14px 18px; background: #f0f5fb; border-radius: 10px; font-size: 14px; overflow-wrap: anywhere }
+.revisions p { white-space: pre-wrap; margin: 4px 0 0 }
+.revision-link { color: #244d9e; text-decoration: underline; text-underline-offset: 3px }
+#revise { width: 460px; max-height: 92dvh }
+#revise p { margin: 10px 0 }
+#revise label { display: block; margin-top: 16px }
+#feedback-help { color: var(--muted) }
+
 #edit-options { padding: 14px 16px 0 }
 .edit-toggle { display: flex; align-items: center; gap: 10px; cursor: pointer }
 #edit { flex: none; width: 17px; height: 17px; accent-color: #282a30; padding: 0; margin: 0 }

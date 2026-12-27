@@ -230,7 +230,7 @@ func (t ticket) input(ctx context.Context, repo string) (runner.Source, error) {
 }
 
 func (t ticket) editRequest(source runner.Source) providers.Edit {
-	return providers.Edit{Brief: brief(t), Path: source.Path, Base: source.Base, Blob: source.Blob, Content: source.Content}
+	return providers.Edit{Brief: brief(t), Path: source.Path, Base: source.Base, Blob: source.Blob, Content: source.Content, RevisionOf: t.RevisionOf, Feedback: t.Feedback}
 }
 
 func (a *app) preview(w http.ResponseWriter, r *http.Request) {
@@ -257,9 +257,14 @@ func (a *app) preview(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	input, err := t.requestSource(r.Context(), a.repo, source)
+	if err != nil {
+		problem(w, 409, "The previous proposal changed. Check the original review.")
+		return
+	}
 	var p providers.Preview
 	if t.Edit {
-		p, err = a.codex.cli.PrepareEdit(r.Context(), t.editRequest(source))
+		p, err = a.codex.cli.PrepareEdit(r.Context(), t.editRequest(input))
 	} else {
 		p, err = a.codex.cli.Prepare(r.Context(), brief(t))
 	}
@@ -272,7 +277,7 @@ func (a *app) preview(w http.ResponseWriter, r *http.Request) {
 	response := map[string]any{"ticketID": t.ID, "approval": pending.id, "expiresAt": pending.expires, "base": source.Base,
 		"prompt": p.Prompt, "instructions": p.Instructions, "version": p.Version, "model": p.Model, "account": p.Account, "plan": p.Plan}
 	if t.Edit {
-		response["source"] = source
+		response["source"] = input
 	}
 	writeJSON(w, 200, response)
 }
@@ -298,6 +303,11 @@ func (a *app) runCodex(w http.ResponseWriter, r *http.Request, i int, t ticket, 
 		problem(w, 409, "The project or approval changed. Preview the ticket again.")
 		return
 	}
+	input, err := t.requestSource(r.Context(), a.repo, source)
+	if err != nil || !time.Now().Before(p.expires) {
+		problem(w, 409, "The proposal or approval changed. Preview the ticket again.")
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
 	t.Status, t.RunID, t.Log = "running", rand.Text(), "Waiting for Codex to return a task brief."
@@ -319,7 +329,7 @@ func (a *app) runCodex(w http.ResponseWriter, r *http.Request, i int, t ticket, 
 	var text string
 	consent := providers.Consent{Scope: p.scope, Approved: true}
 	if t.Edit {
-		text, err = a.codex.cli.GenerateEdit(ctx, t.editRequest(source), consent)
+		text, err = a.codex.cli.GenerateEdit(ctx, t.editRequest(input), consent)
 	} else {
 		text, err = a.codex.cli.Generate(ctx, brief(t), consent)
 	}
@@ -332,6 +342,8 @@ func (a *app) runCodex(w http.ResponseWriter, r *http.Request, i int, t ticket, 
 	switch {
 	case errors.Is(stopped, context.Canceled):
 		t.Log = "Stopped the Codex run. Any usage already sent may count against your plan. Check before approving another request."
+	case err == nil && stopped == nil && t.RevisionOf != "" && text == input.Content:
+		t.Log = "Codex returned the previous proposal unchanged. Check your usage before approving another request."
 	case err != nil || stopped != nil:
 		t.Log = "Could not confirm a Codex result. Check your account and usage before approving another request."
 	default:

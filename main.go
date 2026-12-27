@@ -128,6 +128,7 @@ func (a *app) handler(authority string) http.Handler {
 	mux.HandleFunc("POST /api/tickets/{id}/cancel", a.cancelCodex)
 	mux.HandleFunc("POST /api/tickets/{id}/run", a.run)
 	mux.HandleFunc("POST /api/tickets/{id}/accept", a.accept)
+	mux.HandleFunc("POST /api/tickets/{id}/revise", a.revise)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()

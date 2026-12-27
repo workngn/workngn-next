@@ -52,3 +52,17 @@ test("a changed, missing, duplicate or undisclosed prompt field blocks approval"
     assert.equal(matches(ticket, { ...preview, prompt: other }), false);
   }
 });
+
+test("revisions disclose only the previous proposal and exact feedback", () => {
+  const revised = { ...ticket, id: "WNG-2", revisionOf: ticket.id, previousCommit: "c".repeat(40),
+    previousBlob: "d".repeat(40), feedback: "Keep the focus outline." };
+  const source = { path: ticket.path, base: revised.previousCommit, blob: revised.previousBlob, content: "revised file" };
+  const request = { ...payload, TicketID: revised.id, Base: source.base, Blob: source.blob, Content: source.content,
+    RevisionOf: revised.revisionOf, Feedback: revised.feedback };
+  const view = { base: ticket.base, prompt: JSON.stringify(request), source };
+  assert.equal(matches(revised, view), true);
+  for (const key of ["revisionOf", "previousCommit", "previousBlob", "feedback", "base"]) {
+    assert.equal(matches({ ...revised, [key]: "changed" }, view), false, key);
+  }
+  assert.equal(matches(revised, { ...view, source: preview.source }), false);
+});

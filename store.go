@@ -58,19 +58,24 @@ func describe(ctx context.Context, repo string) (project, error) {
 }
 
 type ticket struct {
-	Edit        bool   `json:"edit,omitempty"`
-	Path        string `json:"path,omitempty"`
-	Blob        string `json:"blob,omitempty"`
-	RunID       string `json:"runID,omitempty"`
-	ID          string `json:"id"`
-	Title       string `json:"title"`
-	Description string `json:"description"`
-	Status      string `json:"status"`
-	Provider    string `json:"provider"`
-	Log         string `json:"log"`
-	Patch       string `json:"patch"`
-	Base        string `json:"base"`
-	Commit      string `json:"commit"`
+	RevisionOf     string `json:"revisionOf,omitempty"`
+	PreviousCommit string `json:"previousCommit,omitempty"`
+	PreviousBlob   string `json:"previousBlob,omitempty"`
+	Feedback       string `json:"feedback,omitempty"`
+	RevisedBy      string `json:"revisedBy,omitempty"`
+	Edit           bool   `json:"edit,omitempty"`
+	Path           string `json:"path,omitempty"`
+	Blob           string `json:"blob,omitempty"`
+	RunID          string `json:"runID,omitempty"`
+	ID             string `json:"id"`
+	Title          string `json:"title"`
+	Description    string `json:"description"`
+	Status         string `json:"status"`
+	Provider       string `json:"provider"`
+	Log            string `json:"log"`
+	Patch          string `json:"patch"`
+	Base           string `json:"base"`
+	Commit         string `json:"commit"`
 }
 
 type history struct {
@@ -224,6 +229,9 @@ func (a *app) load() error {
 	}
 	if h.Repo != a.repo {
 		return errors.New("this data folder belongs to a different project")
+	}
+	if !validRevisions(h.Tickets) {
+		return errors.New("invalid linked revision in project history")
 	}
 	changed := false
 	for i := range h.Tickets {

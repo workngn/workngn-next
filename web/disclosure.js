@@ -7,9 +7,14 @@ function matchingRequest(ticket, preview) {
   const expected = { TicketID: ticket.id, Title: ticket.title, Description: ticket.description };
   if (ticket.edit) {
     if (!ticket.path || !ticket.base || !ticket.blob || !file ||
-        file.path !== ticket.path || file.base !== ticket.base || file.blob !== ticket.blob ||
+        file.path !== ticket.path || file.base !== (ticket.revisionOf ? ticket.previousCommit : ticket.base) ||
+        file.blob !== (ticket.revisionOf ? ticket.previousBlob : ticket.blob) ||
         preview.base !== ticket.base || typeof file.content !== "string" || !file.content) return false;
-    Object.assign(expected, { Path: ticket.path, Base: ticket.base, Blob: ticket.blob, Content: file.content });
+    Object.assign(expected, { Path: ticket.path, Base: file.base, Blob: file.blob, Content: file.content });
+    if (ticket.revisionOf) {
+      if (!ticket.feedback || !ticket.previousCommit || !ticket.previousBlob) return false;
+      Object.assign(expected, { RevisionOf: ticket.revisionOf, Feedback: ticket.feedback });
+    }
   } else if (file || ticket.path) {
     return false;
   }

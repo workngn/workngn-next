@@ -132,6 +132,19 @@
       <button class="primary" id="confirm">Accept result</button>
     </div>
   </dialog>
+  <dialog id="revise" aria-labelledby="revision-title">
+    <form id="request-revision">
+      <h2 id="revision-title">Request a revision</h2>
+      <p class="explain">The original review stays on its branch. Save feedback to a linked ticket, then preview and approve a separate run.</p>
+      <label for="feedback">What should change?</label>
+      <textarea id="feedback" autofocus required rows="5" maxlength="4096" aria-describedby="feedback-help"></textarea>
+      <p class="explain" id="feedback-help">Use non-sensitive feedback. Saving it sends nothing to OpenAI.</p>
+      <div class="actions">
+        <button type="button" id="discard-feedback">Cancel</button>
+        <button class="primary">Save feedback</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="consent" aria-labelledby="consent-title">
     <h2 id="consent-title" tabindex="-1">Review Codex request</h2>
     <p id="scope"></p>
