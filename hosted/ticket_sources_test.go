@@ -164,7 +164,7 @@ func TestUpgradeTicketSources(t *testing.T) {
  INSERT INTO hosted.tickets VALUES ('a','old2','second'),('a','old1','first'),('b','old1','private');
  INSERT INTO hosted.channels (workspace_id,id,name,position) VALUES ('a','same','General',1),('b','same','General',1);
  INSERT INTO hosted.messages (workspace_id,channel_id,id,position,author_id,body) VALUES ('a','same','one',1,'writer','visible'),('b','same','two',1,'writer','private');`)
-	for _, sql := range []string{invitationPreviewMigration, sourceMigration, directoryMigration, versionMigration, usageMigration, activityMigration, nameMigration, contributionMigration, inviteRequestMigration} {
+	for _, sql := range []string{invitationPreviewMigration, sourceMigration, directoryMigration, versionMigration, usageMigration, activityMigration, nameMigration, contributionMigration, inviteRequestMigration, directMigration} {
 		executeSQL(t, legacy, sql)
 	}
 	runtime := pool(t, dir, "legacy", "app")
