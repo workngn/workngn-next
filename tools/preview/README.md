@@ -22,7 +22,22 @@ The default builds all four targets. Add e.g. `-target darwin/arm64` for just on
 | Linux aarch64 | linux/arm64 |
 | Linux x86_64 | linux/amd64 |
 
-## Verify and install locally
+## Package the Mac app with the tools
+
+For a private preview on an Apple silicon Mac, use native Apple command line tools and Go 1.27. Start from a trusted clean checkout. Compare the full revision with the reviewed commit before building. Use a new output folder outside the checkout.
+
+```sh
+git rev-parse HEAD
+work=$(mktemp -d)
+tools/preview/mac.sh "$(git rev-parse HEAD)" "$work/preview"
+(cd "$work/preview" && shasum -a 256 -c SHA256SUMS && cat manifest.json)
+```
+
+The ZIP contains **Workngn Next.app**, all three command-line programs, the license, quickstart, build manifest and per-file checksums. The builder exports that revision, uses `desktop/macos/build.sh` and `tools/preview -target darwin/arm64`, then extracts a fresh copy with `ditto`. It checks file hashes, executable permissions, native architectures and strict signatures of both the app and its helper. It never launches them. Run `tools/preview/mac-test.sh` to check input refusals and compare two complete builds with the same toolchain.
+
+Confirm the recorded commit before using Finder to extract the ZIP into an empty folder. From inside the extracted folder, run `shasum -a 256 -c SHA256SUMS` and `codesign --verify --deep --strict "Workngn Next.app"`. Read **QUICKSTART.md** before opening it. Keep this local. Ad hoc signing checks bundle integrity only. No publisher identity, notarization, fresh installation, upgrade or rollback is verified by this build. Other native architectures remain untested.
+
+## Verify and install command-line archives locally
 
 In the output folder check the entire set before extracting. On macOS run `shasum -a 256 -c SHA256SUMS`. On Linux run `sha256sum -c SHA256SUMS`. Compare the application commit in `manifest.json` to the expected revision. Checksums help detect corruption. They cannot authenticate the publisher.
 
