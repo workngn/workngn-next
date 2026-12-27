@@ -25,11 +25,14 @@ export async function digest(text) {
 
 export function personalSession() {
   const storageKey = "workngn.personal.owner";
-  let workspaceID, owner, connection;
-  if (location.hash.startsWith("#connect=")) {
+  let workspaceID, owner, connection, stale;
+  function takeConnection() {
+    if (!location.hash.startsWith("#connect=")) return false;
     connection = location.hash.slice("#connect=".length);
     history.replaceState(null, "", location.pathname);
+    return true;
   }
+  takeConnection();
 
   async function send(path, payload, key) {
     const headers = {};
@@ -46,7 +49,8 @@ export function personalSession() {
     if (!response.ok) throw new Error(next.error || "Workngn could not save this change.");
     if (!next.workspaceID || (workspaceID && next.workspaceID !== workspaceID)) {
       owner = undefined;
-      throw new Error("Workngn restarted. Copy your drafts, then reload to reopen the workspace.");
+      stale = new Error("Workngn restarted. Copy your drafts, then reload to reopen the workspace.");
+      throw stale;
     }
     workspaceID = next.workspaceID;
     return { next, createdID: response.headers.get("X-Created-ID") };
@@ -54,7 +58,10 @@ export function personalSession() {
 
   async function open() {
     const anonymous = await send("/api/workspace");
-    if (!anonymous.next.codex?.enabled || anonymous.next.reviewAvailable) return anonymous;
+    if (!anonymous.next.codex?.enabled || anonymous.next.reviewAvailable) {
+      connection = undefined;
+      return anonymous;
+    }
     if (connection) {
       const key = crypto.randomUUID();
       const code = connection;
@@ -75,10 +82,13 @@ export function personalSession() {
     return owner ? send("/api/workspace", undefined, owner) : anonymous;
   }
 
-  return async (path, payload) => {
-    if (!workspaceID) return open();
+  async function exchange(path, payload) {
+    if (stale) throw stale;
+    if (!workspaceID || (connection && !payload)) return open();
     // A different process may now be listening on this local port.
     if (owner) await send("/api/workspace");
+    if (stale) throw stale;
     return send(path, payload, owner);
-  };
+  }
+  return { exchange, takeConnection };
 }

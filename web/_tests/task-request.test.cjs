@@ -44,3 +44,19 @@ test("revisions require the visible previous result and exact feedback", () => {
   assert.throws(() => validatePreview(proposal, { ...selected, feedback: "new feedback" }));
   assert.throws(() => validatePreview(preview, selected));
 });
+
+test("only unlocked owners can act on results and result text stays literal", () => {
+  const { taskPanel } = require("../workspace/tasks.js");
+  const result = { itemID: item.id, agentName: "Mira", status: "review", text: "<img src=x> & draft" };
+  const snapshot = { agents: [agent], codex: { enabled: true }, taskResults: [result] };
+  const locked = String(taskPanel(snapshot, item, message));
+  assert.doesNotMatch(locked, /draft|data-task=/);
+  snapshot.codex.unlocked = snapshot.codex.ready = true;
+  const review = String(taskPanel(snapshot, item, message));
+  assert.match(review, /&lt;img src=x&gt; &amp; draft/);
+  assert.match(review, /data-task="accept"/);
+  assert.doesNotMatch(review, /data-task="share"/);
+  result.status = "accepted";
+  assert.match(String(taskPanel(snapshot, item, message)), /data-task="share"/);
+  assert.doesNotMatch(String(taskPanel(snapshot, item)), /data-task="share"/);
+});

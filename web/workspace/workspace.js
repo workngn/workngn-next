@@ -10,7 +10,7 @@ const view = $("#view");
 const agents = $("#agents-panel");
 const modal = $("body > dialog");
 const drafts = new Map();
-const exchange = personalSession();
+const { exchange, takeConnection } = personalSession();
 let state, project, busy = false;
 let board = false;
 
@@ -102,8 +102,13 @@ function render() {
   }
   $("#heading").innerHTML = current ? html`<a href="#project/${current.id}">${current.name}</a><span>/</span><strong>${heading}</strong>` : html`<strong>${heading}</strong>`;
   document.title = heading + " · Workngn";
+  // A status poll should leave the stop button and review in reach.
+  const sameTask = item && view.querySelector(".task")?.dataset.item === item.id;
+  const scroll = sameTask ? view.scrollTop : 0;
+  const stopFocused = sameTask && document.activeElement.dataset.task === "cancel";
   view.innerHTML = body || "";
-  view.scrollTop = 0;
+  view.scrollTop = scroll;
+  if (stopFocused) ($('[data-task="cancel"]') || $("#task-title"))?.focus();
   const history = $(".history");
   if (history) history.scrollTop = history.scrollHeight;
   const starter = $(".welcome input");
@@ -228,5 +233,10 @@ function routeChanged() {
   render();
   $("#heading").focus();
 }
-window.addEventListener("hashchange", routeChanged);
+window.addEventListener("hashchange", () => {
+  if (!takeConnection()) return routeChanged();
+  // Pasting the private link in the same tab can change only the fragment.
+  if (!busy) refresh();
+  else error("Wait for the current request, then refresh to connect.");
+});
 refresh();

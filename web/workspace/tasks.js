@@ -115,7 +115,7 @@ export function setupTasks({ view, modal, context, request, exchange, error, ren
     const active = context.state?.taskResults?.some(r => r.itemID === id && r.status === "running");
     if (!final && (!id || (pending !== id && !active))) return;
     timer = setTimeout(() => {
-      if (blocked() || modal.open || document.querySelector("dialog[open]")) observe(final);
+      if (blocked() || document.querySelector("dialog[open]")) observe(final);
       else context.refresh();
     }, final ? 100 : 950);
   }
@@ -130,6 +130,7 @@ export function setupTasks({ view, modal, context, request, exchange, error, ren
       await exchange(path, { action: "approve", approval, approved: true });
       observe(true);
     } catch (err) {
+      pending = undefined;
       clearTimeout(timer);
       render();
       error("Cannot confirm this run. Refresh before trying again. " + err.message);
