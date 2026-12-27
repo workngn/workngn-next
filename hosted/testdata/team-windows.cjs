@@ -150,9 +150,24 @@ async function displayNames(owner, member) {
 
 async function triage(owner, member) {
   const pick = (p, field, value) => p.locator(".triage select[name=" + field + "]").selectOption(value);
+  await member.route("**/api/tickets/read", route => route.abort(), { times:1 });
   await click(member, "Reload ticket");
+  await expect(member.locator("#error")).toBeVisible();
+  await expect(by(member, "Update details")).toBeEnabled();
+  await expect(by(member, "Reload ticket")).toBeEnabled();
+
+  let pending;
+  await member.route("**/api/tickets/read", route => { pending = route; }, { times:1 });
+  await click(member, "Reload ticket");
+  await expect.poll(() => Boolean(pending)).toBe(true);
+  await expect(member.locator("#status")).toHaveText("Reloading ticket…");
+  for (const name of ["Update details", "Edit ticket", "Reload ticket"]) {
+    await expect(by(member, name)).toBeDisabled();
+  }
+  await pending.continue();
   await click(member, "Update details");
   await pick(member, "status", "in_progress");
+  await expect(member.locator(".text")).toHaveText("Approved after review");
   await pick(member, "priority", "urgent");
   await click(owner, "Update details");
   await pick(owner, "status", "review");
