@@ -30,11 +30,17 @@ Review the result, request a revision or accept it. Posting to the original thre
 
 ### Two-person staging test
 
-The [shared workspace walkthrough](../hosted/BROWSER.md#try-two-people-locally) uses a local HTTPS server, PostgreSQL and two synthetic identities. We tested invitation review, joining with a role, replies, tickets linked to messages, competing edits and removal followed by read-only access through a new invitation. This separate client requires an operator-supplied identity integration outside the test. Shared agent execution, public signup and a hosted service remain future work.
+The [shared workspace walkthrough](../hosted/BROWSER.md#try-two-people-locally) uses a local HTTPS server, PostgreSQL and two synthetic identities. We tested invitation review, joining with a role, replies, tickets linked to messages, competing edits and removal followed by read-only access through a new invitation. To keep invented data between sessions, [reopen a team exercise](../hosted/LOCAL.md) and approve each person again. Backups are unencrypted. The Mac app can open a separate window for the local exercise.
+
+The [private staging service](../hosted/service/README.md) requires an operator-managed database, HTTPS and an identity provider. We tested it with a synthetic issuer. A local runner can prepare a checklist with separate approvals from the owner and operator. Public signup, hosted subscriptions and general-purpose team coding agents remain future work.
 
 ### Local Git review
 
-With [a Git checkout](../README.md#try-a-local-review), the separate review screen turns ticket text into a Markdown brief on a separate Git branch. You can review the diff, accept the exact commit and reopen the ticket after restarting. The demo uses no model. The default indicators check installation only. [Optional Codex setup](codex.md) lets you approve one request for a brief or an edit to a single tracked file. Review the complete committed file before sharing it with OpenAI. Acceptance stays local. There is no hosted signup or published binary yet.
+Open [a Git checkout](../README.md#try-a-local-review). In the checkout’s project workspace, assign two independent subtasks to different local demo profiles. [Review each brief request in Goals](offline-jobs.md#prepare-briefs-from-goals). One worker runs by default. With a limit of two, the workers can run side by side. Each creates a Markdown file on a separate branch for review. Neither calls a model.
+
+On Mac, [optional Codex setup](codex.md) lets you approve one request for a brief or an edit to as many as four tracked files, up to 32 KiB combined. Review the complete committed text before sending it to OpenAI. Usage charges may apply. Acceptance stays local. Coordinated changes support draft preview only.
+
+If Workngn saved a GitHub receipt for a ticket, [inspect its status](../desktop/macos/README.md#check-a-pull-request-without-closing-the-workspace) or approve a read-only refresh for the accepted commit. Publishing from the Mac window remains disabled in development builds.
 
 ## 1. [Build Workngn with Workngn](https://github.com/workngn/workngn-next/milestone/1)
 
