@@ -190,7 +190,7 @@ func (a API) execute(ctx context.Context, session Session, path string, in map[s
 	recipient := Subject{Issuer: in["recipientIssuer"], ID: in["recipientID"]}
 	target := hosted.Target{WorkspaceID: workspace, TicketID: in["ticketID"]}
 	switch path {
-	case "/api/runners/list", "/api/runners/approve", "/api/runners/revoke":
+	case "/api/runners/list", "/api/runners/approve", "/api/runners/revoke", "/api/runners/offer", "/api/runners/review":
 		if a.Runners == nil {
 			return nil, hosted.ErrDenied
 		}

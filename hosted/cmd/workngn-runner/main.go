@@ -1,10 +1,9 @@
-// Command workngn-runner is an outbound presence probe for workngn-stage.
-// It never invokes Git, opens project files, or accepts work.
+// Command workngn-runner is an outbound checklist client for workngn-stage.
+// It never invokes Git, opens project files, or accepts arbitrary work.
 package main
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
@@ -25,6 +24,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/workngn/workngn-next/hosted/internal/runnerplan"
 )
 
 var (
@@ -82,7 +83,7 @@ func (o options) valid() bool {
 	return stage.MatchString(o.url) && len(o.fingerprint) == 64 && err == nil && workspaceID.MatchString(o.workspace) && slug.MatchString(o.project)
 }
 
-func (o options) connect(ctx context.Context) (*http.Response, error) {
+func (o options) connect(ctx context.Context, reader io.Reader) (*http.Response, error) {
 	if !o.valid() {
 		return nil, denied
 	}
@@ -117,23 +118,32 @@ func (o options) connect(ctx context.Context) (*http.Response, error) {
 			}},
 	}
 	client := http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return denied }}
-	payload, _ := json.Marshal(map[string]string{"workspaceID": o.workspace, "project": o.project})
-	req, err := http.NewRequestWithContext(ctx, "POST", "https://"+endpoint.Host+"/stage/runner", bytes.NewReader(payload))
+
+	req, err := http.NewRequestWithContext(ctx, "POST", "https://"+endpoint.Host+"/stage/runner", reader)
 	if err != nil {
 		return nil, denied
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Workngn-Runner", "1")
+	req.Header.Set("X-Workngn-Runner", "2")
 	return client.Do(req)
 }
 
-func (o options) watch(ctx context.Context, project checkout, out io.Writer) error {
+func (o options) watch(ctx context.Context, project checkout, out io.Writer, commands <-chan string) error {
 	ctx, cancel := context.WithTimeout(ctx, 18*time.Minute)
 	defer cancel()
 	if !project.current() {
 		return denied
 	}
-	res, err := o.connect(ctx)
+	reader, writer := io.Pipe()
+	defer reader.Close()
+	defer writer.Close()
+	frames := json.NewEncoder(writer)
+	go func() {
+		if frames.Encode(map[string]string{"workspaceID": o.workspace, "project": o.project}) != nil {
+			cancel()
+		}
+	}()
+	res, err := o.connect(ctx, reader)
 	if err != nil {
 		return denied
 	}
@@ -142,6 +152,7 @@ func (o options) watch(ctx context.Context, project checkout, out io.Writer) err
 		return denied
 	}
 	type update struct {
+		Task                                    *runnerplan.Offer
 		WorkspaceID, Project, Reference, Status string
 		Until                                   time.Time
 	}
@@ -149,7 +160,7 @@ func (o options) watch(ctx context.Context, project checkout, out io.Writer) err
 	go func() {
 		defer close(events)
 		scan := bufio.NewScanner(res.Body)
-		scan.Buffer(make([]byte, 1024), 1024)
+		scan.Buffer(make([]byte, 4096), 512<<10)
 		for scan.Scan() {
 			var event update
 			if json.Unmarshal(scan.Bytes(), &event) != nil {
@@ -167,10 +178,15 @@ func (o options) watch(ctx context.Context, project checkout, out io.Writer) err
 	deadline := time.NewTimer(5 * time.Second)
 	defer deadline.Stop()
 	var ref, last string
+	task := localTask{send: frames, out: out}
 	for {
 		select {
 		case <-ctx.Done():
 			return denied
+		case line := <-commands:
+			if !project.current() || task.decide(line) != nil {
+				return denied
+			}
 		case <-deadline.C:
 			return denied
 		case <-check.C:
@@ -189,6 +205,14 @@ func (o options) watch(ctx context.Context, project checkout, out io.Writer) err
 				return denied
 			}
 			deadline.Reset(min(5*time.Second, time.Until(event.Until)))
+			if event.Task != nil {
+				if event.Task.Status == "offered" && task.state == "" {
+					fmt.Fprintln(out, "Workspace", o.workspace, "Project", o.project, "Connection", event.Reference)
+				}
+				if event.Status != "enrolled" || task.update(*event.Task) != nil {
+					return denied
+				}
+			}
 			if last == event.Status && last != "" {
 				continue
 			}
@@ -198,7 +222,7 @@ func (o options) watch(ctx context.Context, project checkout, out io.Writer) err
 				fmt.Fprintln(out, "Comparison reference", ref)
 				fmt.Fprintln(out, "Ask the workspace owner to open", strings.TrimSuffix(o.url, "team/")+"runners/")
 			case last == "pending" && event.Status == "enrolled":
-				fmt.Fprintln(out, "Enrolled for status only. No jobs or file access.")
+				fmt.Fprintln(out, "Enrolled. An offline checklist requires separate approval.")
 			default:
 				return denied
 			}
@@ -224,7 +248,7 @@ func run(o options, in io.Reader, out io.Writer) error {
 		return denied
 	}
 
-	fmt.Fprintln(out, "Status only for the current Git root. No files or jobs.")
+	fmt.Fprintln(out, "Enroll this Git root to receive one ticket for review. No source access or providers.")
 	fmt.Fprintln(out, "Server", o.url, "Certificate SHA-256", o.fingerprint)
 	fmt.Fprintln(out, "Send workspace", o.workspace, "and project", o.project)
 	fmt.Fprintln(out, "If you own this checkout and verified the stage terminal, type enroll", o.project)
@@ -235,8 +259,22 @@ func run(o options, in io.Reader, out io.Writer) error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer cancel()
 	fmt.Fprintln(out, "Press Return to disconnect.")
-	go func() { scanner.Scan(); cancel() }()
-	err = o.watch(ctx, c, out)
+	commands := make(chan string)
+	go func() {
+		defer cancel()
+		for scanner.Scan() {
+			line := scanner.Text()
+			if line == "" {
+				return
+			}
+			select {
+			case commands <- line:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	err = o.watch(ctx, c, out, commands)
 	if ctx.Err() != nil {
 		return nil
 	}

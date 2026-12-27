@@ -155,3 +155,37 @@ JSON stream and owner list contain the requested scope, a server-generated
 public `reference`, `status` (`pending`, `enrolled` or final `ended`) and
 `until` in UTC. Treat a stream failure or timeout as immediate disconnect.
 No persistent pairing, task grant, agent identity or result is conveyed.
+
+### One supervised offline checklist
+
+The status-only protocol above remains available. The staging runner
+opts into checklist support with `X-Workngn-Runner: 2` on HTTP/1.1. It
+sends the same initial object followed by a newline and keeps that single
+outbound request open. Later request and response frames use one JSON
+object per line. A closed stream has no resume or replay mechanism.
+
+Two more session-protected owner POSTs accept the exact connection scope
+(`workspaceID`, `project`, `reference`) with these additional string fields.
+
+| POST path | Additional fields | Effect |
+| --- | --- | --- |
+| `/api/runners/offer` | `ticketID`, `version`, `body`, `action` | One matching ticket revision, action `offline-checklist-v1` only |
+| `/api/runners/review` | `ticketID`, `version`, `requestID`, `result`, `decision` | Match the exact returned checklist and clear it as `reviewed` or `discarded` |
+
+Only the enrolling owner session can offer, inspect or review the task.
+An owner with another session can still revoke the connection. The
+runners list adds `checklists` and a `task` snapshot when available.
+The task includes its unique `id`, action, ticket ID, version, text,
+status and UTC deadline while active. Only the review state carries
+the result. Terminal states omit the ticket fields and result.
+
+The runner returns an explicit `approve` or `deny` decision with `id`,
+`action`, `ticketID` and `version`. Only after checking ownership, the
+active connection, expiry and exact ticket revision again does the server
+send a fresh ten-second challenge on that same connection. The runner
+echoes it once alongside the same scope, decision `result` and the
+deterministic checklist. The owner API does not expose the challenge.
+The service checks the same authorization and ticket revision when
+validating the result and on owner review. Edited tickets, malformed
+frames and repeated decisions cannot authorize another execution.
+No database migration or persistent grant is involved.
