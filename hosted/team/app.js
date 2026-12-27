@@ -1567,6 +1567,48 @@ async function channelLinks(channelID) {
   return new Map(links.map(link => [link.messageID, link]));
 }
 
+async function channelReactions(channelID) {
+  const groups = await list("reactions", space, channelID);
+  return new Map(groups.map(group => [group.id, group]));
+}
+
+function drawReactions(article, messageID) {
+  const group = channel.reactions.get(messageID);
+  const writable = membership.role !== "viewer";
+  if (!group && !writable) return;
+  const bar = node("div", undefined, "reactions");
+  bar.setAttribute("role", "group");
+  bar.setAttribute("aria-label", "Reactions");
+  const attribution = document.createDocumentFragment();
+  for (const [reaction, emoji, label] of [["like","👍","Like"], ["celebrate","🎉","Celebrate"], ["eyes","👀","Looking"]]) {
+    const ids = group?.[reaction] || [];
+    const mine = ids.includes(channel.self);
+    const id = reaction + "-" + messageID;
+    if (writable) {
+      const toggle = button(emoji + " " + ids.length, async () => {
+        await post("reactions/set", {workspaceID:space, channelID:channel.id, messageID, reaction, active:String(!mine)});
+        await refresh();
+      });
+      toggle.id = id;
+      toggle.title = label;
+      toggle.setAttribute("aria-label", label + ", " + ids.length);
+      toggle.setAttribute("aria-pressed", String(mine));
+      if (ids.length) toggle.setAttribute("aria-describedby", id + "-names");
+      bar.append(toggle);
+    }
+    if (!ids.length) continue;
+    const names = node("div", label + " (" + ids.length + ") · ", "attribution");
+    names.id = reaction + "-" + messageID + "-names";
+    ids.forEach((id, i) => {
+      if (i) names.append(", ");
+      names.append(node("bdi", authors.get(id) || "Former member"));
+    });
+    attribution.append(names);
+  }
+  bar.append(attribution);
+  article.append(bar);
+}
+
 function drawMessages() {
   const history = $("messages");
   const wasAtBottom = history.scrollHeight - history.scrollTop - history.clientHeight < 6;
@@ -1588,6 +1630,7 @@ function drawMessages() {
       }
       article.append(recipients);
     }
+    drawReactions(article, msg.id);
     const ticket = channel.links.get(msg.id);
     if (ticket) {
       const open = button(undefined, () => readTicket(ticket), "linked-ticket");
@@ -1786,12 +1829,13 @@ function composer(parent) {
 async function openChannel(entry, targetID) {
   const result = await list("messages", space, entry.id);
   const links = await channelLinks(entry.id);
+  const reactions = await channelReactions(entry.id);
   const members = await roster();
   authors = memberLabels(members);
   screen("# " + entry.name);
   $("search").hidden = false;
   $("refresh").hidden = false;
-  channel = { ...entry, links, self: members.find(member => member.self).id };
+  channel = { ...entry, links, reactions, self: members.find(member => member.self).id };
   messages = result;
   view.className = "chat";
   const history = node("div");
@@ -2033,6 +2077,7 @@ async function refresh() {
     // Older posts can acquire a ticket or a new status without a new message.
     // Recheck membership after the link pages and before rendering them.
     const links = channel ? await channelLinks(channel.id) : null;
+    const reactions = channel ? await channelReactions(channel.id) : null;
     const active = channel || $("roster") ? await roster() : null;
     if (stamp !== generation) return;
     if (active && $("roster")) drawMembers($("roster"), active);
@@ -2049,7 +2094,10 @@ async function refresh() {
       return old?.id !== link.id || old.status !== link.status || old.excerpt !== link.excerpt;
     }));
     if (changed) channel.links = links;
-    if (received.length || renamed || changed) { messages.push(...received); drawMessages(); }
+    const reacted = reactions && (reactions.size !== channel.reactions.size ||
+      [...reactions].some(([id, group]) => JSON.stringify(group) !== JSON.stringify(channel.reactions.get(id))));
+    if (reacted) channel.reactions = reactions;
+    if (received.length || renamed || changed || reacted) { messages.push(...received); drawMessages(); }
   } catch {
     if (stamp === generation && direct) closeDirect();
     if (await access(stamp)) notice("Could not refresh the workspace. Try again.", true);

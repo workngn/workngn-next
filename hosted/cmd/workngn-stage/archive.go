@@ -20,6 +20,7 @@ var portable = []string{
 	"hosted.users", "hosted.identities", "hosted.workspaces", "hosted.assignment_refs",
 	"hosted.channels", "hosted.messages", "hosted.tickets", "hosted.ticket_activity",
 	"hosted.direct_pairs", "hosted.direct_posts", "hosted.ticket_checklists",
+	"hosted.message_reactions",
 }
 
 func backup(ctx context.Context, tx pgx.Tx, dir string) error {
@@ -42,8 +43,7 @@ func backup(ctx context.Context, tx pgx.Tx, dir string) error {
 }
 
 func verifyArchive(dir string) error {
-	entries, err := os.ReadDir(dir)
-	if err != nil || len(entries) != len(portable)+1 || privateTree(dir) != nil {
+	if privateTree(dir) != nil {
 		return errUnsafe
 	}
 	return readArchive(context.Background(), nil, dir)
@@ -58,12 +58,21 @@ func readArchive(ctx context.Context, tx pgx.Tx, dir string) error {
 		return err
 	}
 	version, _, _ := strings.Cut(string(raw), "\n")
+	const mentions = "workngn-local-1-pg19-schema18"
 	const previous = "workngn-local-1-pg19-schema15"
-	if version != localVersion && version != previous && version != "workngn-local-1-pg19-schema17" && version != "workngn-local-1-pg19-schema16" {
+	if version != localVersion && version != mentions && version != previous && version != "workngn-local-1-pg19-schema17" && version != "workngn-local-1-pg19-schema16" {
+		return errUnsafe
+	}
+	tables := portable
+	if version != localVersion {
+		tables = tables[:len(tables)-1]
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != len(tables)+1 {
 		return errUnsafe
 	}
 	fmt.Fprintln(&manifest, version)
-	for i, table := range portable {
+	for i, table := range tables {
 		f, err := os.Open(filepath.Join(dir, fmt.Sprintf("%02d.bin", i)))
 		if err != nil {
 			return err
@@ -73,7 +82,7 @@ func readArchive(ctx context.Context, tx pgx.Tx, dir string) error {
 			_, err = io.Copy(h, f)
 		} else {
 			target := table
-			if version != localVersion && table == "hosted.messages" {
+			if version != localVersion && version != mentions && table == "hosted.messages" {
 				target = "hosted.messages(workspace_id,channel_id,id,position,parent_id,body,created_at,author_id)"
 			}
 			if version == previous && table == "hosted.users" {

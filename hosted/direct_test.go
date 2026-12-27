@@ -105,6 +105,7 @@ func TestDirectPrivacyAPI(t *testing.T) {
 	b.post(t, read, history, 403)
 	text["workspaceID"], history["workspaceID"] = w, w
 	channel := owner.post(t, "/api/channels/create", input{"workspaceID": w, "name": "public"}, 200)["channel"].(map[string]any)["id"].(string)
+	a.post(t, "/api/reactions/set", input{"workspaceID": w, "channelID": channel, "messageID": msg["id"].(string), "reaction": "like", "active": "true"}, 403)
 	a.post(t, "/api/tickets/from-message", input{"workspaceID": w, "channelID": channel, "messageID": msg["id"].(string), "body": "Forbidden"}, 403)
 	if got := owner.post(t, "/api/workspaces/usage", input{"workspaceID": w}, 200); got["messages"] != float64(0) {
 		t.Fatal("usage leaked private messages")

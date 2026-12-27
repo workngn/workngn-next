@@ -59,7 +59,7 @@ func pool(ctx context.Context, d *os.Root, c settings, role, file string) (*pgxp
 		var ok bool
 		err := conn.QueryRow(probe, `SELECT current_user=session_user AND session_user=$1::name
    AND current_setting('row_security')='on'
-   AND workngn_service.ready_v18($2,$3,$4,$5,$6)`, role, c.host, c.oidc.Issuer, c.oidc.ClientID, c.runtime, c.identity).Scan(&ok)
+   AND workngn_service.ready_v19($2,$3,$4,$5,$6)`, role, c.host, c.oidc.Issuer, c.oidc.ClientID, c.runtime, c.identity).Scan(&ok)
 		if err != nil || !ok {
 			return false, errDatabase
 		}

@@ -57,6 +57,8 @@ Success returns HTTP 200. A dash in the response column means an empty object.
 | `/api/channels/list` | `workspaceID`, `after`, `limit` | `channels` |
 | `/api/messages/create` | `workspaceID`, `channelID`, `parentID`, `body` | `message` |
 | `/api/messages/create` | `workspaceID`, `channelID`, `parentID`, `body`, `mentionIDs` | `message` |
+| `/api/reactions/set` | `workspaceID`, `channelID`, `messageID`, `reaction`, `active` | empty object |
+| `/api/reactions/list` | `workspaceID`, `channelID`, `after`, `limit` | `reactions` |
 | `/api/messages/list` | `workspaceID`, `channelID`, `after`, `limit` | `messages` |
 | `/api/messages/list` | `workspaceID`, `scope` set to `mentions`, `after`, `limit` | `messages` mentioning the signed-in member |
 | `/api/tickets/from-message` | `workspaceID`, `channelID`, `messageID`, `body` | `ticket` |
@@ -85,6 +87,8 @@ Invitation roles are `member` and `viewer`. The recipient fields identify the in
 Owners create channels with unique names of 1 to 60 characters without surrounding whitespace. Channel objects include `id` and `name`. Members and owners can post plain text of 1 to 16,000 characters. Use an empty `parentID` for a new message or a top-level message ID from this channel for a reply. Message objects include `id`, `parentID`, `authorID`, `body` and `createdAt`. Render names and messages as untrusted text.
 
 For shared posts and replies, `mentionIDs` is a comma-separated string of up to ten distinct workspace member references selected from the directory. Omit it for ordinary posts. Each recipient must be active, in this workspace and different from the sender. The server checks recipients and saves the post together. Message objects omit `mentionIDs` when empty. Direct messages and contribution downloads exclude this field.
+
+Owners and members set their own channel reaction with `like`, `celebrate` or `eyes`. Send the string `true` to add or `false` to remove. Repeating the request leaves the same state. Any current workspace member can list groups in channel order. Each group contains a message `id` and three arrays of workspace member references named `like`, `celebrate` and `eyes`. Only messages with reactions appear. Start with empty `after`, continue with the last message ID and replace the snapshot on refresh to catch removals. Direct messages are excluded.
 
 With `scope` set to `mentions`, the session determines the recipient. Entries contain `channelID`, `id`, `parentID`, `authorID`, `body` and `createdAt`, newest first. Start with an empty `after`. Continue with the last entry’s `channelID/id` in that workspace. Refresh from the beginning for new mentions.
 

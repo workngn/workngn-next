@@ -141,6 +141,14 @@ async function exercise(){
   await click(guest,"Mentions");
   await guest.locator(".mention-result").press("Enter");
   await guest.locator(".reply:focus .mention").waitFor();
+  phase="channel reactions";
+  await owner.locator(".reply").getByRole("button",{name:"Like, 0"}).press("Space");
+  await owner.locator('.reply [aria-pressed="true"]').waitFor();
+  await guest.locator(".reply .attribution").waitFor({timeout:10000});
+  await guest.locator(".reply").getByRole("button",{name:"Like, 1"}).press("Enter");
+  await guest.locator(".reply").getByRole("button",{name:"Like, 2"}).waitFor();
+  await guest.locator(".reply").getByRole("button",{name:"Like, 2"}).press("Space");
+  await guest.locator(".reply").getByRole("button",{name:"Like, 1"}).waitFor();
   phase="linked ticket";
   await owner.locator(".reply").getByRole("button",{name:"Make ticket"}).press("Enter");
   await fill(owner,"Create ticket",{body:"Check library hours"});
@@ -164,7 +172,7 @@ async function exercise(){
     }
   }
   for (const p of [owner,guest]) {
-    check(await p.locator(".linked-ticket").count()===0 && !(await p.locator("#messages").textContent()).includes("Check library hours"));
+    check(await p.locator(".reactions").count()===0 && await p.locator(".linked-ticket").count()===0 && !(await p.locator("#messages").textContent()).includes("Check library hours"));
   }
   phase="session resume";
   await guest.reload();

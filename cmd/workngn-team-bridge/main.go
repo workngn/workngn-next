@@ -43,7 +43,7 @@ type connection struct {
 var address = regexp.MustCompile(`^https://(stage-[a-z2-7]{26}\.localhost):([1-9][0-9]{3,4})/team/$`)
 var fingerprint = regexp.MustCompile(`^[a-f0-9]{64}$`)
 var csrf = regexp.MustCompile(`^[a-zA-Z0-9_-]{43}$`)
-var routes = regexp.MustCompile(`^/api/(sign-in|sign-out|session/resume|workspaces/(create|list|usage)|invite-requests/(create|read|revoke|confirm)|invites/(create|read|revoke|accept)|members/(directory|list|name|remove)|channels/(create|list)|messages/(create|list)|direct/(open|send|list|messages)|tickets/(list|activity|checklists|create|edit|from-message|read|source|triage))$`)
+var routes = regexp.MustCompile(`^/api/(sign-in|sign-out|session/resume|workspaces/(create|list|usage)|invite-requests/(create|read|revoke|confirm)|invites/(create|read|revoke|accept)|members/(directory|list|name|remove)|channels/(create|list)|messages/(create|list)|reactions/(list|set)|direct/(open|send|list|messages)|tickets/(list|activity|checklists|create|edit|from-message|read|source|triage))$`)
 var unavailable = errors.New("cannot verify this local team server")
 
 func connect(ctx context.Context, s server) (*connection, error) {

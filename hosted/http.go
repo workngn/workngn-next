@@ -350,10 +350,24 @@ func (a API) execute(ctx context.Context, session Session, path string, in map[s
 		}
 		message, err := a.Store.postMessage(ctx, session, workspace, in["channelID"], in["parentID"], in["body"], in["mentionIDs"])
 		return map[string]any{"message": message}, err
-	case "/api/members/directory", "/api/tickets/activity", "/api/members/list", "/api/channels/list", "/api/messages/list", "/api/tickets/list":
+	case "/api/reactions/set":
+		kind := in["reaction"]
+		if !fields(in, "workspaceID", "channelID", "messageID", "reaction", "active") ||
+			(kind != "like" && kind != "celebrate" && kind != "eyes") || (in["active"] != "true" && in["active"] != "false") {
+			return nil, errMalformed
+		}
+		return nil, a.Store.setReaction(ctx, session, workspace, in["channelID"], in["messageID"], kind, in["active"] == "true")
+	case "/api/reactions/list", "/api/members/directory", "/api/tickets/activity", "/api/members/list", "/api/channels/list", "/api/messages/list", "/api/tickets/list":
 		limit, err := strconv.Atoi(in["limit"])
 		if err != nil || strconv.Itoa(limit) != in["limit"] || limit < 1 || limit > 100 {
 			return nil, errMalformed
+		}
+		if path == "/api/reactions/list" {
+			if !fields(in, "workspaceID", "channelID", "after", "limit") {
+				return nil, errMalformed
+			}
+			groups, err := a.Store.reactions(ctx, session, workspace, in["channelID"], in["after"], limit)
+			return map[string]any{"reactions": groups}, err
 		}
 		if path == "/api/tickets/activity" {
 			if !fields(in, "workspaceID", "ticketID", "after", "limit") {
