@@ -43,6 +43,10 @@ func TestRestrictedRole(t *testing.T) {
  INSERT INTO hosted.tickets VALUES ('a','one','visible'), ('b','one','private');`)
 	for _, query := range []string{
 		"SELECT * FROM hosted.sessions",
+		"SELECT * FROM hosted.assignment_refs",
+		"INSERT INTO hosted.ticket_activity DEFAULT VALUES",
+		"UPDATE hosted.ticket_activity SET changes='[]'",
+		"DELETE FROM hosted.ticket_activity",
 		"SELECT * FROM hosted.memberships",
 		"SELECT * FROM hosted.invitations",
 		"UPDATE hosted.invitations SET status='pending'",
@@ -71,6 +75,9 @@ func TestRestrictedRole(t *testing.T) {
 	check := func(want int) {
 		t.Helper()
 		var count int
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM hosted.ticket_activity").Scan(&count); err != nil || count != want {
+			t.Fatal("activity row policy failed", count, err)
+		}
 		if err := tx.QueryRow(ctx, "SELECT count(*) FROM hosted.tickets").Scan(&count); err != nil || count != want {
 			t.Fatal("row policy failed", count, err)
 		}
@@ -80,7 +87,7 @@ func TestRestrictedRole(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(1)
-	if tag, err := tx.Exec(ctx, "UPDATE hosted.tickets SET body='change'"); err != nil || tag.RowsAffected() != 0 {
+	if tag, err := tx.Exec(ctx, "UPDATE hosted.tickets SET body='change',status='done',priority='high',assignee_id=NULL"); err != nil || tag.RowsAffected() != 0 {
 		t.Fatal("viewer changed a ticket", err)
 	}
 	if err := tx.Commit(ctx); err != nil {

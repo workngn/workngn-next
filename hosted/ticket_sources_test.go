@@ -164,12 +164,20 @@ func TestUpgradeTicketSources(t *testing.T) {
  INSERT INTO hosted.tickets VALUES ('a','old2','second'),('a','old1','first'),('b','old1','private');
  INSERT INTO hosted.channels (workspace_id,id,name,position) VALUES ('a','same','General',1),('b','same','General',1);
  INSERT INTO hosted.messages (workspace_id,channel_id,id,position,author_id,body) VALUES ('a','same','one',1,'writer','visible'),('b','same','two',1,'writer','private');`)
-	for _, sql := range []string{invitationPreviewMigration, sourceMigration, directoryMigration, versionMigration} {
+	for _, sql := range []string{invitationPreviewMigration, sourceMigration, directoryMigration, versionMigration, usageMigration, activityMigration} {
 		executeSQL(t, legacy, sql)
 	}
 	runtime := pool(t, dir, "legacy", "app")
 	s := Store{DB: runtime}
 	actor := Session{"write"}
+	legacyPage, err := s.Activity(ctx, actor, hosted.Target{WorkspaceID: "a", TicketID: "old1"}, 0, 100)
+	if err != nil || len(legacyPage.Events) != 0 || legacyPage.AssigneeID != "" {
+		t.Fatal("legacy history invented", err)
+	}
+	choices, err := s.Choices(ctx, actor, "a", "", 10)
+	if err != nil || len(choices) != 1 || !choices[0].Self {
+		t.Fatal("legacy writer missing", err)
+	}
 	linked, err := s.TicketFromMessage(ctx, actor, "a", "same", "one", "edited")
 	checkOutcome(t, err, nil)
 	all, err := s.Tickets(ctx, actor, "a", "", 100)
@@ -177,7 +185,7 @@ func TestUpgradeTicketSources(t *testing.T) {
 		t.Fatal("ticket migration did not assign distinct versions", err)
 	}
 	all[0].Version, all[1].Version = "", ""
-	if !slices.Equal(all, []Ticket{{ID: "old1", Body: "first"}, {ID: "old2", Body: "second"}, linked}) {
+	if !slices.Equal(all, []Ticket{{ID: "old1", Body: "first", Status: "backlog", Priority: "normal"}, {ID: "old2", Body: "second", Status: "backlog", Priority: "normal"}, linked}) {
 		t.Fatal("existing ticket lost during migration", err)
 	}
 	if _, err := legacy.Exec(ctx, `INSERT INTO hosted.tickets(workspace_id,id,body,channel_id,message_id) VALUES ('a','invalid','bad','same','two')`); err == nil {

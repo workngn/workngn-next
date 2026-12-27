@@ -24,7 +24,7 @@ type API struct {
 	Store  Store
 }
 
-var validTicketVersion = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+var validUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 var errMalformed = errors.New("invalid request")
 
@@ -214,14 +214,34 @@ func (a API) execute(ctx context.Context, session Session, path string, in map[s
 		}
 		message, err := a.Store.PostMessage(ctx, session, workspace, in["channelID"], in["parentID"], in["body"])
 		return map[string]any{"message": message}, err
-	case "/api/channels/list", "/api/messages/list", "/api/tickets/list":
+	case "/api/tickets/activity", "/api/members/list", "/api/channels/list", "/api/messages/list", "/api/tickets/list":
 		limit, err := strconv.Atoi(in["limit"])
 		if err != nil || strconv.Itoa(limit) != in["limit"] || limit < 1 || limit > 100 {
 			return nil, errMalformed
 		}
-		if path == "/api/channels/list" || path == "/api/tickets/list" {
+		if path == "/api/tickets/activity" {
+			if !fields(in, "workspaceID", "ticketID", "after", "limit") {
+				return nil, errMalformed
+			}
+			var after int64
+			if in["after"] != "" {
+				after, err = strconv.ParseInt(in["after"], 10, 64)
+				if err != nil || after <= 0 || strconv.FormatInt(after, 10) != in["after"] {
+					return nil, errMalformed
+				}
+			}
+			return a.Store.Activity(ctx, session, target, after, limit)
+		}
+		if path != "/api/messages/list" {
 			if !fields(in, "workspaceID", "after", "limit") {
 				return nil, errMalformed
+			}
+			if path == "/api/members/list" {
+				if in["after"] != "" && !validUUID.MatchString(in["after"]) {
+					return nil, errMalformed
+				}
+				members, err := a.Store.Choices(ctx, session, workspace, in["after"], limit)
+				return map[string]any{"members": members}, err
 			}
 			if path == "/api/tickets/list" {
 				tickets, err := a.Store.Tickets(ctx, session, workspace, in["after"], limit)
@@ -251,8 +271,14 @@ func (a API) execute(ctx context.Context, session Session, path string, in map[s
 			return nil, errMalformed
 		}
 		return nil, a.Store.Create(ctx, session, target, in["body"])
+	case "/api/tickets/triage":
+		v := Triage{Status: in["status"], Priority: in["priority"], AssigneeID: in["assigneeID"]}
+		if !fields(in, "workspaceID", "ticketID", "status", "priority", "assigneeID", "version") || !v.valid() || !validUUID.MatchString(in["version"]) {
+			return nil, errMalformed
+		}
+		return a.Store.Triage(ctx, session, target, v, in["version"])
 	case "/api/tickets/edit":
-		if !fields(in, "workspaceID", "ticketID", "body", "version") || len(in["body"]) < 1 || len(in["body"]) > 32768 || !validTicketVersion.MatchString(in["version"]) {
+		if !fields(in, "workspaceID", "ticketID", "body", "version") || len(in["body"]) < 1 || len(in["body"]) > 32768 || !validUUID.MatchString(in["version"]) {
 			return nil, errMalformed
 		}
 		return a.Store.Edit(ctx, session, target, in["body"], in["version"])
