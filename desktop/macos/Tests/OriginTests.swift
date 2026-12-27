@@ -60,6 +60,51 @@ struct OriginTests {
         precondition(!valid(#"{"action":"read"}"#, ticket: "WNG-1/../../codex/check"))
         precondition(!valid(#"{"action":"read"}"#, ticket: "WNG-1\n"))
         precondition(!valid(#"{"action":"run"}"#))
+        func allowed(_ path: String, _ body: Any = NSNull(), id: String = "local") -> Bool {
+            GitCodexRequest(["workspaceID": id, "path": path, "body": body]) != nil
+        }
+        precondition(allowed("/api/state", id: ""))
+        precondition(!allowed("/api/state", "{}"))
+        precondition(!allowed("/api/codex/check", "{}", id: ""))
+        precondition(allowed("/api/codex/check", "{}"))
+        precondition(allowed("/api/tickets/select", "{}"))
+        precondition(allowed("/api/tickets", #"{"provider":"codex","title":"Task","description":"","path":"layout.css"}"#))
+        for bad in ["/api/workspace", "/api/codex/unlock", "/api/tickets/WNG-01/preview",
+                    "/api/tickets/WNG-1/preview?", "/api/tickets/WNG-1/handoff", "/api/tickets/WNG-1/preview\n"] {
+            precondition(!allowed(bad, "{}"))
+        }
+        precondition(!allowed("/api/tickets/WNG-1/run", #"{"approval":"stub","approved":1}"#))
+        precondition(!allowed("/api/tickets/WNG-1/run", #"{"approval":"stub","approved":true,"path":"other.css"}"#))
+        precondition(allowed("/api/tickets/WNG-1/cancel", #"{"runID":"active"}"#))
+        precondition(!allowed("/api/tickets/WNG-1/cancel", #"{"runID":""}"#))
+        precondition(allowed("/api/tickets/WNG-1/preview", "{}"))
+        let preview = GitCodexRequest(["workspaceID":"local", "path":"/api/tickets/WNG-1/preview", "body":"{}"])!
+        var response: [String: Any] = [
+            "ticketID":"WNG-1", "approval":"server-only", "account":"test-account", "plan":"test-plan",
+            "model":"fixture", "version":"test-cli", "instructions":"Edit the selected file.", "base":"start",
+            "source":["base":"start", "blob":"object", "path":"layout.css", "content":"a {}"],
+            "prompt":#"{"TicketID":"WNG-1","Title":"Fix","Description":"","Path":"layout.css","Base":"start","Blob":"object","Content":"a {}"}"#,
+            "expiresAt":"2100-01-01T10:00:00.123456789Z"
+        ]
+        let disclosure = GitDisclosure(response, for: preview)!
+        precondition(disclosure.reference != disclosure.approval)
+        precondition(disclosure.details.contains("a {}") && disclosure.summary.contains("test-account"))
+        func run(_ reference: String, ticket: String = "WNG-1", workspace: String = "local") -> GitCodexRequest {
+            GitCodexRequest(["workspaceID":workspace, "path":"/api/tickets/" + ticket + "/run",
+                             "body": #"{"approval":"\#(reference)","approved":true}"#])!
+        }
+        precondition(disclosure.matches(run(disclosure.reference)))
+        precondition(!disclosure.matches(run(disclosure.approval)))
+        precondition(!disclosure.matches(run(disclosure.reference, ticket:"WNG-2")))
+        precondition(!disclosure.matches(run(disclosure.reference, workspace:"different")))
+        response["source"] = ["base":"start", "blob":"object", "path":"layout.css", "content":"different"]
+        precondition(GitDisclosure(response, for: preview) == nil)
+        response["source"] = ["base":"proposal", "blob":"object", "path":"layout.css", "content":"a {}"]
+        response["prompt"] = #"{"TicketID":"WNG-1","Title":"Fix","Description":"","Path":"layout.css","Base":"proposal","Blob":"object","Content":"a {}","RevisionOf":"WNG-3","Feedback":"Try this"}"#
+        let revision = GitDisclosure(response, for: preview)!
+        precondition(revision.details.contains("Try this") && revision.details.contains("proposal"))
+        response["expiresAt"] = "2020-01-01T10:00:00Z"
+        precondition(GitDisclosure(response, for: preview) == nil)
         print("Loopback, launch pipe and owner request tests passed")
     }
 }

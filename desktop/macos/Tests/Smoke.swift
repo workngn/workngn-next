@@ -10,6 +10,7 @@ struct Smoke {
         let home = URL(fileURLWithPath: CommandLine.arguments[1])
         precondition(FileManager.default.fileExists(atPath: home.appendingPathComponent("qa-only").path))
         let mode = CommandLine.arguments[2]
+        let checkout = mode == "checkout" || mode == "gitcodex"
         let app = NSApplication.shared
         app.setActivationPolicy(.prohibited)
         var opened: [URL] = []
@@ -41,13 +42,16 @@ struct Smoke {
             precondition(checks == 3)
             done(backupFile!)
         }, pickCheckout: { _, done in
-            precondition(mode == "checkout")
+            precondition(checkout)
             checkoutPicks += 1
             done(home.appendingPathComponent(checkoutPicks == 2 ? "Not a checkout" : "Sample checkout"))
         }, pickSource: { _, repo in
-            precondition(mode == "checkout" && repo.lastPathComponent == "Sample checkout")
+            precondition(checkout && repo.lastPathComponent == "Sample checkout")
             sourcePicks += 1
             return sourcePicks == 1 ? nil : repo.appendingPathComponent("layout.css")
+        }, pickCodex: { _ in
+            precondition(mode == "gitcodex")
+            return home.appendingPathComponent("mock")
         }) { url in
             precondition(mode == "browser")
             opened.append(url)
@@ -67,7 +71,7 @@ struct Smoke {
             try! other.run()
             precondition(Origin(launchLine(output.fileHandleForReading) ?? "") != nil)
         }
-        DispatchQueue.global().asyncAfter(deadline: .now() + (mode == "checkout" ? 60 : 25)) { exit(2) }
+        DispatchQueue.global().asyncAfter(deadline: .now() + (checkout ? 60 : 25)) { exit(2) }
         var testedNavigation = false
         var stage = 0
         var checkingDraft = false
@@ -82,10 +86,10 @@ struct Smoke {
                 }
                 if let web = root as? WKWebView {
                     precondition(!other.isRunning)
-                    if mode == "checkout" {
+                    if checkout {
                         guard web.url != nil, !web.isLoading else { poll(); return }
                         Task { @MainActor in
-                            do { try await checkoutSmoke(web, delegate, home) }
+                            do { try await checkoutSmoke(web, delegate, home, mode) }
                             catch { fatalError("Checkout smoke failed: \(error)") }
                         }
                         return
@@ -433,7 +437,7 @@ return true;
 """
 
 @MainActor
-private func checkoutSmoke(_ personal: WKWebView, _ delegate: App, _ home: URL) async throws {
+private func checkoutSmoke(_ personal: WKWebView, _ delegate: App, _ home: URL, _ mode: String) async throws {
     func evaluate(_ web: WKWebView, _ script: String, _ arguments: [String: Any]) async throws -> Any? {
         try await withCheckedThrowingContinuation { continuation in
             web.callAsyncJavaScript(script, arguments: arguments, in: nil, in: .page) {
@@ -459,7 +463,7 @@ private func checkoutSmoke(_ personal: WKWebView, _ delegate: App, _ home: URL) 
     }
 
     let item = NSApp.mainMenu!.item(withTitle: "File")!.submenu!.item(withTitle: "Open Git Checkout…")!
-    func open(_ folder: String, jobs: Int) async throws -> NSWindow? {
+    func open(_ folder: String, jobs: Int, connect: Bool = false) async throws -> NSWindow? {
         while !delegate.validateMenuItem(item) || personal.window?.attachedSheet != nil { try await pause() }
         precondition(NSApp.sendAction(item.action!, to: item.target, from: item))
         let sheet = personal.window!.attachedSheet!
@@ -468,10 +472,21 @@ private func checkoutSmoke(_ personal: WKWebView, _ delegate: App, _ home: URL) 
         precondition(content.contains { ($0 as? NSTextField)?.stringValue.hasPrefix(path + "\n") == true })
         let popup = content.compactMap { $0 as? NSPopUpButton }.first!
         precondition(popup.indexOfSelectedItem == 0 && popup.numberOfItems == 2)
+        let toggle = content.compactMap { $0 as? NSButton }.first { $0.title == "Connect Codex for this checkout" }!
+        precondition(toggle.state == .off && toggle.isEnabled)
+        if connect { toggle.state = .on }
         if jobs == 2 { popup.selectItem(at: 1) }
         personal.window!.endSheet(sheet, returnCode: jobs == 0 ? .alertFirstButtonReturn : .alertSecondButtonReturn)
-        while personal.window?.attachedSheet != nil { try await pause() }
+        while personal.window?.attachedSheet === sheet { try await pause() }
         if jobs == 0 { return nil }
+        if connect {
+            while personal.window?.attachedSheet == nil { try await pause() }
+            let trust = personal.window!.attachedSheet!
+            let labels = views(trust.contentView!).compactMap { ($0 as? NSTextField)?.stringValue }
+            precondition(labels.contains { $0.contains(path) && $0.contains(home.appendingPathComponent("mock").path)
+                && $0.contains("mac-codex") && $0.contains("charges") })
+            personal.window!.endSheet(trust, returnCode: .alertSecondButtonReturn)
+        }
         while true {
             for window in NSApp.windows where window.title == "Git Review — " + folder {
                 if jobs == 1 && folder == "Not a checkout" {
@@ -486,6 +501,17 @@ private func checkoutSmoke(_ personal: WKWebView, _ delegate: App, _ home: URL) 
         }
     }
 
+    if mode == "gitcodex" {
+        let profile = home.appendingPathComponent("Library/Application Support/workngn-next/mac-codex")
+        try Data("hang".utf8).write(to: profile.appendingPathComponent("testcase"))
+        let called = profile.appendingPathComponent("called")
+        if FileManager.default.fileExists(atPath: called.path) { try FileManager.default.removeItem(at: called) }
+        let window = try await open("Sample checkout", jobs: 1, connect: true)!
+        try await gitCodexSmoke(window.contentView as! WKWebView, profile)
+        try Data().write(to: home.appendingPathComponent("passed-gitcodex"))
+        NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
+        return
+    }
     try await checkDraft(true)
     _ = try await open("Sample checkout", jobs: 0)
     let invalid = try await open("Not a checkout", jobs: 1)!
@@ -508,7 +534,8 @@ private func checkoutSmoke(_ personal: WKWebView, _ delegate: App, _ home: URL) 
           .find(b => b.textContent === name && !b.disabled);
         const initial = await state();
         if (!initial.desktop || initial.localJobLimit !== jobs || initial.codex?.enabled ||
-            window.webkit?.messageHandlers?.workngnOwner || window.webkit?.messageHandlers?.workngnSetup) throw Error();
+            window.webkit?.messageHandlers?.workngnOwner || window.webkit?.messageHandlers?.workngnSetup ||
+            window.webkit?.messageHandlers?.workngnGitCodex) throw Error();
         if (jobs === 2) {
           await waitFor(() => !get('#create').hidden && !get('#title').readOnly);
           get('#title').value = 'Local checkout test';
@@ -644,4 +671,94 @@ private func handoffSmoke(_ first: WKWebView, _ home: URL, reopen: () async thro
     precondition(restored == commit)
     try await confirm("accept", expecting: commit)
     try await wait("document.getElementById('handoff-heading')?.textContent === 'Accepted locally'")
+}
+
+@MainActor
+private func gitCodexSmoke(_ web: WKWebView, _ profile: URL) async throws {
+    func evaluate(_ script: String) async throws -> Bool {
+        let value: Any? = try await withCheckedThrowingContinuation { continuation in
+            web.callAsyncJavaScript(script, arguments: [:], in: nil, in: .page) {
+                continuation.resume(with: $0)
+            }
+        }
+        return value as? Bool == true
+    }
+    func pause() async throws { try await Task.sleep(nanoseconds: 100_000_000) }
+    func wait(_ condition: String) async throws {
+        for _ in 0..<120 {
+            if try await evaluate("return !!(" + condition + ")") { return }
+            try await pause()
+        }
+        fatalError("Missing Git Codex control: " + condition)
+    }
+    func click(_ selector: String) async throws {
+        let node = "document.querySelector('" + selector + "')"
+        try await wait(node + " && !" + node + ".disabled")
+        _ = try await evaluate(node + ".click()")
+    }
+    func press(_ title: String) async throws {
+        let button = "[...document.querySelectorAll('#ticket button')].find(b => !b.disabled && b.textContent === '" + title + "')"
+        try await wait(button)
+        _ = try await evaluate(button + ".click()")
+    }
+    func confirm(_ approve: Bool) async throws {
+        try await press("Preview request")
+        try await wait("document.querySelector('#consent').open")
+        let exact = try await evaluate("""
+        const text = id => document.getElementById(id).textContent;
+        const prompt = JSON.parse(text('prompt'));
+        return text('source-text') === '.menu { overflow: hidden; }\\n' &&
+          prompt.Content === text('source-text') && prompt.Title === 'Private checkout change' &&
+          text('source-heading') === 'layout.css' && text('instructions').length > 0 &&
+          text('consent').includes('test-model') && text('consent').includes('Charges may apply') &&
+          document.activeElement.id === 'consent-title';
+        """)
+        precondition(exact)
+        try await click("#approve")
+        while web.window?.attachedSheet == nil { try await pause() }
+        let sheet = web.window!.attachedSheet!
+        func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
+        let disclosure = views(sheet.contentView!).compactMap { ($0 as? NSTextView)?.string }
+        precondition(disclosure.contains { $0.contains("Private checkout change") && $0.contains("layout.css")
+            && $0.contains("overflow: hidden") && !$0.contains("unstaged style") })
+        web.window!.endSheet(sheet, returnCode: approve ? .alertSecondButtonReturn : .alertFirstButtonReturn)
+        while web.window?.attachedSheet != nil { try await pause() }
+    }
+
+    let called = profile.appendingPathComponent("called").path
+    try await wait("document.querySelector('#account')?.textContent.includes('Account fingerprint')")
+    _ = try await evaluate("location.hash = 'new'")
+    try await wait("!document.querySelector('#create').hidden")
+    try await click("#codex-choice input")
+    _ = try await evaluate("""
+    const title = document.querySelector('#title');
+    title.value = 'Private checkout change';
+    title.dispatchEvent(new Event('input', {bubbles:true}));
+    """)
+    try await click("#pick-file")
+    try await wait("!document.querySelector('#pick-file').disabled")
+    try await wait("document.querySelector('#submit').disabled")
+    try await click("#pick-file")
+    try await click("#submit")
+    try await confirm(false)
+    try await wait("!document.querySelector('#error').hidden")
+    precondition(!FileManager.default.fileExists(atPath: called))
+    try await confirm(true)
+    while !FileManager.default.fileExists(atPath: called) { try await pause() }
+    try await press("Stop run")
+    try await wait("document.querySelector('#ticket .failed')")
+    try Data("edit".utf8).write(to: profile.appendingPathComponent("testcase"))
+    try await confirm(true)
+    try await wait("document.querySelector('#ticket .patch')?.textContent.includes('overflow-wrap: anywhere')")
+    try await press("Accept result")
+    try await click("#confirm")
+    try await wait("document.querySelector('#ticket .accepted')")
+    let privateEdit = try await evaluate("""
+    const state = await fetch('/api/state').then(r => r.json());
+    const text = JSON.stringify(state);
+    return !state.codex.unlocked && !text.includes('Private checkout change') &&
+      !text.includes('layout.css') && !text.includes('overflow-wrap: anywhere') &&
+      !localStorage.length && !sessionStorage.length && !!window.webkit.messageHandlers.workngnHandoff;
+    """)
+    precondition(privateEdit)
 }

@@ -113,6 +113,7 @@
             <div id="edit-options" hidden>
               <label class="edit-toggle"><input id="edit" type="checkbox" autocomplete="off">Edit one tracked file instead of writing a brief</label>
               <div id="file-fields" hidden>
+                <button class="small" type="button" id="pick-file" hidden>Choose a tracked file…</button>
                 <label for="file-path">Path from the repository root</label>
                 <input id="file-path" placeholder="src/message.js" autocomplete="off" spellcheck="false" autocapitalize="none" maxlength="240" aria-describedby="file-guidance">
                 <p id="file-guidance">Choose a non-sensitive .go, .js, .ts, .tsx or .css file up to 32 KiB. You’ll review the full committed file before sharing it. Staged and unsaved changes stay local.</p>
@@ -155,10 +156,10 @@
     <p id="scope"></p>
     <dl></dl>
     <h3>Instructions</h3>
-    <pre id="instructions"></pre>
+    <pre id="instructions" tabindex="0" aria-label="Instructions"></pre>
     <section id="edit-disclosure" hidden>
       <h3>Ticket</h3>
-      <pre id="ticket-text"></pre>
+      <pre id="ticket-text" tabindex="0" aria-label="Ticket"></pre>
       <h3 id="source-heading"></h3>
       <pre id="source-text" tabindex="0" aria-labelledby="source-heading"></pre>
     </section>

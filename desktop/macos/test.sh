@@ -8,7 +8,7 @@ cd "$(dirname "$0")"
 scratch=$(mktemp -d)
 scratch=$(cd "$scratch" && pwd -P)
 trap 'rm -rf "$scratch"' EXIT
-xcrun swiftc -swift-version 5 Origin.swift Owner.swift Handoff.swift Tests/OriginTests.swift -o "$scratch/check"
+xcrun swiftc -swift-version 5 Origin.swift Owner.swift Handoff.swift GitCodex.swift Tests/OriginTests.swift -o "$scratch/check"
 "$scratch/check"
 ./build.sh "$scratch"
 contents="$scratch/Workngn Next.app/Contents"
@@ -17,16 +17,16 @@ xcrun swiftc -swift-version 5 Backup.swift Tests/BackupTests.swift -o "$scratch/
     -desktop-helper "$contents/Helpers/workngn" -desktop-backup-test "$scratch/backup-check")
 if [ "${1:-}" = "--headless" ]; then
     # Compile the desktop test entry point without starting AppKit or WebKit.
-    xcrun swiftc -swift-version 5 App.swift Backup.swift Checkout.swift Origin.swift Owner.swift Handoff.swift Tests/Smoke.swift -o "$scratch/smoke"
+    xcrun swiftc -swift-version 5 App.swift Backup.swift Checkout.swift Origin.swift Owner.swift Handoff.swift GitCodex.swift Tests/Smoke.swift -o "$scratch/smoke"
     cd ../..
-    go test -count=1 -run '^TestDesktop(Lifecycle|Git)$' . -args -desktop-helper "$contents/Helpers/workngn"
+    go test -count=1 -run '^TestDesktop(Lifecycle|Git|GitCodex)$' . -args -desktop-helper "$contents/Helpers/workngn"
     exit
 fi
 home="$scratch/disposable"
 mkdir "$home"
 touch "$home/qa-only"
 plutil -replace CFBundleIdentifier -string ai.workngn.next.preview.tests "$contents/Info.plist"
-xcrun swiftc -swift-version 5 App.swift Backup.swift Checkout.swift Origin.swift Owner.swift Handoff.swift Tests/Smoke.swift -o "$contents/MacOS/Workngn"
+xcrun swiftc -swift-version 5 App.swift Backup.swift Checkout.swift Origin.swift Owner.swift Handoff.swift GitCodex.swift Tests/Smoke.swift -o "$contents/MacOS/Workngn"
 codesign --force --sign - "$scratch/Workngn Next.app"
 run() {
     env -i HOME="$home" CFFIXED_USER_HOME="$home" PATH=/usr/bin:/bin TMPDIR="$home/" \
@@ -76,5 +76,9 @@ branch=$(fixture_git for-each-ref --format='%(refname)' 'refs/heads/workngn/WNG-
 fixture_git show "$branch:docs/tasks/WNG-1.md" | grep -q 'Local checkout test'
 
 run owner
+run gitcodex
+test "$(fixture_git rev-parse HEAD)" = "$before"
+test "$(fixture_git show :note)" = staged
+test "$(cat "$repo/layout.css")" = '/* unstaged style */'
 run backup
 run restore

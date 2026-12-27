@@ -65,7 +65,11 @@ func (a *app) configure(cli providers.Codex) error {
 		return errors.New("keep the Codex binary and dedicated profile outside the checkout, and the profile separate from ticket data")
 	}
 	cli.Binary = binary
-	if err := cli.Init(excluded); err != nil {
+	prepare := cli.Init
+	if a.desktop && a.repo != "" {
+		prepare = cli.Existing
+	}
+	if err := prepare(excluded); err != nil {
 		return err
 	}
 	if outsideCheckout(cli.Home, a.root.Name()) != nil {
@@ -189,6 +193,9 @@ func (a *app) refresh(ctx context.Context) {
 		state.Message = "Check the supported Codex CLI and dedicated ChatGPT profile."
 	} else if !state.Ready {
 		state.Message = "Sign in with ChatGPT using -codex-login in a terminal."
+		if a.desktop {
+			state.Message = "Close this Git window and sign in through Workngn on your Mac."
+		}
 	}
 	a.mu.Lock()
 	a.codex.status = state
