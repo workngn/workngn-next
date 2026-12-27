@@ -231,6 +231,7 @@ async function test(engine, home, binary) {
     await expect(page.locator(".file-handoff .publication")).toHaveCount(0);
     const accepted = await field("commit").textContent();
     assert.notEqual(accepted,reviewed);
+    await expect(page.locator(".draft-preview")).not.toContainText("coordinated edits");
     const draft = page.locator("#draft-preview");
     await draft.evaluate(button => button.click());
     assert.deepEqual(await page.evaluate(() => window.drafts), []);

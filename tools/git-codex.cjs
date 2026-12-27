@@ -4,7 +4,7 @@ const { chromium, webkit, expect } = require("@playwright/test");
 const assert = require("node:assert/strict");
 const { execFileSync, spawn } = require("node:child_process");
 const { once } = require("node:events");
-const { randomBytes, randomUUID } = require("node:crypto");
+const { createHash, randomBytes, randomUUID } = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -109,8 +109,13 @@ async function test(engine, home, binary, linked = false, multi = false) {
       assert(!raw.includes(owner));
       return { status: r.status, body: raw, createdID: r.headers.get("X-Ticket-ID") };
     });
+    const previews = [];
+    await page.exposeFunction("previewFixture", payload => { previews.push(payload); return true; });
     await page.addInitScript(() => {
-      window.webkit = { messageHandlers: { workngnGitCodex: { postMessage: window.fixture } } };
+      window.webkit = { messageHandlers: {
+        workngnGitCodex: { postMessage: window.fixture },
+        workngnDraft: { postMessage: window.previewFixture },
+      } };
     });
     const button = name => page.getByRole("button", { name, exact: true });
     const press = async name => {
@@ -123,6 +128,56 @@ async function test(engine, home, binary, linked = false, multi = false) {
       if (multi && process.env.WORKNGN_EDIT_SHOTS) {
         await page.screenshot({ path: path.join(process.env.WORKNGN_EDIT_SHOTS, label + "-" + engine.name() + ".png") });
       }
+    };
+    const checkPreview = async () => {
+      assert.equal(previews.length, 0);
+      const edit = (await (await request("/api/state")).json()).tickets.find(t => t.status === "accepted");
+      for (const width of [375, 1040]) {
+        await page.setViewportSize({ width, height: 740 });
+        const hint = page.locator(".draft-preview");
+        await expect(hint).toContainText("Publishing coordinated edits is disabled");
+        await press("Preview GitHub draft…");
+        await expect(page.locator("#draft-preview")).toBeEnabled();
+        assert.deepEqual(previews.shift(), { workspaceID, ticketID: edit.id, commit: edit.commit });
+        assert(await hint.evaluate(el => el.scrollWidth <= el.clientWidth));
+        await capture((linked ? "revision-" : "preview-") + width);
+      }
+      // Run the same read-only helper as the native sheet. All transport is
+      // confined to the disposable clone and a GET-only local script.
+      const remote = path.join(home, "base.git");
+      git("clone", "-q", "--bare", "--no-local", "--single-branch", "-b", "main", repo, remote);
+      const mockGit = path.join(home, "fixture-git");
+      const mockGH = path.join(home, "fixture-gh");
+      fs.writeFileSync(mockGit, `#!/bin/sh
+set -eu
+export GIT_ALLOW_PROTOCOL=file
+exec /usr/bin/git -c "url.file://$(dirname "$0")/base.git.insteadOf=https://github.com/sample/project.git" "$@"
+`, { mode: 0o700 });
+      fs.writeFileSync(mockGH, `#!/bin/sh
+set -eu
+case "$5 $6" in
+  "GET repos/sample/project") echo '{"full_name":"sample/project","visibility":"private","private":true,"permissions":{"push":true}}';;
+  "GET repos/sample/project/pulls?"*) echo '[]';;
+  *) exit 1;;
+esac
+`, { mode: 0o700 });
+      fs.mkdirSync(path.join(home, "config"), { mode: 0o700 });
+      const data = path.join(path.dirname(profile), createHash("sha256").update(repo).digest("hex"));
+      const output = execFileSync(binary + "-publish", ["preview", "-while-open", "-repo", repo, "-data", data,
+        "-ticket", edit.id, "-commit", edit.commit, "-repository", "sample/project", "-base", "main",
+        "-git", mockGit, "-gh", mockGH, "-gh-config", home + "/config"], { env, encoding: "utf8" });
+      assert(output.startsWith("Read-only coordinated Codex preview. Draft creation is disabled."));
+      assert(output.includes("sample/project (private)"));
+      assert(output.includes(git("cat-file", "commit", edit.commit)));
+      assert(output.endsWith("Exact diff\n" + edit.patch));
+      for (const file of paths) {
+        const label = git("rev-parse", head + ":" + file) === git("rev-parse", edit.commit + ":" + file)
+          ? "Unchanged context" : "Changed file";
+        assert(output.includes(label.padEnd(20) + file + " ("));
+        assert(output.includes(git("show", edit.commit + ":" + file)));
+      }
+      assert(!output.includes("unsaved") && !output.includes("Private edit"));
+      assert.equal(git("--git-dir=" + remote, "for-each-ref", "refs/heads/workngn"), "");
     };
     const verifyCheckout = () => {
       assert.equal(git("rev-parse", "HEAD").trim(), head);
@@ -208,7 +263,7 @@ async function test(engine, home, binary, linked = false, multi = false) {
       assert.equal(published.messages[1].body, "Project ticket WNG-1 · Git review WNG-2 accepted locally. No merge or push.");
       assert(!JSON.stringify(published).match(/layout\.css|focus-visible|Add focus outline/));
       assert.equal(requests, 2);
-      if (multi) await expect(page.locator("#draft-preview")).toHaveCount(0);
+      if (multi) await checkPreview();
       verifyCheckout();
       console.log(engine.name() + (multi ? " coordinated" : "") + " linked Git edit and revision passed");
       return;
@@ -277,7 +332,7 @@ async function test(engine, home, binary, linked = false, multi = false) {
     assert.equal(requests, 3);
     assert.equal(await page.evaluate(() => sessionStorage.length + localStorage.length), 0);
     await expect(observer.locator("#draft-preview")).toHaveCount(0);
-    if (multi) await expect(page.locator("#draft-preview")).toHaveCount(0);
+    if (multi) await checkPreview();
     verifyCheckout();
     console.log(engine.name() + (multi ? " coordinated" : "") + " native Git edit bridge passed");
   } finally {
@@ -292,6 +347,7 @@ async function test(engine, home, binary, linked = false, multi = false) {
   try {
     const binary = path.join(root, "workngn");
     execFileSync("go", ["build", "-o", binary, "."]);
+    execFileSync("go", ["build", "-o", binary + "-publish", "./cmd/workngn-publish"]);
     for (const engine of [chromium, webkit]) {
       await test(engine, path.join(root, engine.name() + "-linked"), binary, true);
       await test(engine, path.join(root, engine.name()), binary);

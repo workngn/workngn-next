@@ -118,7 +118,10 @@ final class DraftBridge: NSObject, WKScriptMessageHandlerWithReply {
         }
         let review = NSAlert()
         review.messageText = "Draft preview · \(request.ticketID)"
-        review.informativeText = "github.com/\(destination.repository) → \(destination.base)\nRead-only snapshot. Publishing still requires a separate review in Terminal."
+        let guidance = output.hasPrefix("Read-only coordinated Codex preview.")
+            ? "Read-only snapshot. Publishing coordinated edits is disabled."
+            : "Read-only snapshot. Publishing still requires a separate review in Terminal."
+        review.informativeText = "github.com/\(destination.repository) → \(destination.base)\n\(guidance)"
         review.accessoryView = disclosureView(output)
         review.addButton(withTitle: "Done")
         _ = await review.beginSheetModal(for: window)
