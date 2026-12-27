@@ -28,10 +28,13 @@ var channelMigration string
 //go:embed migrations/005_invitation_preview.sql
 var invitationPreviewMigration string
 
+//go:embed migrations/006_ticket_sources.sql
+var sourceMigration string
+
 // Migrate initializes an empty staging database once. Never run at request time.
 func Migrate(ctx context.Context, db *pgxpool.Pool) error {
 	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
-		for _, sql := range []string{firstMigration, runtimeMigration, invitationMigration, channelMigration, invitationPreviewMigration} {
+		for _, sql := range []string{firstMigration, runtimeMigration, invitationMigration, channelMigration, invitationPreviewMigration, sourceMigration} {
 			if _, err := tx.Exec(ctx, sql); err != nil {
 				return err
 			}

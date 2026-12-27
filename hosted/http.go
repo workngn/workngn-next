@@ -197,14 +197,18 @@ func (a API) execute(ctx context.Context, session Session, path string, in map[s
 		}
 		message, err := a.Store.PostMessage(ctx, session, workspace, in["channelID"], in["parentID"], in["body"])
 		return map[string]any{"message": message}, err
-	case "/api/channels/list", "/api/messages/list":
+	case "/api/channels/list", "/api/messages/list", "/api/tickets/list":
 		limit, err := strconv.Atoi(in["limit"])
 		if err != nil || strconv.Itoa(limit) != in["limit"] || limit < 1 || limit > 100 {
 			return nil, errMalformed
 		}
-		if path == "/api/channels/list" {
+		if path == "/api/channels/list" || path == "/api/tickets/list" {
 			if !fields(in, "workspaceID", "after", "limit") {
 				return nil, errMalformed
+			}
+			if path == "/api/tickets/list" {
+				tickets, err := a.Store.Tickets(ctx, session, workspace, in["after"], limit)
+				return map[string]any{"tickets": tickets}, err
 			}
 			channels, err := a.Store.Channels(ctx, session, workspace, in["after"], limit)
 			return map[string]any{"channels": channels}, err
@@ -214,6 +218,17 @@ func (a API) execute(ctx context.Context, session Session, path string, in map[s
 		}
 		messages, err := a.Store.Messages(ctx, session, workspace, in["channelID"], in["after"], limit)
 		return map[string]any{"messages": messages}, err
+	case "/api/tickets/from-message":
+		if !fields(in, "workspaceID", "channelID", "messageID", "body") || !validLinkedBody(in["body"]) {
+			return nil, errMalformed
+		}
+		ticket, err := a.Store.TicketFromMessage(ctx, session, workspace, in["channelID"], in["messageID"], in["body"])
+		return map[string]any{"ticket": ticket}, err
+	case "/api/tickets/source":
+		if !fields(in, "workspaceID", "ticketID") {
+			return nil, errMalformed
+		}
+		return a.Store.TicketSource(ctx, session, target)
 	case "/api/tickets/create", "/api/tickets/edit":
 		if !fields(in, "workspaceID", "ticketID", "body") || len(in["body"]) < 1 || len(in["body"]) > 32768 {
 			return nil, errMalformed

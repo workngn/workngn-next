@@ -50,6 +50,14 @@ Every active workspace role can read the full channel history. Owners create cha
 
 From this directory run `go test -race -count=1 -run 'TestTeamChannel|TestChannelDatabasePolicy' .` with the disposable fixture prerequisites above. These tests cover two independent sign-ins, cross-workspace and cross-channel rejection, direct database permissions, a role change while writing, 20 simultaneous replies and pagination. They restore channels and messages to a fresh database without restoring sessions, invitations or memberships. Access stays closed until a fresh sign-in and independent membership reconciliation. A removed member stays locked out.
 
+## Tickets from conversations
+
+[Migration 006](migrations/006_ticket_sources.sql) adds optional source references and a stable position to every ticket. Apply it once in a transaction as the migration owner after the channel schema is present. It can run independently of the invitation preview. Older tickets keep their text and IDs. They have no source and appear in ID order within each workspace. New tickets follow in insertion order. A database trigger serializes inserts per workspace through commit, including independent tickets. Editing text leaves the source and list position unchanged.
+
+Only an owner or member can create a ticket from a message. The [request](HTTP.md#requests) names the workspace, channel and message together. Foreign keys enforce the same relationship on restore. Each message or reply can have one linked ticket. Teammates with read access can follow the ticket back to the original thread. No other channel text is copied into the ticket.
+
+Run `go test -race -count=1 -run 'TestTicketFromMessage|TestUpgradeTicketSources|TestLinkedTicketAPI' .` to exercise concurrent creation, permissions, a staged upgrade from existing tickets, loopback HTTPS and backup recovery. If rolling back, disable these routes and use an isolated pre-update backup with the older server. Preserve newer work separately and reconcile current access before reopening the workspace.
+
 ## Recovery rehearsal and limits
 
 The rehearsal creates a ticket and backs up the database without session, membership or invitation rows. It revokes a membership after the backup, restores into a different database and checks that old sessions and fresh sessions both lack access. The test then imports a separate synthetic list of current memberships. The revoked user stays locked out, and an invitation revoked after backup cannot be accepted after recovery. Issue fresh invitations only after reconciling ownership. Both databases exercise overlapping ticket numbers, concurrent reads and writes, pending revocations and rollback at commit.
