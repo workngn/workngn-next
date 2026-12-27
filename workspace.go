@@ -1,0 +1,203 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+	"unicode"
+	"unicode/utf8"
+)
+
+// Personal work and checkout-specific conversations never share a file or
+// reference ticket history, repository contents, receipts or provider state.
+type workspaceStore struct {
+	mu   sync.Mutex
+	path string
+	last os.FileInfo
+	data workspaceData
+}
+
+type workspaceData struct {
+	Projects []localProject `json:"projects"`
+	Channels []channel      `json:"channels"`
+	Messages []message      `json:"messages"`
+	Items    []workItem     `json:"items"`
+	Agents   []localAgent   `json:"agents"`
+}
+
+type workspaceFile struct {
+	Version int    `json:"version"`
+	Repo    string `json:"repo"`
+	workspaceData
+}
+
+type localProject struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+type channel struct {
+	ID        string `json:"id"`
+	ProjectID string `json:"projectID"`
+	Name      string `json:"name"`
+}
+
+type message struct {
+	ID        string    `json:"id"`
+	ChannelID string    `json:"channelID"`
+	ParentID  string    `json:"parentID"`
+	AuthorID  string    `json:"authorID"`
+	Body      string    `json:"body"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+type workItem struct {
+	ID          string `json:"id"`
+	ProjectID   string `json:"projectID"`
+	MessageID   string `json:"messageID"`
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	Priority    string `json:"priority"`
+	Status      string `json:"status"`
+	AssigneeID  string `json:"assigneeID"`
+}
+
+type localAgent struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Role         string `json:"role"`
+	Provider     string `json:"provider"`
+	Instructions string `json:"instructions"`
+}
+
+func (a *app) openWorkspace() error {
+	ws := &a.workspace
+	ws.path = "personal.json"
+	if a.repo != "" {
+		ws.path = "workspace.json"
+	}
+	info, err := a.root.Lstat(ws.path)
+	if errors.Is(err, os.ErrNotExist) {
+		ws.data = workspaceData{[]localProject{}, []channel{}, []message{}, []workItem{}, []localAgent{}}
+		return nil
+	}
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Sys().(*syscall.Stat_t).Nlink != 1 {
+		return errors.New("the workspace must be a private regular file")
+	}
+	raw, err := a.root.ReadFile(ws.path)
+	if err != nil {
+		return err
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	var file workspaceFile
+	if !utf8.Valid(raw) || d.Decode(&file) != nil || d.Decode(new(any)) != io.EOF || file.Version != 1 || file.Repo != a.repo || file.validate() != nil {
+		return errors.New("cannot verify this workspace. Its data was left unchanged")
+	}
+	ws.last = info
+	ws.data = file.workspaceData
+	return nil
+}
+
+func (a *app) workspaceState(w http.ResponseWriter, r *http.Request) {
+	a.workspace.mu.Lock()
+	data := a.workspace.data
+	a.workspace.mu.Unlock()
+	a.writeWorkspace(w, data)
+}
+
+func (a *app) writeWorkspace(w http.ResponseWriter, data workspaceData) {
+	writeJSON(w, 200, struct {
+		WorkspaceID     string            `json:"workspaceID"`
+		ReviewAvailable bool              `json:"reviewAvailable"`
+		User            map[string]string `json:"user"`
+		workspaceData
+	}{a.workspaceID, a.repo != "", map[string]string{"id": "me", "name": "You"}, data})
+}
+
+func validField(s string, n int, multiline bool) bool {
+	return utf8.RuneCountInString(s) <= n && !strings.ContainsFunc(s, func(c rune) bool {
+		return unicode.IsControl(c) && !(multiline && (c == '\n' || c == '\r' || c == '\t'))
+	})
+}
+
+func label(s string, n int) bool {
+	return s != "" && s == strings.TrimSpace(s) && validField(s, n, false)
+}
+
+func (w workspaceData) validate() error {
+	if w.Projects == nil || w.Channels == nil || w.Messages == nil || w.Items == nil || w.Agents == nil {
+		return errors.New("Missing workspace data.")
+	}
+	projects := map[string]bool{}
+	names := map[string]bool{}
+	for i, p := range w.Projects {
+		key := strings.ToLower(p.Name)
+		if p.ID != fmt.Sprintf("P-%d", i+1) || !label(p.Name, 80) || names[key] {
+			return errors.New("Use a unique project name of up to 80 characters.")
+		}
+		projects[p.ID] = true
+		names[key] = true
+	}
+	channels := map[string]string{}
+	for i, c := range w.Channels {
+		key := c.ProjectID + "\x00" + strings.ToLower(c.Name)
+		if c.ID != fmt.Sprintf("C-%d", i+1) || !projects[c.ProjectID] || !label(c.Name, 60) || names[key] || strings.HasPrefix(c.Name, "#") {
+			return errors.New("Choose a project and a unique channel name of up to 60 characters.")
+		}
+		names[key] = true
+		channels[c.ID] = c.ProjectID
+	}
+	messages := map[string]message{}
+	for i, m := range w.Messages {
+		parent := messages[m.ParentID]
+		if m.ID != fmt.Sprintf("M-%d", i+1) || channels[m.ChannelID] == "" || m.AuthorID != "me" || m.CreatedAt.IsZero() || strings.TrimSpace(m.Body) == "" || !validField(m.Body, 16000, true) {
+			return errors.New("Choose a channel and write a message of up to 16,000 characters.")
+		}
+		if m.ParentID != "" && (parent.ChannelID != m.ChannelID || parent.ParentID != "") {
+			return errors.New("Reply to a top-level message in this channel.")
+		}
+		messages[m.ID] = m
+	}
+	assigned := map[string]bool{"": true, "me": true}
+	names = map[string]bool{"me": true, "you": true}
+	for i, a := range w.Agents {
+		key := strings.ToLower(a.Name)
+		if a.ID != fmt.Sprintf("A-%d", i+1) || !label(a.Name, 80) || names[key] {
+			return errors.New("Use a unique agent name of up to 80 characters.")
+		}
+		if !label(a.Role, 120) || !validField(a.Instructions, 8000, true) || !slices.Contains([]string{"demo", "codex", "claude"}, a.Provider) {
+			return errors.New("Choose a provider, a role of up to 120 characters and instructions of up to 8,000 characters.")
+		}
+		names[key] = true
+		assigned[a.ID] = true
+	}
+	linked := map[string]bool{}
+	for i, t := range w.Items {
+		if t.ID != ticketID(i) || !projects[t.ProjectID] || !label(t.Title, 200) || !validField(t.Description, 16000, true) {
+			return errors.New("Choose a project, a title of up to 200 characters and a description of up to 16,000 characters.")
+		}
+		if !assigned[t.AssigneeID] || !slices.Contains([]string{"backlog", "in_progress", "review", "done"}, t.Status) || !slices.Contains([]string{"low", "normal", "high", "urgent"}, t.Priority) {
+			return errors.New("Choose a valid status, priority and assignee.")
+		}
+		if t.MessageID != "" {
+			if channels[messages[t.MessageID].ChannelID] != t.ProjectID {
+				return errors.New("Choose a message in this project.")
+			}
+			if linked[t.MessageID] {
+				return errors.New("This message is already linked to a work item.")
+			}
+			linked[t.MessageID] = true
+		}
+	}
+	return nil
+}

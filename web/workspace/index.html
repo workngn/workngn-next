@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Workngn workspace</title>
+  <link rel="stylesheet" href="/workspace/workspace.css">
+  <link rel="stylesheet" href="/workspace/agents.css">
+  <script type="module" src="/workspace/workspace.js"></script>
+</head>
+<body>
+  <a href="#content" class="skip">Skip to content</a>
+  <aside id="rail" aria-label="Workspace">
+    <div class="brand">
+      <svg width="32" height="28" viewBox="0 0 35 29" aria-hidden="true">
+        <path fill="currentColor" d="M1 5h7l4 14 4-11h5l3 10 4-16h7l-7 25h-7l-3-9-3 9H8z"/>
+        <circle cx="18.5" cy="3" r="3"/>
+      </svg>
+      Workngn
+      <button id="close-nav" aria-label="Close navigation">×</button>
+    </div>
+    <nav id="nav" aria-label="Main"></nav>
+    <div class="profile"><span class="avatar">Y</span><div><strong id="user">You</strong><span>Local workspace</span></div></div>
+  </aside>
+  <div id="shade" hidden></div>
+  <main id="content" tabindex="-1">
+    <header id="top">
+      <button class="icon-button" id="menu" aria-label="Open navigation" aria-expanded="false" aria-controls="rail"></button>
+      <h1 id="heading" tabindex="-1">Opening workspace…</h1>
+      <button id="refresh" class="icon-button" aria-label="Refresh workspace" title="Refresh workspace"></button>
+    </header>
+    <div id="error" role="alert" hidden></div>
+    <section id="view" aria-labelledby="heading"></section>
+    <section id="agents-panel" class="agents" aria-labelledby="heading" hidden></section>
+    <div class="sr" id="notice" role="status"></div>
+    <noscript>Enable JavaScript to use Workngn.</noscript>
+  </main>
+  <dialog aria-labelledby="dialog-title"></dialog>
+</body>
+</html>

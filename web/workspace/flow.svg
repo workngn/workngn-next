@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 380 320" fill="none">
+  <defs>
+    <pattern id="dots" width="15" height="15" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r="1.1" fill="#ad9e94" opacity=".45"/></pattern>
+    <radialGradient id="fade"><stop offset=".7" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></radialGradient>
+    <mask id="edge"><rect width="380" height="320" fill="url(#fade)"/></mask>
+  </defs>
+  <rect width="380" height="320" fill="url(#dots)" mask="url(#edge)"/>
+  <g stroke="#393c48" stroke-width="2" stroke-linecap="round">
+    <path d="M75 184v27q0 23 23 23h44M254 69h32q27 0 27 27v36" stroke-dasharray="3 7"/>
+    <path d="m134 226 9 8-9 8m171-118 8 9 8-9"/>
+  </g>
+  <g transform="rotate(-7 122 110)">
+    <path d="M53 62h139q18 0 18 18v55q0 18-18 18H90l-28 19v-19H53q-18 0-18-18V80q0-18 18-18" fill="#24262b" transform="translate(3 6)"/>
+    <path d="M53 62h139q18 0 18 18v55q0 18-18 18H90l-28 19v-19H53q-18 0-18-18V80q0-18 18-18Z" fill="#ff794e" stroke="#24262b" stroke-width="2.5"/>
+    <circle cx="67" cy="95" r="14" fill="#fff5db"/>
+    <path d="M91 95h65m-99 29h121" stroke="#24262b" stroke-linecap="round" stroke-width="8"/>
+  </g>
+  <g transform="rotate(7 244 213)">
+    <rect x="162" y="157" width="176" height="108" rx="15" fill="#24262b"/>
+    <rect x="158" y="150" width="176" height="108" rx="15" fill="white" stroke="#24262b" stroke-width="2.5"/>
+    <circle cx="189" cy="181" r="14" fill="#9dd6b5" stroke="#24262b" stroke-width="2"/>
+    <path d="m182 181 5 5 9-10" stroke="#24262b" stroke-linecap="round" stroke-linejoin="round" stroke-width="3"/>
+    <path d="M219 180h72m-111 26h125" stroke="#24262b" stroke-linecap="round" stroke-width="7"/>
+    <rect x="176" y="224" width="52" height="17" rx="8.5" fill="#ffe4d8"/>
+    <rect x="284" y="218" width="28" height="24" rx="8" fill="#d5d3ff" stroke="#24262b" stroke-width="2"/>
+    <path d="M298 218v-6m-5 16v3m10-3v3" stroke="#24262b" stroke-width="3" stroke-linecap="round"/>
+  </g>
+  <path d="M230 28q1 20 18 21-17 1-18 21-1-20-18-21 17-1 18-21M108 250q1 14 14 15-13 1-14 15-1-14-14-15 13-1 14-15" fill="#fa6a3e"/>
+</svg>

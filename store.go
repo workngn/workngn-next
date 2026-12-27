@@ -85,6 +85,7 @@ type history struct {
 }
 
 type app struct {
+	workspace         workspaceStore
 	receiptsOnly      bool
 	codex             codexConnection
 	repo, workspaceID string
@@ -98,6 +99,16 @@ type app struct {
 }
 
 func openApp(repo, data string) (*app, error) {
+	if repo == "" {
+		if data == "" {
+			config, err := os.UserConfigDir()
+			if err != nil {
+				return nil, err
+			}
+			data = filepath.Join(config, "workngn-next", "personal")
+		}
+		return openData("", data, nil, nil)
+	}
 	if !filepath.IsAbs(repo) {
 		return nil, errors.New("provide -repo with the absolute path of a Git checkout")
 	}
@@ -123,12 +134,20 @@ func openApp(repo, data string) (*app, error) {
 		}
 		data = filepath.Join(config, "workngn-next", fmt.Sprintf("%x", sha256.Sum256([]byte(repo))))
 	}
-	data, err = filepath.Abs(data)
+	return openData(repo, data, checkout, gitDir)
+}
+
+var errDataBusy = errors.New("cannot lock the data folder. Check whether Workngn is already running")
+
+func openData(repo, data string, checkout, gitDir os.FileInfo) (*app, error) {
+	data, err := filepath.Abs(data)
 	if err != nil {
 		return nil, err
 	}
-	if err := outsideCheckout(repo, data); err != nil {
-		return nil, err
+	if repo != "" {
+		if err := outsideCheckout(repo, data); err != nil {
+			return nil, err
+		}
 	}
 	if err := os.MkdirAll(data, 0700); err != nil {
 		return nil, err
@@ -145,10 +164,19 @@ func openApp(repo, data string) (*app, error) {
 	if err := syscall.Flock(int(dir.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		dir.Close()
 		root.Close()
-		return nil, errors.New("cannot lock the data folder. Check whether Workngn is already running")
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, errDataBusy
+		}
+		return nil, err
 	}
 	a := &app{repo: repo, workspaceID: rand.Text(), root: root, dir: dir, checkout: checkout, gitDir: gitDir, tickets: []ticket{}}
-	if err := a.load(); err != nil {
+	if repo != "" {
+		if err := a.load(); err != nil {
+			a.close()
+			return nil, err
+		}
+	}
+	if err := a.openWorkspace(); err != nil {
 		a.close()
 		return nil, err
 	}
@@ -193,13 +221,15 @@ func (a *app) close() {
 
 // A checkout or backup restored under the same path belongs to a new session.
 func (a *app) sameFolders() bool {
-	checkout, err := os.Lstat(a.repo)
-	if err != nil || !os.SameFile(a.checkout, checkout) {
-		return false
-	}
-	gitDir, err := os.Lstat(filepath.Join(a.repo, ".git"))
-	if err != nil || !os.SameFile(a.gitDir, gitDir) {
-		return false
+	if a.repo != "" {
+		checkout, err := os.Lstat(a.repo)
+		if err != nil || !os.SameFile(a.checkout, checkout) {
+			return false
+		}
+		gitDir, err := os.Lstat(filepath.Join(a.repo, ".git"))
+		if err != nil || !os.SameFile(a.gitDir, gitDir) {
+			return false
+		}
 	}
 	open, err := a.dir.Stat()
 	if err != nil {
@@ -275,6 +305,10 @@ func ticketID(index int) string { return fmt.Sprintf("WNG-%d", index+1) }
 // Publish each complete snapshot only after its replacement is durable on disk.
 // Callers hold mu while changing an open project.
 func (a *app) save(next []ticket) error {
+	return a.replaceSnapshot("state.json", &a.last, history{Version: 1, Repo: a.repo, Tickets: next}, func() { a.tickets = next })
+}
+
+func (a *app) replaceSnapshot(target string, last *os.FileInfo, payload any, publish func()) error {
 	if !a.sameFolders() {
 		return errors.New("the project or data folder changed")
 	}
@@ -284,7 +318,7 @@ func (a *app) save(next []ticket) error {
 		return err
 	}
 	defer a.root.Remove(name)
-	err = json.NewEncoder(file).Encode(history{Version: 1, Repo: a.repo, Tickets: next})
+	err = json.NewEncoder(file).Encode(payload)
 	if err == nil {
 		err = file.Sync()
 	}
@@ -295,23 +329,23 @@ func (a *app) save(next []ticket) error {
 		return err
 	}
 	// Don't overwrite an external restore while the server is running.
-	current, err := a.root.Lstat("state.json")
-	if a.last == nil {
+	current, err := a.root.Lstat(target)
+	if *last == nil {
 		if !errors.Is(err, os.ErrNotExist) {
 			return errors.New("a different ticket history appeared")
 		}
-	} else if err != nil || !os.SameFile(a.last, current) || !a.last.ModTime().Equal(current.ModTime()) || current.Size() != a.last.Size() {
+	} else if err != nil || !os.SameFile(*last, current) || !(*last).ModTime().Equal(current.ModTime()) || current.Size() != (*last).Size() {
 		return errors.New("the ticket history changed outside Workngn")
 	}
 	nextInfo, err := a.root.Lstat(name)
 	if err != nil {
 		return err
 	}
-	if err := a.root.Rename(name, "state.json"); err != nil {
+	if err := a.root.Rename(name, target); err != nil {
 		return err
 	}
-	a.last = nextInfo
-	a.tickets = next
+	*last = nextInfo
+	publish()
 	return a.dir.Sync()
 }
 

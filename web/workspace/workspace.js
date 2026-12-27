@@ -1,0 +1,217 @@
+import { renderAgents } from "./agents.js";
+import { conversation, details, dialogForm, sidebar, tickets, welcome } from "./screens.js";
+import { html, icon } from "./ui.js";
+
+const $ = selector => document.querySelector(selector);
+const view = $("#view");
+const agents = $("#agents-panel");
+const modal = $("body > dialog");
+const drafts = new Map();
+let state, project, busy = false;
+let board = false;
+
+function error(message = "") {
+  const container = modal.open ? $(".form-error") : $("#error");
+  container.hidden = !message;
+  container.textContent = message;
+}
+
+async function request(path, payload) {
+  if (busy) throw new Error("Wait for the previous request to finish.");
+  busy = true;
+  $("#refresh").disabled = true;
+  try {
+    const response = await fetch(path, {
+      method: payload ? "POST" : "GET", redirect: "error", cache: "no-store",
+      headers: payload ? { "Content-Type": "application/json", "X-Workspace-ID": state.workspaceID } : {},
+      body: JSON.stringify(payload),
+    });
+    const next = await response.json();
+    if (!response.ok) throw new Error(next.error || "Workngn could not save this change.");
+    if (!next.workspaceID || (state && next.workspaceID !== state.workspaceID)) {
+      throw new Error("Workngn restarted. Copy your drafts, then reload to reopen the workspace.");
+    }
+    state = next;
+    return response.headers.get("X-Created-ID");
+  } catch (err) {
+    if (err instanceof TypeError || err instanceof SyntaxError) {
+      throw new Error("Cannot confirm the workspace state. Check the local app and refresh before retrying.");
+    }
+    throw err;
+  } finally {
+    busy = false;
+    $("#refresh").disabled = false;
+  }
+}
+
+async function refresh() {
+  try {
+    await request("/api/workspace");
+    render();
+  } catch (err) {
+    error(err.message);
+  }
+}
+const context = {
+  get state() { return state; },
+  refresh,
+  async post(path, values) {
+    const id = await request(path, values);
+    render();
+    return id;
+  },
+};
+
+function render() {
+  if (!state) return;
+  error();
+  let [page, id, layout] = location.hash.slice(1).split("/");
+  if (!page || page === "start") {
+    page = state.channels.length ? "channel" : "start";
+    id = state.channels[0]?.id;
+  }
+  const root = page === "thread" && state.messages.find(m => m.id === id && !m.parentID);
+  const channel = state.channels.find(c => c.id === (page === "channel" ? id : root?.channelID));
+  const item = page === "item" && state.items.find(t => t.id === id);
+  const current = state.projects.find(p => p.id === (page === "project" ? id : item?.projectID || channel?.projectID));
+  project = current || state.projects.find(p => p.id === project?.id) || state.projects[0];
+
+  $("#nav").innerHTML = sidebar(state, project, channel, page);
+  $("#user").textContent = state.user.name;
+  view.hidden = page === "agents";
+  agents.hidden = !view.hidden;
+  let heading, body;
+  if (page === "agents") {
+    heading = "Agents";
+    renderAgents(agents, context);
+  } else if (page === "start") {
+    heading = "Get started";
+    body = welcome();
+  } else if (channel) {
+    heading = root ? "Thread" : "#" + channel.name;
+    body = conversation(state, channel, root, drafts.get(root?.id || channel.id));
+  } else if (current && page === "project") {
+    if (layout) board = layout === "board";
+    heading = "Tickets";
+    body = tickets(state, project, board);
+  } else if (item) {
+    heading = item.id;
+    body = details(state, project, item, board);
+  } else {
+    heading = "Page unavailable";
+    body = html`<div class="empty"><p>This page isn’t in the current workspace.</p><a href="#start">Open workspace</a></div>`;
+  }
+  $("#heading").innerHTML = current ? html`<a href="#project/${current.id}">${current.name}</a><span>/</span><strong>${heading}</strong>` : html`<strong>${heading}</strong>`;
+  document.title = heading + " · Workngn";
+  view.innerHTML = body || "";
+  view.scrollTop = 0;
+  const history = $(".history");
+  if (history) history.scrollTop = history.scrollHeight;
+  const starter = $('.welcome input');
+  if (starter) starter.value = drafts.get("project") || "";
+}
+
+function drawer(open) {
+  document.body.classList.toggle("show-nav", open);
+  $("#menu").setAttribute("aria-expanded", String(open));
+  $("#shade").hidden = !open;
+  $("#content").inert = open;
+  if (open) $("#close-nav").focus();
+  else if ($("#rail").contains(document.activeElement)) $("#menu").focus();
+}
+
+function showForm(button) {
+  const { action, id, status } = button.dataset;
+  if (action === "cancel") {
+    modal.close();
+    return;
+  }
+  if (busy) return;
+  drawer(false);
+  modal.innerHTML = dialogForm(action, state, project, id, status);
+  modal.showModal();
+  modal.querySelector("input").focus();
+}
+
+async function save(form) {
+  if (busy) return;
+  const { kind, id, channel, parent, project: projectID } = form.dataset;
+  const values = Object.fromEntries(new FormData(form));
+  const path = { project: "projects", channel: "channels", message: "messages", ticket: "items", edit: "items/" + id }[kind];
+  if (kind === "channel" || kind === "ticket") values.projectID = projectID;
+  if (kind === "ticket" && id) values.messageID = id;
+  if (kind === "message") Object.assign(values, { channelID: channel, parentID: parent });
+  if (kind === "edit") {
+    const previous = state.items.find(t => t.id === id);
+    for (const field of Object.keys(values)) {
+      if (previous[field] === values[field]) delete values[field];
+    }
+    if (!Object.keys(values).length) return modal.close();
+  }
+  error();
+  const route = location.hash;
+  const controls = Array.from(form.elements);
+  controls.forEach(el => el.disabled = true);
+  try {
+    const created = await request("/api/workspace/" + path, values);
+    if (kind === "message") drafts.delete(id);
+    if (kind === "project" && !modal.open) drafts.delete("project");
+    modal.close();
+    $("#notice").textContent = kind === "message" ? "Message sent." : "Changes saved.";
+    if (route !== location.hash) {
+      render();
+      return;
+    }
+    if (kind === "project") location.hash = "channel/" + state.channels.find(c => c.projectID === created).id;
+    else if (kind === "channel") location.hash = "channel/" + created;
+    else if (kind === "ticket") location.hash = "item/" + created;
+    else {
+      render();
+      $(kind === "message" ? ".composer textarea" : '[data-action="edit"]')?.focus();
+    }
+  } catch (err) {
+    error(err.message);
+  } finally {
+    controls.forEach(el => el.disabled = false);
+  }
+}
+
+$("#menu").innerHTML = icon("menu");
+$("#refresh").innerHTML = icon("refresh");
+$("#menu").onclick = () => drawer(true);
+$("#shade").onclick = $("#close-nav").onclick = () => drawer(false);
+$("#refresh").onclick = refresh;
+$(".skip").onclick = event => {
+  event.preventDefault();
+  $("#content").focus();
+};
+matchMedia("(max-width: 760px)").addEventListener("change", () => drawer(false));
+modal.addEventListener("cancel", event => { if (busy) event.preventDefault(); });
+document.addEventListener("click", event => {
+  if (event.target.closest("#nav a")) drawer(false);
+  const button = event.target.closest("button[data-action]");
+  if (button) showForm(button);
+});
+document.addEventListener("submit", event => {
+  if (!event.target.dataset.kind) return;
+  event.preventDefault();
+  save(event.target);
+});
+view.addEventListener("input", event => {
+  const form = event.target.form;
+  if (form) drafts.set(form.dataset.id || form.dataset.kind, event.target.value);
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && !$("#shade").hidden) drawer(false);
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing && event.target.matches(".composer textarea")) {
+    event.preventDefault();
+    event.target.form.requestSubmit();
+  }
+});
+window.addEventListener("hashchange", () => {
+  drawer(false);
+  modal.close();
+  render();
+  $("#heading").focus();
+});
+refresh();
