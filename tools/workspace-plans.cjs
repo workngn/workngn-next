@@ -100,6 +100,53 @@ async function readiness({ context, page, target, post, snapshot }) {
   assert.equal((await snapshot()).taskResults?.length || 0, 0);
 }
 
+async function dependencies({context, page, target, snapshot}) {
+  const second = await context.newPage();
+  await second.goto(target);
+  const edit = "[data-plan=dependencies]";
+  await page.locator(edit).press("Enter");
+  const form = page.locator("dialog[open]");
+  const first = form.locator("fieldset").first();
+  const last = form.locator("fieldset").last();
+  const save = form.locator("[type=submit]");
+  await expect(save).toBeDisabled();
+  await first.locator("summary").press("Enter");
+  await first.locator("input").press("Space");
+  await expect(form.locator(".form-error")).toContainText("cycle");
+  await expect(save).toBeDisabled();
+  await page.keyboard.press("Escape");
+  assert.deepEqual((await snapshot()).plans[0].tasks[0].dependsOn, []);
+  await page.locator(edit).press("Enter");
+  await second.locator(edit).press("Enter");
+  await last.locator("summary").press("Enter");
+  await last.locator("input").press("Space");
+  await first.locator("summary").press("Enter");
+  await first.locator("input").press("Space");
+  await expect(form.locator("[data-changes]")).toContainText("WNG-2 · none → WNG-3");
+  assert(await form.evaluate(el => el.scrollWidth <= el.clientWidth));
+  await save.press("Enter");
+  await expect(page.locator("#plan-title")).toBeFocused();
+  await expect(page.locator(".plan-task").first()).toContainText("Waiting on WNG-3");
+  const stale = second.locator("dialog[open]");
+  await stale.locator("summary").last().click();
+  await stale.locator("input").last().uncheck();
+  await stale.locator("[type=submit]").click();
+  await expect(stale.locator(".form-error")).toContainText("changed");
+  await expect(stale.locator("input").last()).not.toBeChecked();
+  await second.close();
+  const state = await snapshot();
+  assert.deepEqual(state.plans[0].tasks.map(t => t.dependsOn), [["WNG-3"],[]]);
+  assert.equal(state.items.length, 3);
+  assert.equal(state.taskResults?.length || 0, 0);
+  await page.locator(edit).click();
+  await first.locator("summary").click();
+  await first.locator("input").uncheck();
+  await last.locator("summary").click();
+  await last.locator("input").check();
+  await save.click();
+  await expect(page.locator(".plan-task").last()).toContainText("Waiting on WNG-2");
+}
+
 async function journey(engine, width, tmp, binary, coding) {
   const browser = await engine.launch({ headless: true });
   const home = path.join(tmp, engine.name() + (coding ? "-git" : "-personal"));
@@ -221,6 +268,7 @@ async function journey(engine, width, tmp, binary, coding) {
       await other.locator(".plan-editor [type=submit]").click();
       await expect(other.locator(".form-error")).toContainText("already belongs");
       await other.close();
+      await dependencies({context,page,target,snapshot});
       const saved = await snapshot();
       assert.deepEqual(saved.items.map(t => [t.assigneeID,t.messageID]), [["","M-1"],["me","M-1"],["A-1","M-1"]]);
       assert.equal(saved.taskResults?.length || 0, 0);

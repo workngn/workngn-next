@@ -23,7 +23,13 @@ type planLink struct {
 	DependsOn []string `json:"dependsOn"`
 }
 
+type dependencyEdit struct {
+	Revision string     `json:"revision"`
+	Tasks    []planLink `json:"tasks"`
+}
+
 type planRequest struct {
+	Dependencies   *dependencyEdit   `json:"dependencies"`
 	Approved       bool              `json:"approved"`
 	ExpectedItem   workItem          `json:"expectedItem"`
 	ExpectedAgents map[string]string `json:"expectedAgents"`
@@ -46,19 +52,79 @@ func (w workspaceData) agentRevisions() map[string]string {
 	return revisions
 }
 
+// The editor only needs to echo a revision, not every ticket description.
+// Include assignments and the linked agent profiles, but not provider state.
+func (w workspaceData) planRevisions(agents map[string]string) map[string]string {
+	if len(w.Plans) == 0 {
+		return nil
+	}
+	items := make(map[string]workItem, len(w.Items))
+	for _, item := range w.Items {
+		items[item.ID] = item
+	}
+	versions := make(map[string]string, len(w.Plans))
+	for _, p := range w.Plans {
+		h := sha256.New()
+		enc := json.NewEncoder(h)
+		enc.Encode(p)
+		include := func(id string) {
+			item := items[id]
+			enc.Encode(item)
+			enc.Encode(agents[item.AssigneeID])
+		}
+		include(p.ParentID)
+		for _, task := range p.Tasks {
+			include(task.ItemID)
+		}
+		versions[p.ParentID] = fmt.Sprintf("%x", h.Sum(nil))
+	}
+	return versions
+}
+
+func (w *workspaceData) editDependencies(id string, in planRequest) (int, error) {
+	edit := in.Dependencies
+	if !in.Approved || edit.Revision == "" || in.ChecklistID != nil || in.ExpectedAgents != nil || in.Tasks != nil || in.ExpectedItem != (workItem{}) {
+		return 400, errors.New("Review and approve just the dependency changes.")
+	}
+	i := slices.IndexFunc(w.Plans, func(p ticketPlan) bool { return p.ParentID == id })
+	if i < 0 || w.planRevisions(w.agentRevisions())[id] != edit.Revision {
+		return 409, errors.New("The plan, a ticket or an assigned agent changed. Close this editor and review the latest plan.")
+	}
+	plan := w.Plans[i]
+	if len(edit.Tasks) != len(plan.Tasks) {
+		return 400, errors.New("Keep all tasks in this plan.")
+	}
+	for j, link := range edit.Tasks {
+		if link.ItemID != plan.Tasks[j].ItemID || link.DependsOn == nil {
+			return 400, errors.New("Keep the original task order and choose dependencies for every task.")
+		}
+	}
+	plan.Tasks = edit.Tasks
+	if !plan.validDependencies() {
+		return 400, errors.New("Choose each dependency once within this plan and remove cycles.")
+	}
+	w.Plans = slices.Clone(w.Plans)
+	w.Plans[i] = plan
+	return 200, nil
+}
+
 func (a *app) createPlan(w http.ResponseWriter, r *http.Request) {
 	var in planRequest
 	if !a.decode(w, r, &in) {
 		return
 	}
-	if !in.Approved || in.ChecklistID == nil || in.ExpectedAgents == nil || len(in.Tasks) < 1 || len(in.Tasks) > maxSubtasks {
+	if in.Dependencies == nil && (!in.Approved || in.ChecklistID == nil || in.ExpectedAgents == nil || len(in.Tasks) < 1 || len(in.Tasks) > maxSubtasks) {
 		problem(w, 400, "Review and approve a plan with 1 to 20 tasks.")
 		return
 	}
 	ws := &a.workspace
 	ws.mu.Lock()
 	next := ws.data
-	if status, err := next.addPlan(r.PathValue("id"), in); err != nil {
+	save := next.addPlan
+	if in.Dependencies != nil {
+		save = next.editDependencies
+	}
+	if status, err := save(r.PathValue("id"), in); err != nil {
 		ws.mu.Unlock()
 		problem(w, status, err.Error())
 		return
