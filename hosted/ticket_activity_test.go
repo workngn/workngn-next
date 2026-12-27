@@ -33,7 +33,7 @@ func TestTicketTriageAPI(t *testing.T) {
 	var id string
 	for _, v := range members {
 		m := v.(map[string]any)
-		if len(m) != 3 || !validUUID.MatchString(m["id"].(string)) {
+		if len(m) != 4 || m["name"] != "" || !validUUID.MatchString(m["id"].(string)) {
 			t.Fatal("unexpected identity fields")
 		}
 		if m["self"] == true && m["role"] == "member" {

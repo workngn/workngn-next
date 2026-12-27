@@ -8,25 +8,6 @@ import (
 	"github.com/workngn/workngn-next/internal/hosted"
 )
 
-type AssignmentChoice struct {
-	ID   string      `json:"id"`
-	Role hosted.Role `json:"role"`
-	Self bool        `json:"self"`
-}
-
-func (s Store) Choices(ctx context.Context, session Session, workspace, after string, limit int) ([]AssignmentChoice, error) {
-	if limit < 1 || limit > 100 || (after != "" && !validUUID.MatchString(after)) {
-		return nil, hosted.ErrDenied
-	}
-	return channelRequest(ctx, s, session, workspace, func(ctx context.Context, tx pgx.Tx, _ hosted.Role) ([]AssignmentChoice, error) {
-		rows, err := tx.Query(ctx, `SELECT id,role,self FROM hosted.assignment_choices($1,nullif($2,'')::uuid,$3)`, workspace, after, limit)
-		if err != nil {
-			return nil, err
-		}
-		return pgx.CollectRows(rows, pgx.RowToStructByPos[AssignmentChoice])
-	})
-}
-
 type Triage struct {
 	Status     string `json:"status"`
 	Priority   string `json:"priority"`

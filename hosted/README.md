@@ -28,7 +28,7 @@ Neither login may own the schema, inherit the other role or bypass row security.
 
 ### Initialize or upgrade
 
-For an empty database, `Migrate` applies all ten migrations in one transaction. It runs once during setup. Never call it at request time or against an existing schema.
+For an empty database, `Migrate` applies all eleven migrations in one transaction. It runs once during setup. Never call it at request time or against an existing schema.
 
 1. [001](migrations/001_tickets.sql) creates the workspace and ticket tables.
 2. [002](migrations/002_runtime.sql) separates runtime and identity access and invalidates legacy sessions.
@@ -40,8 +40,9 @@ For an empty database, `Migrate` applies all ten migrations in one transaction. 
 8. [008](migrations/008_ticket_versions.sql) assigns a version to every ticket.
 9. [009](migrations/009_workspace_usage.sql) adds an owner usage summary and optional staging seat limits.
 10. [010](migrations/010_ticket_activity.sql) adds triage fields, workspace-specific assignment references and ticket activity. Existing tickets start unassigned with normal priority in the backlog. No earlier history is inferred.
+11. [011](migrations/011_member_names.sql) adds voluntary names and replaces existing message author IDs with workspace-specific references.
 
-For an existing staging database, pause writes and take a protected backup. Check the full history in `hosted.schema_version` against the sequence above. Stop and investigate any gaps or unexpected versions. As the migration owner, apply only the remaining scripts once in numerical order, each in a transaction. Allow for locks and a table rewrite in 008. Verify the history and test access, ticket links and conflict handling before reopening writes with matching service and browser builds.
+For an existing staging database, pause writes and take a protected backup. Check the full history in `hosted.schema_version` against the sequence above. Stop and investigate any gaps or unexpected versions. As the migration owner, apply only the remaining scripts once in numerical order, each in a transaction. Allow for locks, ticket rewrites in 008 and message updates in 011. Verify old message and linked ticket authors against the new directory. Verify the history and test access, ticket links and conflict handling before reopening writes with matching service and browser builds.
 
 ### Rollback limits
 
@@ -78,6 +79,10 @@ From this directory run `go test -race -count=1 -run 'TestTeamChannel|TestChanne
 Only an owner or member can create a ticket from a message. The [request](HTTP.md#requests) names the workspace, channel and message together. Foreign keys enforce the same relationship on restore. Each message or reply can have one linked ticket. Teammates with read access can follow the ticket back to the original thread. No other channel text is copied into the ticket.
 
 Run `go test -race -count=1 -run 'TestTicketFromMessage|TestUpgradeTicketSources|TestLinkedTicketAPI' .` to exercise concurrent creation, permissions, a staged upgrade from existing tickets, loopback HTTPS and backup recovery.
+
+## Workspace names
+
+[Display names](HTTP.md#names-in-a-workspace) are optional and local to each workspace. They are visible to active members and stored alongside workspace references. They carry no proof of identity. Removing someone hides their directory entry while retaining their name in protected storage. The same identity can recover its previous name if admitted again. Treat these names as sensitive during backup and recovery. Discard client caches of author IDs before reopening an upgraded workspace.
 
 ## Ticket triage and history
 

@@ -44,6 +44,9 @@ func (a API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, errMalformed):
 		w.WriteHeader(http.StatusBadRequest)
 		out = map[string]string{"error": "Invalid request."}
+	case errors.Is(err, ErrNameConflict):
+		w.WriteHeader(http.StatusConflict)
+		out = map[string]string{"error": "Name changed. Refresh before saving."}
 	case errors.Is(err, ErrTicketConflict):
 		w.WriteHeader(http.StatusConflict)
 		out = map[string]string{"error": "Ticket changed. Read it again before saving."}
@@ -197,6 +200,11 @@ func (a API) execute(ctx context.Context, session Session, path string, in map[s
 			return nil, a.Store.AcceptInvite(ctx, session, workspace, in["inviteID"])
 		}
 		return nil, a.Store.RevokeInvite(ctx, session, workspace, in["inviteID"])
+	case "/api/members/name":
+		if !fields(in, "workspaceID", "name", "expectedName") || !validMemberName(in["name"]) || !validMemberName(in["expectedName"]) {
+			return nil, errMalformed
+		}
+		return a.Store.SetMemberName(ctx, session, workspace, in["expectedName"], in["name"])
 	case "/api/members/remove":
 		if !fields(in, "workspaceID", "recipientIssuer", "recipientID") {
 			return nil, errMalformed
@@ -214,7 +222,7 @@ func (a API) execute(ctx context.Context, session Session, path string, in map[s
 		}
 		message, err := a.Store.PostMessage(ctx, session, workspace, in["channelID"], in["parentID"], in["body"])
 		return map[string]any{"message": message}, err
-	case "/api/tickets/activity", "/api/members/list", "/api/channels/list", "/api/messages/list", "/api/tickets/list":
+	case "/api/members/directory", "/api/tickets/activity", "/api/members/list", "/api/channels/list", "/api/messages/list", "/api/tickets/list":
 		limit, err := strconv.Atoi(in["limit"])
 		if err != nil || strconv.Itoa(limit) != in["limit"] || limit < 1 || limit > 100 {
 			return nil, errMalformed
@@ -236,11 +244,11 @@ func (a API) execute(ctx context.Context, session Session, path string, in map[s
 			if !fields(in, "workspaceID", "after", "limit") {
 				return nil, errMalformed
 			}
-			if path == "/api/members/list" {
+			if path == "/api/members/list" || path == "/api/members/directory" {
 				if in["after"] != "" && !validUUID.MatchString(in["after"]) {
 					return nil, errMalformed
 				}
-				members, err := a.Store.Choices(ctx, session, workspace, in["after"], limit)
+				members, err := a.Store.members(ctx, session, workspace, in["after"], limit, path == "/api/members/list")
 				return map[string]any{"members": members}, err
 			}
 			if path == "/api/tickets/list" {
