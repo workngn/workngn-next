@@ -2,6 +2,18 @@
 
 This local preview opens the personal workspace in a native window. Use it to keep projects, conversations, tickets and agent profiles on one Mac. Assigning work to an agent does not make a provider request. The File menu opens a trusted Git checkout in a separate window that starts offline by default.
 
+## If your personal workspace won’t open
+
+Workngn starts offline. If another copy is using your workspace, finish your work there, quit that copy and choose **Try Again**. If the folder is unavailable, check free space and reconnect any disconnected storage before retrying.
+
+If opening still fails, the startup window offers three ways to continue without replacing your files.
+
+- **Restore Backup…** checks a private JSON backup and restores it into a new folder.
+- **Open Restored Copy…** checks and reopens a separate workspace you already created.
+- **Create Empty Workspace…** starts fresh without a backup. Choose a private local folder outside Workngn, Git and synced storage, confirm creation, then choose **Open Copy**.
+
+The separate window is called **Restored Copy**. It saves changes in the new, unencrypted `Workngn-Restored-…` folder. Keep the folder name and its contents intact. Workngn still tries your original workspace on the next launch. Choose **File → Open Restored Copy…** to return to the separate folder. See [restore a personal workspace](#restore-a-personal-workspace-into-a-new-folder) for backup and privacy details.
+
 ## Build locally
 
 Use a trusted source tree with the personal workspace and the server's `-desktop` option. Build on macOS 13 or later with the Xcode command line tools and Go 1.27 installed. Run from the repository root.

@@ -1,6 +1,6 @@
 # Exercise seat limits and invoice status
 
-Use a disposable, isolated **team HTTPS staging database** with schema 17,
+Use a disposable, isolated **team HTTPS staging database** with schema 18,
 the current [service guard](README.md#check-and-install-the-service-guard)
 and invented identities only. The simulator runs entirely in PostgreSQL.
 There are no prices, payment requests, provider connections or webhooks.

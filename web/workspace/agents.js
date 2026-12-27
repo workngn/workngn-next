@@ -1,3 +1,4 @@
+import { agentTemplates } from "./agent-templates.js";
 import { taskIndex, taskLinks } from "./readiness.js";
 import { canRequest, sessionNote } from "./request-limit.js";
 import { reviewActivity } from "./reviews.js";
@@ -6,6 +7,10 @@ import { desktopHandlers } from "./desktop.js";
 import { statuses } from "./ui.js";
 
 const providers = { demo: "Local demo", codex: "Codex", claude: "Claude" };
+
+function supportsRequests(provider, state) {
+  return provider === "codex" && !state.reviewAvailable;
+}
 
 function node(tag, className, ...children) {
   const el = document.createElement(tag);
@@ -41,10 +46,32 @@ export function createFirstAgent(context, itemID) {
   const { agents, items, reviewAvailable } = context.state;
   const item = items.find(t => t.id === itemID);
   if (reviewAvailable || agents.length || !item || item.assigneeID || item.status === "done") return;
-  editor(document.body, context, null, item);
+  editor(document.body, context, { ticket: item });
 }
 
-function editor(panel, context, agent, ticket) {
+function library(panel, context) {
+  const dialog = node("dialog", "agent-editor");
+  dialog.setAttribute("aria-labelledby", "agent-library-title");
+  const heading = node("h2", "", "Agent templates");
+  heading.id = "agent-library-title";
+  const choices = agentTemplates.map(template => {
+    const choice = button("", () => {
+      dialog.close();
+      editor(panel, context, { template });
+    }, "agent-template");
+    choice.append(node("strong", "", template.role), node("span", "agent-muted", template.summary));
+    return choice;
+  });
+  dialog.append(node("div", "agent-library", heading,
+    node("p", "agent-muted", "Choose a role to review its instructions, customize the profile and pick a tool."),
+    ...choices, node("div", "agent-buttons", button("Cancel", () => dialog.close()))));
+  panel.append(dialog);
+  dialog.addEventListener("close", () => dialog.remove());
+  dialog.showModal();
+}
+
+function editor(panel, context, { agent, ticket, template } = {}) {
+  const profile = agent ?? template;
   const heading = node("h2", "", agent ? "Edit agent" : "New agent");
   heading.id = "agent-editor-title";
   const dialog = node("dialog", "agent-editor");
@@ -54,28 +81,56 @@ function editor(panel, context, agent, ticket) {
   const error = node("p", "agent-error");
   error.setAttribute("role", "alert");
   const save = node("button", "primary", agent ? "Save changes" : "Create agent");
+  if (template) heading.textContent = "Review template";
+  if (ticket || template) {
+    provider.prepend(new Option("Choose a tool", ""));
+    for (const option of provider.options) {
+      const canRun = supportsRequests(option.value, context.state);
+      if (option.value) option.text += canRun ? " · Approval required" : " · Assignment only";
+    }
+  }
   if (ticket) {
     heading.textContent = "New agent for " + ticket.id;
     save.textContent = "Create and assign";
-    provider.prepend(new Option("Choose a tool", ""));
-    for (const option of provider.options) {
-      if (option.value) option.text += option.value === "codex" ? " · Approval required" : " · Assignment only";
-    }
     error.className = "form-error";
     error.hidden = true;
   }
   const cancel = button("Cancel", () => dialog.close());
   const form = node("form", "", heading,
-    field("Name", document.createElement("input"), "name", agent?.name, 80, "e.g. Ada"),
-    field("Role", document.createElement("input"), "role", agent?.role, 120, "e.g. Code reviewer"),
-    field("Preferred tool", provider, "provider", ticket ? "" : agent?.provider ?? "demo"),
+    field("Name", document.createElement("input"), "name", profile?.name, 80, "e.g. Ada"),
+    field("Role", document.createElement("input"), "role", profile?.role, 120, "e.g. Code reviewer"),
+    field("Preferred tool", provider, "provider", ticket || template ? "" : agent?.provider ?? "demo"),
     field("Instructions (optional)", document.createElement("textarea"), "instructions",
-      agent?.instructions, 8000, "What should this agent focus on? Leave out credentials and private information."),
+      profile?.instructions, 8000, "What should this agent focus on? Leave out credentials and private information."),
     node("p", "agent-muted", "This saves a local profile. Choosing a tool does not connect an account or run tickets."),
     error, node("div", ticket ? "modal-actions" : "agent-buttons", cancel, save));
   if (ticket) {
     heading.after(node("p", "", ticket.title));
     form.className = "check-form";
+  }
+  if (template) {
+    const note = node("p", "agent-muted");
+    note.id = "agent-tool-note";
+    note.setAttribute("role", "status");
+    provider.setAttribute("aria-describedby", note.id);
+    provider.parentElement.after(note);
+    provider.addEventListener("change", () => {
+      note.textContent = !provider.value ? "" : supportsRequests(provider.value, context.state)
+        ? "Text requests require Codex setup and your approval for each run. Charges may apply."
+        : "Assignment only. This tool cannot run tickets here.";
+    });
+    form.elements.instructions.rows = 5;
+    const name = form.elements.namedItem("name");
+    const duplicate = node("p", "agent-error", "An agent already has this name. Choose another.");
+    duplicate.id = "agent-name-error";
+    duplicate.setAttribute("role", "alert");
+    duplicate.hidden = true;
+    name.parentElement.after(duplicate);
+    name.addEventListener("input", () => {
+      name.removeAttribute("aria-invalid");
+      name.removeAttribute("aria-describedby");
+      duplicate.hidden = true;
+    });
   }
   dialog.append(form);
   panel.append(dialog);
@@ -88,6 +143,18 @@ function editor(panel, context, agent, ticket) {
     if (!values.name.trim() || !values.role.trim()) {
       error.hidden = false;
       error.textContent = "Enter a name and role.";
+      return;
+    }
+    if (template && context.state.agents.some(a => a.name.toLowerCase() === values.name.trim().toLowerCase())) {
+      const name = form.elements.namedItem("name");
+      const duplicate = form.querySelector("#agent-name-error");
+      duplicate.hidden = false;
+      error.textContent = "";
+      name.setAttribute("aria-invalid", "true");
+      name.setAttribute("aria-describedby", duplicate.id);
+      name.focus();
+      name.select();
+      dialog.scrollTop = 0;
       return;
     }
     const controls = [...form.elements];
@@ -195,11 +262,11 @@ function assignment(panel, context, agent, available) {
 function detail(panel, context, agent, items) {
   const heading = node("h2", "agent-title", agent.name);
   heading.tabIndex = -1;
-  const canRun = agent.provider === "codex" && !context.state.reviewAvailable;
+  const canRun = supportsRequests(agent.provider, context.state);
   const section = node("section", "agent-profile",
     node("div", "agent-heading", avatar(agent),
       node("div", "", heading, node("p", "agent-muted", agent.role)),
-      button("Edit", () => editor(panel, context, agent))),
+      button("Edit", () => editor(panel, context, { agent }))),
     node("p", "agent-tool", providers[agent.provider], node("span", "", canRun ? "Approval required" : "Assignment only")),
     node("p", "agent-muted", canRun ?
       "Open an assigned ticket to prepare a text request. Each run requires an unlocked Codex profile and your approval." :
@@ -261,7 +328,10 @@ function desktopSetup(setup, codex) {
 export function renderAgents(panel, context) {
   const { agents, items } = context.state;
   const create = button("New agent", () => editor(panel, context), "primary");
-  const header = node("div", "agent-toolbar", node("h2", "", "Directory"), create);
+  const templates = button("Templates", () => library(panel, context));
+  templates.setAttribute("aria-haspopup", "dialog");
+  const header = node("div", "agent-toolbar", node("h2", "", "Directory"),
+    node("div", "agent-buttons", templates, create));
   const desktop = desktopHandlers();
   const top = desktop ? [header, desktopSetup(desktop.setup, context.state.codex)] : [header];
   const activity = context.state.reviewAvailable ? reviewActivity(context.state) : taskActivity(context.state);

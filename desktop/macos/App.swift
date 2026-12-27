@@ -98,11 +98,11 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         window.minSize = NSSize(width: 480, height: 420)
         window.isReleasedWhenClosed = false
         window.center()
+        start()
         if NSApp.activationPolicy() == .regular {
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
         }
-        start()
     }
 
     private func installMenu() {
@@ -160,12 +160,67 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         window.contentView = view
     }
 
-    @objc private func start() { launch(.offline) }
+    private func startupScreen(_ state: PersonalStartup) {
+        let view = NSView(frame: window.contentView!.bounds)
+        func label(_ text: String, size: CGFloat, weight: NSFont.Weight = .regular) -> NSTextField {
+            let field = NSTextField(wrappingLabelWithString: text)
+            field.translatesAutoresizingMaskIntoConstraints = false
+            field.alignment = .center
+            field.font = .systemFont(ofSize: size, weight: weight)
+            field.textColor = weight == .regular ? .secondaryLabelColor : .labelColor
+            field.widthAnchor.constraint(equalToConstant: 396).isActive = true
+            return field
+        }
+        let stack = NSStackView(views: [label(state.title, size: 22, weight: .semibold),
+                                        label(state.detail, size: 14)])
+        stack.orientation = .vertical
+        stack.alignment = .centerX
+        stack.spacing = 14
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(stack)
+        NSLayoutConstraint.activate([stack.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+                                     stack.centerYAnchor.constraint(equalTo: view.centerYAnchor)])
+        if case .opening = state {
+            let progress = NSProgressIndicator()
+            progress.style = .spinning
+            progress.sizeToFit()
+            progress.startAnimation(nil)
+            stack.addArrangedSubview(progress)
+            window.contentView = view
+            return
+        }
+        if state.offersCopies {
+            let divider = NSBox()
+            divider.translatesAutoresizingMaskIntoConstraints = false
+            divider.boxType = .separator
+            divider.widthAnchor.constraint(equalToConstant: 360).isActive = true
+            stack.addArrangedSubview(divider)
+            stack.addArrangedSubview(label("You can also work in a separate offline folder. These options leave your original workspace in place.", size: 13))
+            let restore = NSButton(title: "Restore Backup…", target: self, action: #selector(restoreWorkspace))
+            let existing = NSButton(title: "Open Restored Copy…", target: self, action: #selector(openRestored))
+            stack.addArrangedSubview(NSStackView(views: [restore, existing]))
+            stack.addArrangedSubview(NSButton(title: "Create Empty Workspace…", target: self, action: #selector(createEmpty)))
+        }
+        let retry = NSButton(title: "Try Again", target: self, action: #selector(start))
+        retry.keyEquivalent = "\r"
+        retry.controlSize = .large
+        stack.addArrangedSubview(retry)
+        window.contentView = view
+        window.makeFirstResponder(retry)
+    }
+
+    @objc private func start() {
+        guard !prompting, !personalClosed, window.attachedSheet == nil else { return }
+        launch(.offline)
+    }
 
     func launch(_ mode: Launch) {
         guard !quitting else { return }
-        message(mode.session == nil ? "Opening your workspace…" : "Connecting the dedicated Codex profile…",
-                retry: false, cancel: mode.session != nil)
+        if mode.session == nil {
+            startupScreen(.opening)
+        } else {
+            message("Connecting the dedicated Codex profile…", retry: false, cancel: true)
+        }
         if child?.isRunning == true {
             nextLaunch = mode
             stop()
@@ -195,7 +250,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         do {
             try process.run()
         } catch {
-            message("The local server could not start. Check that the app bundle is complete.")
+            startupScreen(.missingHelper)
             return
         }
         child = process
@@ -218,13 +273,14 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { [weak self] in
             guard let self, self.child === process, self.origin == nil, self.input != nil, !self.quitting else { return }
             self.stop()
-            self.message("The local server took too long to start. Please try again.")
+            self.startupScreen(.timeout)
         }
     }
 
     private func open(_ process: Process, mode: Launch, line: String?) {
         guard child === process, input != nil, !quitting else { return }
-        guard let origin = Origin(line ?? ""), process.isRunning else {
+        let state = PersonalStartup(line: line, running: process.isRunning)
+        guard case .ready(let origin) = state else {
             stop()
             if line == "profile-busy" {
                 message("The Workngn Codex profile is in use. Close the other connection. Try again to reopen offline.")
@@ -238,9 +294,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
                 message("Codex could not connect. Check the CLI version and profile. Try again to reopen offline.")
                 return
             }
-            message(line == "busy"
-                ? "This workspace is already open. Close the other Workngn window or local server, then try again."
-                : "Workngn could not open your workspace. Check the data folder and try again.")
+            startupScreen(state)
             return
         }
         self.origin = origin
@@ -282,7 +336,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
             launch(nextLaunch)
         } else if origin != nil {
             stop()
-            message("The local server stopped. Reopen the workspace to see your saved work.")
+            startupScreen(.stopped)
         }
         // During startup the launch pipe reports a locked data folder or EOF.
     }
@@ -329,7 +383,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     private func failed(_ web: WKWebView) {
         guard window.contentView === web, !quitting else { return }
         stop()
-        message("Could not load the local workspace. Try opening it again.")
+        startupScreen(.loadFailed)
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
@@ -363,6 +417,7 @@ extension App: NSMenuItemValidation {
         if item.action == #selector(restoreWorkspace) || item.action == #selector(openRestored) {
             return !quitting && !prompting && restored == nil && window.attachedSheet == nil
         }
+        if item.action == #selector(setup) { return browserDestination != nil && window.attachedSheet == nil }
         if item.action == #selector(checkWorkspaceBackup) {
             return !quitting && !prompting && window.attachedSheet == nil
         }
@@ -372,40 +427,67 @@ extension App: NSMenuItemValidation {
         return true
     }
 
-    @objc private func restoreWorkspace() { recoverWorkspace(existing: false) }
+    @objc private func restoreWorkspace() { recoverWorkspace(.backup) }
 
     @objc private func openRestored() {
         if let restored { restored.show(); return }
-        recoverWorkspace(existing: true)
+        recoverWorkspace(.existing)
     }
 
-    private func recoverWorkspace(existing: Bool) {
-        guard !quitting, !prompting, !personalClosed, restored == nil, window.attachedSheet == nil else { return }
+    @objc private func createEmpty() { recoverWorkspace(.empty) }
+
+    private enum RecoveryAction { case backup, existing, empty }
+
+    private func recoverWorkspace(_ action: RecoveryAction) {
+        guard !quitting, !prompting, !personalClosed, window.attachedSheet == nil else { return }
+        if let restored {
+            let notice = NSAlert()
+            notice.messageText = "A separate workspace is already open"
+            notice.informativeText = "Finish your work and close the Restored Copy window before creating another workspace."
+            notice.addButton(withTitle: "Show Copy")
+            notice.addButton(withTitle: "Cancel")
+            notice.beginSheetModal(for: window) { [weak restored] choice in
+                if choice == .alertFirstButtonReturn { restored?.show() }
+            }
+            return
+        }
+        let existing = action == .existing
+        let empty = action == .empty
         prompting = true
         Task { [self] in
             defer { prompting = false }
-            let source = NSOpenPanel()
-            source.resolvesAliases = false
-            source.canChooseDirectories = existing
-            source.canChooseFiles = !existing
-            if !existing { source.allowedContentTypes = [.json] }
-            source.prompt = existing ? "Check Copy" : "Choose Backup"
-            source.message = existing
-                ? "Choose a private Workngn-Restored folder you trust. Its contents will be checked offline."
-                : "Choose a private local Workngn JSON backup you trust. Your current workspace stays open."
-            guard await source.beginSheetModal(for: window) == .OK, let selection = source.url,
-                  !quitting, !personalClosed else { return }
+            let plan: RecoverySource
+            var selectedFolder: URL?
+            if empty {
+                plan = .empty
+            } else {
+                let source = NSOpenPanel()
+                source.resolvesAliases = false
+                source.canChooseDirectories = existing
+                source.canChooseFiles = !existing
+                if !existing { source.allowedContentTypes = [.json] }
+                source.prompt = existing ? "Check Copy" : "Choose Backup"
+                source.message = existing
+                    ? "Choose a private Workngn-Restored folder you trust. Its contents will be checked offline."
+                    : "Choose a private local Workngn JSON backup you trust. Your original workspace stays in place."
+                guard await source.beginSheetModal(for: window) == .OK, let selection = source.url,
+                      !quitting, !personalClosed else { return }
+                plan = existing ? .existing : .backup(selection)
+                if existing { selectedFolder = selection }
+            }
             let folder: URL
-            if existing {
-                folder = selection
+            if let selectedFolder {
+                folder = selectedFolder
             } else {
                 let destination = NSOpenPanel()
                 destination.resolvesAliases = false
                 destination.canChooseFiles = false
                 destination.canChooseDirectories = true
                 destination.canCreateDirectories = true
-                destination.prompt = "Restore Copy"
-                destination.message = "Choose a private local folder outside Workngn, Git and synced folders. Restore Copy creates a new unencrypted subfolder with all saved personal workspace data, including unshared answers. Nothing is replaced."
+                destination.prompt = empty ? "Create Empty Workspace" : "Restore Copy"
+                destination.message = empty
+                    ? "Choose a private local folder outside Workngn, Git and synced folders. This creates an empty, unencrypted Workngn-Restored folder. Your original workspace stays the default."
+                    : "Choose a private local folder outside Workngn, Git and synced folders. Restore Copy creates a new unencrypted subfolder with all saved personal workspace data, including unshared answers. Nothing is replaced."
                 guard await destination.beginSheetModal(for: window) == .OK, let parent = destination.url,
                       !quitting, !personalClosed else { return }
                 folder = parent.appendingPathComponent(WorkspaceBackup.copyPrefix + UUID().uuidString)
@@ -414,10 +496,7 @@ extension App: NSMenuItemValidation {
             savingBackup = true
             let home = self.home
             let result = await Task.detached(priority: .userInitiated) {
-                Result {
-                    if existing { return try WorkspaceBackup.verifyCopy(home: home, folder: folder) }
-                    return try WorkspaceBackup.restore(home: home, file: selection, to: folder)
-                }
+                Result { try plan.prepare(home: home, folder: folder) }
             }.value
             savingBackup = false
             if quitting { finishQuit(); return }
@@ -426,8 +505,11 @@ extension App: NSMenuItemValidation {
             switch result {
             case .success(let reviewed):
                 let counts = reviewed.counts
-                alert.messageText = existing ? "Open the checked copy?" : "Restored a separate copy"
+                alert.messageText = empty ? "Created an empty workspace" : (existing ? "Open the checked copy?" : "Restored a separate copy")
                 alert.informativeText = "Messages including replies: \(counts.messages)\nTickets: \(counts.tickets)\nAcceptance decisions: \(counts.decisions)\n\n\(folder.path)\n\nOpen Copy uses a separate offline window. Edits stay in this folder. Your personal workspace and sign-in stay separate."
+                if empty {
+                    alert.informativeText = "Open Copy starts a separate offline workspace. Edits stay in this folder. To return later, choose File → Open Restored Copy and select this folder.\n\n\(folder.path)"
+                }
                 alert.addButton(withTitle: existing ? "Cancel" : "Done")
                 alert.addButton(withTitle: "Open Copy")
                 guard await alert.beginSheetModal(for: window) == .alertSecondButtonReturn,
@@ -452,6 +534,12 @@ extension App: NSMenuItemValidation {
                 restored = copy
                 copy.startRestored(home: home, folder: folder)
             case .failure(let error):
+                if empty {
+                    alert.messageText = "Couldn’t create the empty workspace"
+                    alert.informativeText = "Check available space and choose a private local folder you own outside Workngn. No existing files were replaced."
+                    _ = await alert.beginSheetModal(for: window)
+                    return
+                }
                 alert.messageText = existing ? "Couldn’t open this copy" : "Couldn’t restore the backup"
                 switch error {
                 case WorkspaceBackup.Failure.busy:

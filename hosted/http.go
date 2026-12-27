@@ -345,10 +345,10 @@ func (a API) execute(ctx context.Context, session Session, path string, in map[s
 		channel, err := a.Store.CreateChannel(ctx, session, workspace, in["name"])
 		return map[string]any{"channel": channel}, err
 	case "/api/messages/create":
-		if !fields(in, "workspaceID", "channelID", "parentID", "body") {
+		if !fields(in, "workspaceID", "channelID", "parentID", "body") && !fields(in, "workspaceID", "channelID", "parentID", "body", "mentionIDs") {
 			return nil, errMalformed
 		}
-		message, err := a.Store.PostMessage(ctx, session, workspace, in["channelID"], in["parentID"], in["body"])
+		message, err := a.Store.postMessage(ctx, session, workspace, in["channelID"], in["parentID"], in["body"], in["mentionIDs"])
 		return map[string]any{"message": message}, err
 	case "/api/members/directory", "/api/tickets/activity", "/api/members/list", "/api/channels/list", "/api/messages/list", "/api/tickets/list":
 		limit, err := strconv.Atoi(in["limit"])
@@ -371,6 +371,10 @@ func (a API) execute(ctx context.Context, session Session, path string, in map[s
 		if path == "/api/tickets/list" && fields(in, "workspaceID", "channelID", "after", "limit") {
 			links, err := a.Store.ChannelTickets(ctx, session, workspace, in["channelID"], in["after"], limit)
 			return map[string]any{"tickets": links}, err
+		}
+		if path == "/api/messages/list" && fields(in, "workspaceID", "after", "limit", "scope") && in["scope"] == "mentions" {
+			items, err := a.Store.Mentions(ctx, session, workspace, in["after"], limit)
+			return map[string]any{"messages": items}, err
 		}
 		if path != "/api/messages/list" {
 			if !fields(in, "workspaceID", "after", "limit") {

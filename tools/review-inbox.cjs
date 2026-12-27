@@ -163,8 +163,23 @@ async function check(engine, width, tmp, binary) {
         await a.goBack();
         await a.locator("#refresh").click();
         await expect(a.locator(".inbox-item")).toHaveCount(33, { timeout: 10000 });
+        // A live update can already have filled the list when Refresh starts.
+        // Hold that response until the keyboard user reaches the last ticket.
+        const refresh = a.locator("#refresh");
+        await expect(refresh).toBeEnabled();
+        let release;
+        const held = new Promise(resolve => { release = resolve; });
+        await a.route("**/api/workspace", async route => {
+          await held;
+          await route.continue();
+        });
+        await refresh.click();
+        await expect(refresh).toBeDisabled();
         const last = a.locator(".inbox-item").last();
         await last.focus();
+        release();
+        await expect(refresh).toBeEnabled();
+        await expect(last).toBeFocused();
         await expect(last).toBeInViewport();
         assert(await a.evaluate(() => document.querySelector("#view").scrollWidth <= document.querySelector("#view").clientWidth));
         await a.keyboard.press("Enter");

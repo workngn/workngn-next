@@ -56,7 +56,9 @@ Success returns HTTP 200. A dash in the response column means an empty object.
 | `/api/channels/create` | `workspaceID`, `name` | `channel` |
 | `/api/channels/list` | `workspaceID`, `after`, `limit` | `channels` |
 | `/api/messages/create` | `workspaceID`, `channelID`, `parentID`, `body` | `message` |
+| `/api/messages/create` | `workspaceID`, `channelID`, `parentID`, `body`, `mentionIDs` | `message` |
 | `/api/messages/list` | `workspaceID`, `channelID`, `after`, `limit` | `messages` |
+| `/api/messages/list` | `workspaceID`, `scope` set to `mentions`, `after`, `limit` | `messages` mentioning the signed-in member |
 | `/api/tickets/from-message` | `workspaceID`, `channelID`, `messageID`, `body` | `ticket` |
 | `/api/tickets/list` | `workspaceID`, `after`, `limit` | `tickets` |
 | `/api/tickets/list` | `workspaceID`, `channelID`, `after`, `limit` | `tickets` with channel link summaries |
@@ -81,6 +83,10 @@ An [opted-in staging exercise](service/SIMULATION.md) returns `simulation` only 
 Invitation roles are `member` and `viewer`. The recipient fields identify the intended invitee or member. An invitation ID alone grants no access. Only the intended identity can preview or accept it while it remains active. Show the returned name and role before confirmation. Accept with the same workspace and invitation IDs. Acceptance rechecks the grant. An unsuccessful preview or a changed selection must clear the prior confirmation. Ticket IDs are scoped to their workspace. Bodies accept 1 to 32,768 UTF-8 bytes.
 
 Owners create channels with unique names of 1 to 60 characters without surrounding whitespace. Channel objects include `id` and `name`. Members and owners can post plain text of 1 to 16,000 characters. Use an empty `parentID` for a new message or a top-level message ID from this channel for a reply. Message objects include `id`, `parentID`, `authorID`, `body` and `createdAt`. Render names and messages as untrusted text.
+
+For shared posts and replies, `mentionIDs` is a comma-separated string of up to ten distinct workspace member references selected from the directory. Omit it for ordinary posts. Each recipient must be active, in this workspace and different from the sender. The server checks recipients and saves the post together. Message objects omit `mentionIDs` when empty. Direct messages and contribution downloads exclude this field.
+
+With `scope` set to `mentions`, the session determines the recipient. Entries contain `channelID`, `id`, `parentID`, `authorID`, `body` and `createdAt`, newest first. Start with an empty `after`. Continue with the last entry’s `channelID/id` in that workspace. Refresh from the beginning for new mentions.
 
 All active workspace roles can list channels and messages. Pages are oldest first, with replies in the same stream. Start with an empty `after` and set `limit` to a decimal string from `"1"` through `"100"`. Pass the last returned ID as `after` on the next request to the same list. An empty array means there are no more records yet. Read both lists with the same session and check the workspace before displaying a response.
 

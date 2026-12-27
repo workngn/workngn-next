@@ -104,3 +104,51 @@
   .first-message { padding-block: 16px 0 }
   .first-ticket { margin-top: 20px }
 }
+
+.project-empty .planner-start, .saved-plan {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  margin: 20px auto 0;
+  min-height: 44px;
+  padding: 9px 16px;
+  border-radius: 11px;
+  background: #24262b;
+  color: white;
+  font-size: 14px;
+  font-weight: 560;
+  width: fit-content;
+  max-width: 100%;
+}
+.project-empty .planner-start:hover, .saved-plan:hover { background: #41434b }
+.planner-start .glyph:first-child { color: #ff996f }
+.first-message small { display: block; margin-top: 9px; color: var(--muted); font-size: 13px }
+.planner-step { display: flex; align-items: center; gap: 8px; color: #a83c16; font-size: 14px; font-weight: 600 }
+body > dialog .planner h2 { font-size: 25px; line-height: 1.2 }
+body > dialog .planner p { margin-top: -6px }
+.planner textarea { line-height: 1.55; resize: vertical }
+.planner-result { display: grid; gap: 15px; font-size: 15px }
+.planner-result h3 { color: #555b65; font-size: 13px; margin-bottom: 3px }
+.planner-result section:first-child { background: #fff2e9; padding: 12px 15px; border-radius: 12px }
+.planner-result section:first-child h3 { color: #973a15 }
+.planner-result ul { padding-left: 20px }
+.planner-result li { padding: 2px 0 }
+.planner .modal-actions button { min-height: 42px }
+@media (max-height: 620px) {
+  .first-message .planner-start { margin-top: 10px }
+  .first-message small { display: none }
+}
+@media (max-height: 680px) {
+  .first-ticket { margin-top: 18px }
+}
+@media (max-height: 640px) {
+  body > dialog .planner { gap: 10px; padding: 14px 16px }
+  body > dialog .planner h2 { font-size: 21px }
+  body > dialog .planner p { margin: 0 }
+  .planner textarea { height: 114px; line-height: 1.4 }
+}
+@media (max-width: 360px) {
+  .planner .modal-actions { gap: 5px }
+  .planner .modal-actions button { padding-inline: 8px; font-size: 13px }
+}

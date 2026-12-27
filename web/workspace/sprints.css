@@ -1,0 +1,29 @@
+.sprint { padding: 14px 16px; background: #f4f7f6; border: 1px solid #dce6e2; border-radius: 12px; margin-bottom: 20px; font-size: 14px }
+.sprint-heading, .sprint-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px }
+.sprint-heading { justify-content: space-between }
+.sprint-heading h2 { font-size: 16px; margin: 0 }
+.sprint-heading span { color: #19634e; margin-right: 6px; font-size: 13px }
+.sprint time, .sprint p { color: #515663 }
+.sprint p { margin: 4px 0 }
+.sprint progress { display: block; width: 100%; height: 8px; accent-color: #26745d }
+.sprint summary { cursor: pointer; width: fit-content; padding: 8px 0; font-weight: 550 }
+.sprint-actions button { font-size: 13px; padding: 6px 10px }
+.sprint-new { margin: -8px 0 16px }
+.sprint-rows { list-style: none; padding: 0; margin: 0 0 8px; font-size: 14px }
+.sprint-rows li { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding-block: 7px; border-bottom: 1px solid var(--border) }
+.sprint-rows span { flex: none; color: var(--muted); font-size: 13px }
+.sprint-rows a { text-decoration: underline; text-underline-offset: 3px }
+.sprint-pick { display: grid; gap: 5px; max-height: 30dvh; overflow: auto; padding: 5px }
+.sprint-pick span { min-width: 0 }
+.sprint-form h3 { margin: 0 0 4px; font-size: 16px }
+.sprint-form .sprint-rows { max-height: 32dvh; overflow: auto }
+.sprint-form input[type=date] { min-width: 0; min-height: 42px }
+@media (max-width: 760px) {
+  .sprint-new { margin-top: 0 }
+  .sprint-actions button, .sprint-form button, .sprint summary { min-height: 44px }
+}
+
+body > dialog:has(.sprint-form) { scroll-padding-bottom: 78px }
+body > dialog .sprint-form { padding-bottom: 0 }
+.sprint-form .modal-actions { position: sticky; bottom: 0; background: white; border-top: 1px solid var(--border); padding-block: 12px 16px }
+.sprint-form .sprint-rows a { scroll-margin-block: 6px }

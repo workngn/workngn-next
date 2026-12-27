@@ -1,3 +1,4 @@
+import { sprintPanel } from "./sprints.js";
 import { progressControls } from "./ticket-progress.js";
 import { firstMessage, firstProject, firstTicket } from "./onboarding.js";
 import { newMessages, readBar } from "./channel-read.js";
@@ -106,7 +107,7 @@ export function conversation(state, channel, root, draft, target, fromReview = f
     ${readBar(state, channel, target, catchup)}
     <div class="history" role="region" tabindex="0" aria-label="Messages">
       ${root ? html`${messageRow(state, root, true, target)}<h2 class="divider">${messages.length} ${messages.length === 1 ? "reply" : "replies"}</h2>` :
-        !messages.length && !state.reviewAvailable ? firstMessage(channel) : html`<div class="channel-intro">
+        !messages.length && !state.reviewAvailable ? firstMessage(channel, state.items.findLast(item => item.projectID === channel.projectID)) : html`<div class="channel-intro">
           <span class="tile">${icon("hash")}</span>
           <h2>${messages.length ? "#" + channel.name : "Start a conversation"}</h2>
           <p>${messages.length ? "This is the beginning of #" + channel.name + "." :
@@ -149,6 +150,7 @@ export function tickets(state, project, board, filters = {}, goalGroups) {
   const visible = items.filter(item => matches(item, filters, tasks));
   return html`<div class="tickets" data-project="${project.id}" data-layout="${board ? "board" : "list"}">
     ${toolbar}
+    ${sprintPanel(state, project.id, items)}
     ${ticketControls(state, project.id, filters, visible.length, items.length)}
     <div class="ticket-results">${!items.length && !board ? emptyList(state, project) :
       ticketResults(state, visible, board, tasks, filters, !items.length)}</div>

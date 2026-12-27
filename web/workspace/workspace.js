@@ -1,4 +1,7 @@
+import { setupSwitcher } from "./switcher.js";
+import { setupSprints } from "./sprints.js";
 import { setupProgress } from "./ticket-progress.js";
+import { setupPlanner } from "./offline-planner.js";
 import { setupFirstProject } from "./onboarding.js";
 import { setupProjectViews } from "./project-views.js";
 import { setupReadPosition } from "./channel-read.js";
@@ -10,7 +13,7 @@ import { setupReviews } from "./reviews.js";
 import { inbox, inboxGroups } from "./inbox.js";
 import { monitor } from "./task-monitor.js";
 import { setupMessageSearch } from "./message-search.js";
-import { watchWorkspace, updateHistory } from "./live.js";
+import { watchWorkspace, updateHistory, preserveView } from "./live.js";
 import { setupTriage } from "./triage.js";
 import { desktopHandlers, hasDrafts } from "./desktop.js";
 import { personalSession } from "./task-request.js";
@@ -74,7 +77,9 @@ async function refresh() {
   try {
     const opening = !state;
     await request("/api/workspace");
-    render(false, opening);
+    // A keyboard user can move into the Inbox while Refresh is in flight.
+    if (!opening && document.activeElement.closest(".inbox")) preserveView(() => render());
+    else render(false, opening);
   } catch (err) {
     error(err.message);
   }
@@ -89,8 +94,11 @@ const context = {
   },
 };
 
+const closeSwitcher = setupSwitcher({ context, navigate, agents, busy: () => busy });
 const messageSearch = setupMessageSearch(view, context);
 const filters = setupTriage(view, context, ticketResults);
+setupPlanner({ view, modal, context, request, navigate, error });
+setupSprints({ view, modal, context, error, blocked: () => busy });
 setupProjectViews({ view, modal, context, filters, request, render, navigate, error });
 setupPlans({ view, modal, context, error });
 setupReadPosition({ view, request, render, error });
@@ -125,6 +133,7 @@ function render(live = false, entering = false) {
   const current = state.projects.find(p => p.id === (page === "project" || page === "search" ? id : item?.projectID || channel?.projectID));
   project = current || state.projects.find(p => p.id === project?.id) || state.projects[0];
 
+  $("#jump").hidden = state.reviewAvailable;
   $("#open-search").hidden = !current || page === "search";
   if (current) $("#open-search").href = "#search/" + current.id;
   const groups = inboxGroups(state);
@@ -208,8 +217,10 @@ function drawer(open) {
   $("#menu").setAttribute("aria-expanded", String(open));
   $("#shade").hidden = !open;
   $("#content").inert = open;
-  if (open) $("#close-nav").focus();
-  else if ($("#rail").contains(document.activeElement)) $("#menu").focus();
+  if (open) {
+    $("#close-nav").focus();
+    $("#nav [aria-current]")?.scrollIntoView({ block: "nearest" });
+  } else if ($("#rail").contains(document.activeElement)) $("#menu").focus();
 }
 
 function showForm(button) {
@@ -333,6 +344,7 @@ function navigate(hash) {
 }
 
 function routeChanged() {
+  closeSwitcher();
   drawer(false);
   modal.close();
   render(false, true);

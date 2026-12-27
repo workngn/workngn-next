@@ -137,3 +137,19 @@ test("linked goals and dependencies combine with readiness and assignee using th
   planned.items.find(t => t.id === "WNG-7").status = "done";
   assert.match(String(tickets(planned, project, false, { dependency: "blocking" })), /1 of 8 tickets/);
 });
+
+test("sprint progress covers the project sprint even when filters hide its tickets", () => {
+  const sprint = { projectID: project.id, name: "First <week>", goal: "Plan & plant", state: "active",
+    target: "2028-02-29", tickets: ["WNG-1", "WNG-3"] };
+  const snapshot = { ...state, sprints: [sprint, { ...sprint, name: "Other sprint", projectID: "P-2", tickets: ["WNG-5"] }] };
+  for (const board of [false, true]) {
+    const markup = String(tickets(snapshot, project, board, { query: "unmatched" }));
+    assert.match(markup, /1 of 2 done/);
+    assert.match(markup, /0 of 4 tickets/);
+    assert.match(markup, /First &lt;week&gt;/);
+    assert.match(markup, /Plan &amp; plant/);
+    assert.match(markup, /Target 2028-02-29/);
+    assert.doesNotMatch(markup, /Other sprint|WNG-5/);
+    assert.doesNotMatch(String(tickets({ ...snapshot, reviewAvailable: true }, project, board)), /data-sprint|First &lt;week&gt;/);
+  }
+});

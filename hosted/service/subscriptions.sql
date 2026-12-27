@@ -1,13 +1,13 @@
 -- Optional, synthetic staging module. Apply as the restricted migration
--- owner in a single transaction only on an isolated schema 17 exercise.
+-- owner in a single transaction only on an isolated schema 18 exercise.
 DO $$
 BEGIN
     IF EXISTS (SELECT FROM pg_roles WHERE rolname=current_user AND
         (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication))
        OR current_user<>(SELECT pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname='hosted')
        OR (SELECT array_agg(version ORDER BY version) FROM hosted.schema_version)
-           IS DISTINCT FROM ARRAY(SELECT generate_series(1,17))
-    THEN RAISE EXCEPTION 'expected schema 17 and its restricted owner'; END IF;
+           IS DISTINCT FROM ARRAY(SELECT generate_series(1,18))
+    THEN RAISE EXCEPTION 'expected schema 18 and its restricted owner'; END IF;
     IF to_regnamespace('workngn_service') IS NOT NULL THEN
         IF to_regprocedure('workngn_service.simulation_ok(boolean,name,name)') IS NULL
            OR NOT EXISTS (SELECT FROM workngn_service.approval WHERE NOT enabled)

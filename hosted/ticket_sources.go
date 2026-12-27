@@ -77,16 +77,16 @@ func (s Store) TicketSource(ctx context.Context, session Session, target hosted.
 		var src Source
 		c, m, r := &src.Channel, &src.Message, &src.Root
 		err := tx.QueryRow(ctx, `
- SELECT c.id,c.name,m.id,coalesce(m.parent_id,''),m.author_id,m.body,m.created_at,
-        r.id,r.author_id,r.body,r.created_at
+ SELECT c.id,c.name,m.id,coalesce(m.parent_id,''),m.author_id,m.body,m.created_at,array_to_string(m.mention_ids,','),
+        r.id,r.author_id,r.body,r.created_at,array_to_string(r.mention_ids,',')
  FROM hosted.tickets t
  JOIN hosted.channels c ON c.workspace_id=t.workspace_id AND c.id=t.channel_id
  JOIN hosted.messages m ON m.workspace_id=t.workspace_id AND m.channel_id=t.channel_id AND m.id=t.message_id
  JOIN hosted.messages r ON r.workspace_id=t.workspace_id AND r.channel_id=t.channel_id
      AND r.id=coalesce(m.parent_id,m.id) AND r.parent_id IS NULL
  WHERE t.workspace_id=$1 AND t.id=$2`, target.WorkspaceID, target.TicketID).Scan(
-			&c.ID, &c.Name, &m.ID, &m.ParentID, &m.AuthorID, &m.Body, &m.CreatedAt,
-			&r.ID, &r.AuthorID, &r.Body, &r.CreatedAt)
+			&c.ID, &c.Name, &m.ID, &m.ParentID, &m.AuthorID, &m.Body, &m.CreatedAt, &m.MentionIDs,
+			&r.ID, &r.AuthorID, &r.Body, &r.CreatedAt, &r.MentionIDs)
 		return src, err
 	})
 }

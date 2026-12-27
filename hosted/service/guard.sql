@@ -1,4 +1,4 @@
--- Install once as the migration owner after migrations 001 through 017.
+-- Install once as the migration owner after migrations 001 through 018.
 -- Keep this schema out of backups. Installation never grants activation.
 BEGIN;
 CREATE SCHEMA workngn_service;
@@ -56,7 +56,7 @@ REVOKE ALL ON FUNCTION workngn_service.simulation_ok(boolean,name,name) FROM PUB
 
 -- Neither service login may read the approval table, grants or session
 -- history directly. Only report whether this exact binding is usable.
-CREATE FUNCTION workngn_service.ready_v17(expected_host text, expected_issuer text,
+CREATE FUNCTION workngn_service.ready_v18(expected_host text, expected_issuer text,
     expected_client text, runtime_name name, identity_name name)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp AS $$
@@ -74,7 +74,7 @@ SET search_path = pg_catalog, pg_temp AS $$
                 AND a.host=expected_host AND a.issuer=expected_issuer AND a.client_id=expected_client
                 AND a.runtime_login=runtime_name AND a.identity_login=identity_name)
         AND (SELECT array_agg(version ORDER BY version) FROM hosted.schema_version)
-            = ARRAY(SELECT generate_series(1,17))
+            = ARRAY(SELECT generate_series(1,18))
         AND NOT EXISTS (SELECT FROM hosted.users u WHERE u.closed_at IS NOT NULL AND (
             EXISTS (SELECT FROM hosted.memberships m WHERE m.user_id=u.id AND m.active)
             OR EXISTS (SELECT FROM hosted.sessions s WHERE s.user_id=u.id AND s.active)))
@@ -109,6 +109,7 @@ SET search_path = pg_catalog, pg_temp AS $$
                 OR has_function_privilege(r.oid,'hosted.resolve_session()','EXECUTE')<>(r.rolname=runtime_name)
                 OR has_function_privilege(r.oid,'hosted.workspace_usage(text)','EXECUTE')<>(r.rolname=runtime_name)
                 OR has_function_privilege(r.oid,'hosted.ownership(text,text,uuid,uuid)','EXECUTE')<>(r.rolname=runtime_name)
+                OR has_function_privilege(r.oid,'hosted.post_mentioned_message(text,text,text,text,uuid[])','EXECUTE')<>(r.rolname=runtime_name)
                 OR has_function_privilege(r.oid,'hosted.prepare_closure()','EXECUTE')<>(r.rolname=runtime_name)
                 OR has_function_privilege(r.oid,'hosted.close_account(uuid)','EXECUTE')<>(r.rolname=runtime_name)
                 OR has_function_privilege(r.oid,'hosted.lock_owner(text)','EXECUTE')))
@@ -132,7 +133,7 @@ SET search_path = pg_catalog, pg_temp AS $$
                 OR has_column_privilege(runtime_name,a.attrelid,a.attnum,'INSERT')<>
                     (a.attname IN ('workspace_id','id','body','channel_id','message_id'))))
 $$;
-REVOKE ALL ON FUNCTION workngn_service.ready_v17(text,text,text,name,name) FROM PUBLIC;
+REVOKE ALL ON FUNCTION workngn_service.ready_v18(text,text,text,name,name) FROM PUBLIC;
 GRANT USAGE ON SCHEMA workngn_service TO workngn_runtime,workngn_identity;
-GRANT EXECUTE ON FUNCTION workngn_service.ready_v17(text,text,text,name,name) TO workngn_runtime,workngn_identity;
+GRANT EXECUTE ON FUNCTION workngn_service.ready_v18(text,text,text,name,name) TO workngn_runtime,workngn_identity;
 COMMIT;

@@ -88,6 +88,12 @@ The browser checks authorized pages when you submit. It does not send the search
 
 Closing the dialog, hiding the tab or losing workspace access clears the search. This staging approach may transfer many authorized records when a workspace grows. There is no separate search index.
 
+## Mention a teammate
+
+When writing a channel post or reply, type **@** at the start of a word or choose **Mention a member**. Search for a name, use the arrow keys and press Enter to select. Compare the reference beside matching names. Escape cancels the picker and leaves any typed @ in the draft. Select up to ten other current members, including viewers. Remove a selection with its × button. Only selected people get an inbox entry. Plain text alone cannot mention anyone.
+
+Choose **Mentions** to see your newest mentions in this workspace. **Refresh mentions** checks for new ones. Open an entry to focus the original channel post or reply. Everyone with workspace access can see the selections on the shared post. Names follow the current directory. Removed members appear as **Former member**. Mentions remain part of channel history if a teammate rejoins. Direct messages stay separate. No external notifications are sent.
+
 ## Follow a ticket from a channel
 
 Choose **Make ticket** on a channel post or reply to review the text before creating a ticket. Once linked, the post or reply shows **Open ticket** with the current status and a short excerpt. Viewers can follow links too. Press Enter to open the ticket, then choose **Open conversation** to focus the original post or reply.
