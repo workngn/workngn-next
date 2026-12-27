@@ -89,6 +89,38 @@ module.exports = async function goals(browser, engine, origin, gate) {
     await expect(stop).toBeVisible({timeout:10000});
     finish();
     await expect(row(2)).toContainText("Ready for review",{timeout:10000});
+    const before=await snapshot();
+    const inspect=id=>row(id).locator("[data-review-brief]");
+    const git=await fetch(origin+"/api/state").then(r=>r.json());
+    const brief=git.tickets.find(t=>t.id===before.reviews.find(r=>r.itemID==="WNG-2").ticketID);
+    await inspect(2).press("Enter");
+    await expect(start).toBeEnabled();
+    await expect(dialog).toContainText(brief.commit);
+    assert.equal(await dialog.locator("pre").textContent(),brief.patch);
+    assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth));
+    await shoot("review");
+    await page.keyboard.press("Escape");
+    await expect(row(2)).toContainText("Ready for review");
+    await inspect(2).press("Enter");
+    await expect(start).toBeEnabled();
+    await post("items/WNG-3",{priority:"low"});
+    await start.click();
+    await expect(dialog.locator(".form-error")).toContainText("Refresh Goals");
+    await expect(start).toBeDisabled();
+    await dialog.getByText("Back to goal").press("Enter");
+    await page.locator("#refresh").click();
+    await expect(row(3)).toContainText("Low priority");
+    for(const id of [2,3]){
+      await inspect(id).press("Enter");
+      await expect(start).toBeEnabled();
+      await start.press("Enter");
+      await expect(dialog).toHaveCount(0);
+      await expect(page).toHaveURL(url);
+      await expect(row(id)).toContainText("Accepted locally");
+      await expect(row(id).locator("[data-open-git]")).toBeFocused();
+      if(id===2)await expect(row(3)).toContainText("Ready for review");
+    }
+    assert.deepEqual((await snapshot()).messages,before.messages);
     const link=row(2).locator("[data-open-git]");
     const href=await link.getAttribute("href");
     await link.press("Enter");
