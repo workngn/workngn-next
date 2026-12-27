@@ -71,6 +71,7 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           node tools/personal-journey.cjs "$RUNNER_TEMP/workngn"
+          node tools/personal-journey.cjs "$RUNNER_TEMP/workngn" --supervision
           node tools/workspace-plans.cjs
           node tools/review-inbox.cjs
           node tools/linked-reviews.cjs
