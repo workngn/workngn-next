@@ -8,7 +8,7 @@ const labels = {
   running: "Running", review: "Ready to review", failed: "Run stopped",
   accepted: "Accepted", shared: "Shared in thread",
 };
-export function taskPending() { return Boolean(monitor.pending.size || monitor.held.size); }
+export function taskPending() { return Boolean(monitor.pending.size || monitor.held.size || monitor.drafts.size); }
 
 function account(codex) {
   if (codex?.desktop && !desktopHandlers()) return "Open Workngn on your Mac to manage Codex. This browser cannot use the Mac app’s connection.";
@@ -46,6 +46,9 @@ export function taskPanel(state, item, source) {
   const running = active || monitor.pending.has(item.id);
   const other = [...monitor.active(state)].find(id => id !== item.id);
   const saved = monitor.get(state, item);
+  const draft = monitor.draft(state, item);
+  const check = monitor.drafts.size ? "Check and clear drafts and previews" :
+    monitor.held.size ? "Check and clear previews" : "Check connection";
   return html`<section class="checklist task" aria-labelledby="task-title" data-item="${item.id}">
     <header><span class="check-icon">${icon("agent")}</span>
       <div><h3 id="task-title" tabindex="-1">Codex · Text task</h3>
@@ -53,25 +56,27 @@ export function taskPanel(state, item, source) {
       </div>
     </header>
     ${owner && sessionNote(state.codex) ? html`<p>${sessionNote(state.codex)}</p>` : ""}
-    ${!owner || (canRequest && !running && !other && hasRequests(state.codex)) ? html`<p>${account(state.codex)}</p>` : ""}
+    ${!owner || (!draft && canRequest && !running && !other && hasRequests(state.codex)) ? html`<p>${account(state.codex)}</p>` : ""}
     ${!owner ? "" : html`
       ${running ? html`<p role="status">Waiting for Codex. Stopping cannot undo usage or charges.</p>` : ""}
       ${other ? html`<p>This profile is busy on <a class="back" href="#item/${encodeURIComponent(other)}">${other}</a>. Nothing is queued. Return here after it stops.</p>` : ""}
       ${saved ? html`<p>Preview kept in this window until ${new Date(saved.expiresAt).toLocaleTimeString()}. This preview has not been approved.</p>` : ""}
+      ${draft ? html`<p><strong>Needs new preview.</strong> The request count changed. Reopen your draft to check the details.</p>` : ""}
       ${latest?.log ? html`<small>${latest.log}</small>` : ""}
       ${result ? resultText(result) : ""}
       ${earlier.length ? html`<details><summary>Earlier drafts (${earlier.length})</summary>
         ${earlier.map(resultText)}</details>` : ""}
       ${!running && result?.status === "review" ? html`<small>Accepting saves this result locally. Sharing is a separate step.</small>` : ""}
       ${result?.status === "accepted" && source ? html`<small>Sharing posts the full result as a reply from you. Anyone with local workspace access can read it.</small>` : ""}
-      ${!result && canRequest && !running && ready ? html`<small>Preview the ticket, agent instructions and optional messages before sending anything to OpenAI.</small>` : ""}
+      ${!result && !draft && canRequest && !running && ready ? html`<small>Preview the ticket, agent instructions and optional messages before sending anything to OpenAI.</small>` : ""}
       <div class="check-actions">
         ${active ? html`<button data-task="cancel" data-result="${latest.id}">Stop run</button>` : ""}
         ${!running && result?.status === "review" ? html`<button class="primary" data-task="accept">Accept result</button>` : ""}
         ${!running && result?.status === "accepted" && source ? html`<button class="primary" data-task="share">Share in original thread</button>` : ""}
         ${saved ? html`<button data-task="review">Review preview</button><button data-task="discard">Discard preview</button>` : ""}
-        ${!saved && !running && !other && canRequest && ready ? html`<button data-task="select">${result ? "Request revision" : "Prepare request"}</button>` : ""}
-        ${!running && !other && canRequest ? html`<button data-task="check">${monitor.held.size ? "Check and clear previews" : "Check connection"}</button>` : ""}
+        ${draft ? html`<button data-task="draft">Open draft</button><button data-task="discard">Discard draft</button>` : ""}
+        ${!saved && !draft && !running && !other && canRequest && ready ? html`<button data-task="select">${result ? "Request revision" : "Prepare request"}</button>` : ""}
+        ${!running && !other && canRequest ? html`<button data-task="check">${check}</button>` : ""}
       </div>
     `}
     ${source && latest?.replyID ? html`<a class="back" href="#thread/${source.parentID || source.id}">View in thread ${icon("arrow")}</a>` : ""}
@@ -85,7 +90,7 @@ function actions(label, keep = false) {
       <button type="submit" class="primary">${label}</button></div>`;
 }
 
-function choose(item, agent, thread, previous) {
+function choose(item, agent, thread, previous, readOnly) {
   return html`<form class="check-form">
     <h2 id="dialog-title" tabindex="-1">${previous ? "Revise with Codex" : "Prepare a text request"}</h2>
     <p>${item.id} · ${agent.name}</p>
@@ -96,7 +101,8 @@ function choose(item, agent, thread, previous) {
         <input type="checkbox" name="message" value="${m.id}"><span>${m.body}</span></label>`)}
     </fieldset>` : ""}
     <small>Only selected messages are included alongside the ticket, agent profile and any revision. Check for sensitive information.</small>
-    ${actions("Preview request")}
+    ${readOnly ? html`<div class="form-error" role="alert" hidden></div><p>Copy any feedback you want to keep. A fresh preview needs an available request and an idle profile.</p>
+      <div class="modal-actions"><button type="button" data-action="cancel">Close</button></div>` : actions("Preview request")}
   </form>`;
 }
 
@@ -127,7 +133,7 @@ function disclosure(preview, input) {
 export function setupTasks({ view, modal, context, request, exchange, error, render, blocked }) {
   let timer;
   modal.addEventListener("close", () => {
-    if (!modal.open && modal.querySelector("[data-keep]")) modal.replaceChildren();
+    if (!modal.open && modal.querySelector("[data-keep], [data-draft]")) modal.replaceChildren();
   });
   function observe(final = false) {
     clearTimeout(timer);
@@ -158,10 +164,27 @@ export function setupTasks({ view, modal, context, request, exchange, error, ren
     }
   }
 
-  function openPreview(item, path, agent, previous, thread) {
-    modal.innerHTML = choose(item, agent, thread, previous);
-    modal.showModal();
+  function openPreview(item, path, agent, previous, thread, draft) {
+    const readOnly = !hasRequests(context.state.codex) || monitor.active(context.state).size > 0;
+    modal.innerHTML = choose(item, agent, thread, previous, readOnly);
     const form = modal.querySelector("form");
+    if (draft) {
+      form.dataset.draft = "";
+      for (const box of form.querySelectorAll("input[name=message]")) {
+        box.checked = draft.messageIDs.includes(box.value);
+        box.disabled = readOnly;
+      }
+      const feedback = form.querySelector("textarea");
+      if (feedback) {
+        feedback.value = draft.feedback;
+        feedback.readOnly = readOnly;
+      }
+    }
+    modal.showModal();
+    if (readOnly) {
+      form.onsubmit = event => event.preventDefault();
+      return;
+    }
     form.onsubmit = async event => {
       event.preventDefault();
       const submit = form.querySelector('[type="submit"]');
@@ -212,7 +235,8 @@ export function setupTasks({ view, modal, context, request, exchange, error, ren
     }
     consent.querySelector("[data-keep]").onclick = () => {
       if (!current()) return;
-      monitor.keep(context.state, item, preview, () => {
+      const selection = { messageIDs: input.Messages.map(m => m.ID), feedback: input.Feedback };
+      monitor.keep(context.state, item, preview, selection, () => {
         if (blocked() || document.querySelector("dialog[open]")) return;
         if (view.querySelector(".task")?.dataset.item === item.id) {
           const focused = document.activeElement.matches("[data-task]");
@@ -261,11 +285,13 @@ export function setupTasks({ view, modal, context, request, exchange, error, ren
       review(item, path, preview, JSON.parse(preview.prompt));
       return;
     }
-    if (action === "select") {
+    if (action === "select" || action === "draft") {
+      const draft = monitor.draft(state, item);
+      if (action === "draft" && !draft) return render();
       const source = state.messages.find(m => m.id === item.messageID);
       const root = source?.parentID || source?.id;
       const thread = root ? state.messages.filter(m => (m.parentID || m.id) === root) : [];
-      openPreview(item, path, agent, result, thread);
+      openPreview(item, path, agent, result, thread, draft);
       return;
     }
     button.disabled = true;

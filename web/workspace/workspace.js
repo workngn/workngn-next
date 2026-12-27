@@ -1,3 +1,6 @@
+import { setupTicketHistory } from "./ticket-history.js";
+import { setupReviews } from "./reviews.js";
+import { inbox, inboxGroups } from "./inbox.js";
 import { monitor } from "./task-monitor.js";
 import { setupMessageSearch } from "./message-search.js";
 import { watchWorkspace, updateHistory } from "./live.js";
@@ -7,7 +10,7 @@ import { personalSession } from "./task-request.js";
 import { setupTasks, taskPending } from "./tasks.js";
 import { setupChecklists } from "./checklists.js";
 import { setupHandoff } from "./handoff.js";
-import { renderAgents } from "./agents.js";
+import { createFirstAgent, renderAgents } from "./agents.js";
 import { conversation, details, dialogForm, sidebar, ticketResults, tickets, welcome } from "./screens.js";
 import { html, icon } from "./ui.js";
 
@@ -58,8 +61,9 @@ async function request(path, payload) {
 
 async function refresh() {
   try {
+    const opening = !state;
     await request("/api/workspace");
-    render();
+    render(false, opening);
   } catch (err) {
     error(err.message);
   }
@@ -77,6 +81,8 @@ const context = {
 const messageSearch = setupMessageSearch(view, context);
 const filters = setupTriage(view, context, ticketResults);
 setupChecklists({ view, modal, context, request, error });
+setupTicketHistory(view, context);
+setupReviews({ view, modal, context, error, drafts });
 setupHandoff({ view, modal, context, request, error, blocked: () => busy });
 const observeTask = setupTasks({ view, modal, context, request, exchange, error, render, blocked: () => busy });
 
@@ -88,11 +94,11 @@ watchWorkspace({
   },
 });
 
-function render(live = false) {
+function render(live = false, entering = false) {
   if (!state) return;
   monitor.reconcile(state);
   if (!live) error();
-  let [page, id, layout] = location.hash.slice(1).split("/");
+  let [page, id, layout, via] = location.hash.slice(1).split("/");
   if (!page || page === "start") {
     page = state.channels.length ? "channel" : "start";
     id = state.channels[0]?.id;
@@ -105,7 +111,8 @@ function render(live = false) {
 
   $("#open-search").hidden = !current || page === "search";
   if (current) $("#open-search").href = "#search/" + current.id;
-  $("#nav").innerHTML = sidebar(state, project, channel, page);
+  const groups = inboxGroups(state);
+  $("#nav").innerHTML = sidebar(state, project, channel, page, groups.count);
   $("#user").textContent = state.user.name;
   view.hidden = page === "agents";
   agents.hidden = !view.hidden;
@@ -113,14 +120,17 @@ function render(live = false) {
   if (page === "agents") {
     heading = "Agents";
     renderAgents(agents, context);
+  } else if (page === "inbox") {
+    heading = "Inbox";
+    body = inbox(groups, id);
   } else if (page === "start") {
     heading = "Get started";
     body = welcome();
   } else if (channel) {
     heading = root ? "Thread" : "#" + channel.name;
     const target = layout && state.messages.find(m => m.id === layout && m.channelID === channel.id &&
-      (m.parentID || "") === (root?.id || ""));
-    body = conversation(state, channel, root, drafts.get(root?.id || channel.id), target);
+      ((m.parentID || "") === (root?.id || "") || (via === "review" && m === root)));
+    body = conversation(state, channel, root, drafts.get(root?.id || channel.id), target, via === "review" || via === "source");
   } else if (current && page === "search") {
     heading = "Search";
     body = messageSearch(state, current);
@@ -130,7 +140,9 @@ function render(live = false) {
     body = tickets(state, project, board, filters.get(project.id));
   } else if (item) {
     heading = item.id;
-    body = details(state, project, item, board);
+    const history = live && view.querySelector(".ticket-history");
+    const before = history && history.dataset.ticket === id ? Number(history.dataset.before) : 0;
+    body = details(state, project, item, board, before);
   } else {
     heading = "Page unavailable";
     body = html`<div class="empty"><p>This page isn’t in the current workspace.</p><a href="#start">Open workspace</a></div>`;
@@ -144,6 +156,14 @@ function render(live = false) {
   if (!live || !updateHistory(view, body)) view.innerHTML = body || "";
   view.scrollTop = scroll;
   if (stopFocused) ($('[data-task="cancel"]') || $("#task-title"))?.focus();
+  if (entering && item && ["task", "handoff", "check", "review"].includes(layout)) {
+    const target = document.getElementById(layout + "-title");
+    if (target) {
+      target.tabIndex = -1;
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: "start" });
+    }
+  }
   const history = $(".history");
   if (history) {
     const target = history.querySelector('[aria-current="location"]');
@@ -217,8 +237,8 @@ async function save(form) {
     else if (kind === "channel") navigate("#channel/" + created);
     else if (kind === "ticket") navigate("#item/" + created);
     else {
-      if (kind === "message" && route.split("/").length === 3) {
-        window.history.replaceState(null, "", route.slice(0, route.lastIndexOf("/")));
+      if (kind === "message" && route.split("/").length >= 3) {
+        window.history.replaceState(null, "", route.split("/").slice(0, 2).join("/"));
       }
       render();
       $(kind === "message" ? ".composer textarea" : '[data-action="edit"]')?.focus();
@@ -249,6 +269,8 @@ document.addEventListener("click", event => {
     navigate(link.hash);
     return;
   }
+  const firstAgent = event.target.closest("[data-first-agent]");
+  if (firstAgent && !busy) createFirstAgent(context, firstAgent.dataset.firstAgent);
   const button = event.target.closest("button[data-action]");
   if (button) showForm(button);
 });
@@ -285,8 +307,8 @@ function navigate(hash) {
 function routeChanged() {
   drawer(false);
   modal.close();
-  render();
-  if (!$(".message[aria-current]")) ($("#message-search") || $("#heading")).focus();
+  render(false, true);
+  if (!$(".message[aria-current]") && !view.contains(document.activeElement)) ($("#message-search") || $("#heading")).focus();
 }
 window.addEventListener("hashchange", () => {
   if (!takeConnection()) return routeChanged();

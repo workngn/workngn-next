@@ -5,6 +5,12 @@ on:
   push:
     branches: [main]
 
+# Superseded PR revisions should not occupy scarce Mac runners.
+# Each push to main keeps its own post-merge verification.
+concurrency:
+  group: checks-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -61,6 +67,13 @@ jobs:
       - name: Exercise the personal workspace across two windows
         if: runner.os == 'macOS'
         run: node tools/workspace-windows.cjs
+      - name: Verify linked reviews, private handoffs and simulated Codex edits
+        if: runner.os == 'macOS'
+        run: |
+          node tools/review-inbox.cjs
+          node tools/linked-reviews.cjs
+          node tools/file-handoff.cjs
+          node tools/git-codex.cjs
       - name: Exercise the team workspace with two identities over HTTPS
         if: runner.os == 'macOS'
         working-directory: hosted

@@ -1,3 +1,5 @@
+import { ticketHistory } from "./ticket-history.js";
+import { reviewPanel } from "./reviews.js";
 import { monitor } from "./task-monitor.js";
 import { matches, ticketControls } from "./triage.js";
 import { taskPanel } from "./tasks.js";
@@ -11,13 +13,16 @@ const agentName = (state, id) => {
   return state.agents.find(agent => agent.id === id)?.name ?? id;
 };
 
-export function sidebar(state, project, channel, page) {
+export function sidebar(state, project, channel, page, inboxCount) {
   const link = (href, symbol, name, active) => html`<a href="${href}" ${active ? 'aria-current=page' : ''}>
     ${icon(symbol)}<span>${name}</span></a>`;
   const section = (name, action, label) => html`<div class="group-title">${name}
     <button class="icon-button" aria-label="${label}" title="${label}" data-action="${action}">${icon("plus")}</button></div>`;
   return html`
-    ${!project ? link("#start", "project", "Get started", page !== "agents") : ""}
+    ${!project ? link("#start", "project", "Get started", page === "start") : ""}
+    <a href="#inbox" ${page === "inbox" ? "aria-current=page" : ""}>
+      ${icon("inbox")}<span>Inbox</span>${inboxCount ? html`<span class="inbox-count">${inboxCount}</span>` : ""}
+    </a>
     ${link("#agents", "agent", "Agents", page === "agents")}
     ${state.codex?.enabled ? html`<p class="codex-state">Codex · ${!state.codex.unlocked ? "Locked" :
       monitor.active(state).size ? "1 active" : state.codex.ready ? "Ready" : "Check sign-in"}</p>` : ""}
@@ -59,7 +64,8 @@ function messageRow(state, message, inThread, target) {
   const shared = state.checklists?.find(c => c.replyID === message.id);
   const result = state.taskResults?.find(r => r.replyID === message.id);
   const external = state.handoffs?.find(r => r.replyID === message.id);
-  const ticketID = shared?.input.item.id || result?.itemID || external?.itemID;
+  const review = state.reviews?.find(row => row.replyID === message.id);
+  const ticketID = shared?.input.item.id || result?.itemID || external?.itemID || review?.itemID;
   const ticket = state.items.find(item => ticketID ? item.id === ticketID : item.messageID === message.id);
   const count = state.messages.filter(reply => reply.parentID === message.id).length;
   const date = new Date(message.createdAt);
@@ -79,11 +85,11 @@ function messageRow(state, message, inThread, target) {
   </article>`;
 }
 
-export function conversation(state, channel, root, draft, target) {
+export function conversation(state, channel, root, draft, target, fromReview = false) {
   const messages = state.messages.filter(m => m.channelID === channel.id && (m.parentID || "") === (root?.id || ""));
   const label = root ? "Reply in thread" : "Message #" + channel.name;
   return html`<div class="conversation">
-    ${target ? html`<a href="#search/${channel.projectID}" class="back">${icon("back")}Back to results</a>` :
+    ${target && !fromReview ? html`<a href="#search/${channel.projectID}" class="back">${icon("back")}Back to results</a>` :
       root ? html`<a href="#channel/${channel.id}" class="back">${icon("back")}Back to #${channel.name}</a>` : ""}
     <div class="history" role="region" tabindex="0" aria-label="Messages">
       ${root ? html`${messageRow(state, root, true, target)}<h2 class="divider">${messages.length} ${messages.length === 1 ? "reply" : "replies"}</h2>` :
@@ -150,7 +156,7 @@ export function ticketResults(state, items, board, emptyProject = false) {
       ${items.map(item => ticketRow(state, item))}</div>`;
 }
 
-export function details(state, project, item, board) {
+export function details(state, project, item, board, before) {
   const source = state.messages.find(m => m.id === item.messageID);
   const channel = source && state.channels.find(c => c.id === source.channelID);
   return html`<article class="detail">
@@ -160,11 +166,15 @@ export function details(state, project, item, board) {
     <dl>
       <div><dt>Status</dt><dd>${badge(item.status)}</dd></div>
       <div><dt>Priority</dt><dd class="priority ${item.priority}">${priorities[item.priority]}</dd></div>
-      <div><dt>Assigned to</dt><dd>${agentName(state, item.assigneeID)}</dd></div>
+      <div><dt>Assigned to</dt><dd id="ticket-assignee-name" tabindex="-1">${agentName(state, item.assigneeID)}</dd></div>
     </dl>
+    ${!state.reviewAvailable && !state.agents.length && !item.assigneeID && item.status !== "done" ?
+      html`<button data-first-agent="${item.id}">${icon("agent")}Create and assign an agent…</button>` : ""}
     <h3>Description</h3><p>${item.description || "No description yet."}</p>
     ${source ? html`<h3>Original message</h3><blockquote>${source.body}</blockquote>
-      <a class="back" href="#thread/${source.parentID || source.id}">Open thread in #${channel.name} ${icon("arrow")}</a>` : ""}
+      <a class="back" href="#thread/${source.parentID ? source.parentID + "/" + source.id + "/source" : source.id}">Open thread in #${channel.name} ${icon("arrow")}</a>` : ""}
+    ${ticketHistory(state, item.id, before)}
+    ${reviewPanel(state, item)}
     ${taskPanel(state, item, source)}
     ${handoffPanel(state, item, source)}
     ${source ? checklistPanel(state, item, source) : ""}

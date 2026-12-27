@@ -32,6 +32,7 @@ type filePreview struct {
 }
 
 type fileAction struct {
+	Summary     string `json:"summary"`
 	Action      string `json:"action"`
 	Path        string `json:"path"`
 	Approval    string `json:"approval"`
@@ -127,6 +128,14 @@ func (a *app) fileHandoff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h := a.transfer(t)
+	if in.Action == "share" {
+		if !in.Approved || a.shareReview(ctx, t, in.Summary, in.Commit, in.PatchDigest) != nil {
+			problem(w, 409, "Check the accepted review and original thread before sharing.")
+			return
+		}
+		a.showFile(ctx, w, t, "read")
+		return
+	}
 	if in.Action == "read" {
 		a.showFile(ctx, w, t, in.Action)
 		return
@@ -246,6 +255,11 @@ func patchHash(patch string) string { return fmt.Sprintf("%x", sha256.Sum256([]b
 
 func (a *app) showFile(ctx context.Context, w http.ResponseWriter, t ticket, action string) {
 	out := a.fileDetails(t)
+	if t.Origin != nil {
+		a.workspace.mu.Lock()
+		out["review"] = a.workspace.data.reviewIndex().view(t)
+		a.workspace.mu.Unlock()
+	}
 	if t.Status == "review" || t.Status == "accepted" {
 		patch, err := a.transfer(t).TicketPatch(ctx, t.Base, t.Commit)
 		if err != nil {

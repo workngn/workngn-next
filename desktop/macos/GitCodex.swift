@@ -1,4 +1,5 @@
 import Cocoa
+import CryptoKit
 import WebKit
 
 // The checkout connection cannot address personal or publication endpoints.
@@ -29,24 +30,55 @@ struct GitCodexRequest {
                   data["title"] is String, data["description"] is String,
                   let selected = data["path"] as? String, HandoffRequest.supported(selected) else { return nil }
         default:
-            let record = #"\A/api/tickets/WNG-[1-9][0-9]*/(preview|run|cancel|accept|revise)\z"#
+            let record = #"\A/api/tickets/WNG-[1-9][0-9]*/(select|edit|preview|run|cancel|accept|revise|share)\z"#
             guard path.range(of: record, options: .regularExpression) != nil else { return nil }
             switch action {
-            case "preview": guard data.isEmpty else { return nil }
+            case "preview", "select": guard data.isEmpty else { return nil }
+            case "edit":
+                guard data.count == 1, let path = data["path"] as? String,
+                      HandoffRequest.supported(path) else { return nil }
             case "run":
                 guard data.count == 2, let approval = data["approval"] as? String, !approval.isEmpty,
                       let approved = data["approved"] as? NSNumber, CFGetTypeID(approved) == CFBooleanGetTypeID(),
                       approved.boolValue else { return nil }
             case "cancel":
                 guard data.count == 1, let run = data["runID"] as? String, !run.isEmpty else { return nil }
-            case "accept", "revise":
-                guard action == "accept" ? data.count == 2 : data.count == 3 && data["feedback"] is String,
-                      let commit = data["commit"] as? String, let digest = data["patchDigest"] as? String,
+            case "accept", "revise", "share":
+                if action == "share" {
+                    guard data.count == 4, let approved = data["approved"] as? NSNumber,
+                          CFGetTypeID(approved) == CFBooleanGetTypeID(), approved.boolValue,
+                          HandoffRequest.validSummary(data["summary"], for: ticket) else { return nil }
+                } else if action == "revise" {
+                    guard data.count == 3, data["feedback"] is String else { return nil }
+                } else if data.count != 2 { return nil }
+                guard let commit = data["commit"] as? String, let digest = data["patchDigest"] as? String,
                       commit.range(of: #"\A[a-f0-9]{40}([a-f0-9]{24})?\z"#, options: .regularExpression) != nil,
                       digest.range(of: #"\A[a-f0-9]{64}\z"#, options: .regularExpression) != nil else { return nil }
             default: return nil
             }
         }
+    }
+}
+
+extension GitCodexRequest {
+    // Re-read the approved proposal in the owner session before presenting
+    // the reply. The server checks the same identifiers again on submission.
+    func acceptedDecision(_ response: [String: Any]) -> LinkedDecision? {
+        guard action == "share", let fields, response["status"] as? Int == 200,
+              let text = response["body"] as? String,
+              let state = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
+              state["workspaceID"] as? String == workspaceID,
+              let tickets = state["tickets"] as? [[String: Any]],
+              let row = tickets.first(where: { $0["id"] as? String == ticket }),
+              row["status"] as? String == "accepted", row["edit"] as? Bool == true,
+              let commit = row["commit"] as? String, commit == fields["commit"] as? String,
+              let patch = row["patch"] as? String, !patch.isEmpty,
+              let review = row["review"] as? [String: Any],
+              let raw = try? JSONSerialization.data(withJSONObject: review),
+              let decision = try? JSONDecoder().decode(LinkedDecision.self, from: raw),
+              !decision.handoff, decision.edit == true, decision.matches(ticket: ticket, fields: fields) else { return nil }
+        let digest = SHA256.hash(data: Data(patch.utf8)).map { String(format: "%02x", $0) }.joined()
+        return digest == fields["patchDigest"] as? String ? decision : nil
     }
 }
 
@@ -132,7 +164,7 @@ final class GitCodexBridge: NSObject, WKScriptMessageHandlerWithReply {
     private weak var window: NSWindow?
     private let repo: URL
     private let picker: HandoffBridge.Picker
-    private var selected: String?
+    private var selected: (workspace: String, ticket: String?, path: String)?
     private var pending: GitDisclosure?
     private var updating = false
     var origin: Origin?
@@ -146,9 +178,13 @@ final class GitCodexBridge: NSObject, WKScriptMessageHandlerWithReply {
         self.picker = picker
     }
 
-    func invalidate() {
+    func forgetSelection() {
         pending = nil
         selected = nil
+    }
+
+    func invalidate() {
+        forgetSelection()
         origin = nil
         owner.invalidate()
     }
@@ -196,12 +232,24 @@ final class GitCodexBridge: NSObject, WKScriptMessageHandlerWithReply {
             guard let path = HandoffRequest.relative(file, to: repo) else {
                 return ["status": 400, "body": #"{"error":"Choose a supported source file in this checkout."}"#]
             }
-            selected = path
+            selected = (request.workspaceID, request.path == "/api/tickets/select" ? nil : request.ticket, path)
             let data = try JSONSerialization.data(withJSONObject: ["path": path])
             return ["status": 200, "body": String(decoding: data, as: UTF8.self)]
-        case "tickets":
-            guard let selected, selected == fields?["path"] as? String else { throw Failure.stale }
+        case "tickets", "edit":
+            guard let selected, selected.workspace == request.workspaceID,
+                  selected.ticket == (request.action == "edit" ? request.ticket : nil),
+                  selected.path == fields?["path"] as? String else { throw Failure.stale }
             self.selected = nil
+        case "share":
+            guard let probe = GitCodexRequest(["path": "/api/state", "workspaceID": request.workspaceID, "body": NSNull()]) else {
+                throw Failure.stale
+            }
+            let state = try await owner.perform(probe, fields: nil, at: origin)
+            guard self.origin != nil, web === window.contentView, origin.permits(web.url),
+                  let decision = request.acceptedDecision(state) else { throw Failure.stale }
+            guard await decision.confirm(window) else {
+                return ["status": 409, "body": #"{"cancelled":true,"error":"No reply was posted."}"#]
+            }
         case "run":
             guard let disclosure = pending, disclosure.matches(request) else { throw Failure.stale }
             pending = nil
@@ -215,6 +263,7 @@ final class GitCodexBridge: NSObject, WKScriptMessageHandlerWithReply {
         }
         guard self.origin != nil, web === window.contentView, origin.permits(web.url) else { throw Failure.stale }
         var reply = try await owner.perform(request, fields: fields, at: origin)
+        guard self.origin != nil, web === window.contentView else { throw Failure.stale }
         if request.action == "preview", reply["status"] as? Int == 200 {
             guard let text = reply["body"] as? String,
                   var data = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],

@@ -42,6 +42,14 @@ The Git window starts offline. This optional workflow uses the Mac profile you s
 
 Other local browser clients see the edit ticket ID and status. The Git window uses a native connection to see the file and review. Keep the data folder and checkout private because local files and Git history can contain the task and source text.
 
+### Start from a project ticket
+
+In a connected Mac Git window, [create a Git review from a project ticket](../desktop/macos/README.md#link-a-project-ticket-to-git). Open that Git review while the project ticket is open and still matches the copied text. Before starting the demo or preparing a manual copy, choose **Switch to Codex and choose a file…**. Cancel the picker to keep the offline options. A successful selection permanently reserves this ticket for Codex. It sends no model request.
+
+Use **Preview request** and the Mac confirmation above for each proposal. If you request a revision, the project link follows the new ticket. Check the previous proposal and feedback before approving that request separately. The original project conversation and ticket remain visible to local workspace clients. They can follow review IDs and status without seeing the file, diff or revision feedback through the workspace.
+
+After accepting the latest proposal, review the exact reply in the connected Git window. If the project text still matches and the ticket came from a thread, choose **Share in thread…** and confirm on Mac. This posts only the two IDs and the local acceptance decision. You can leave the thread unchanged.
+
 ## Prepare a dedicated profile
 
 The remaining setup commands are for the browser app.
@@ -96,6 +104,10 @@ This command starts a personal workspace on a free local port. For Git code revi
 ### Supervise several tickets
 
 Choose **Keep preview** to leave a request open while preparing another ticket. In **Agents**, open **Codex activity** to find the ticket, then choose **Review preview** to check the details before approving. Each ticket has its own five-minute deadline and review history. Keeping a preview starts no work.
+
+With a Mac request limit, sending one request clears earlier approvals. In **Codex activity**, look for **Needs new preview**. Choose **Open draft** to recover the selected messages and revision feedback from a kept preview. Review the inputs, choose **Preview request** and approve the new request separately. While another task runs or no requests remain, the draft is read-only.
+
+Drafts stay in memory in the current window. Checking the connection, disconnecting or reloading clears them. Changes to the ticket, agent or prior result also discard the draft. Copy feedback you need before leaving.
 
 The dedicated CLI profile handles one operation at a time, including previews and connection checks. There is no queue. If you try to approve another ticket while the profile is busy, wait for the active request to finish, then preview and approve that ticket again.
 

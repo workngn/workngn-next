@@ -11,6 +11,7 @@ final class Checkout: NSObject, NSWindowDelegate, WKNavigationDelegate {
     private let control = Pipe()
     private let finished: () -> Void
     private var origin: Origin?
+    private var privateReview = false
     private var handoff: HandoffBridge?
     private var codexBridge: GitCodexBridge?
     var usesCodex: Bool { codexBridge != nil }
@@ -94,21 +95,29 @@ final class Checkout: NSObject, NSWindowDelegate, WKNavigationDelegate {
             return
         }
         self.origin = origin
+        display(origin.url)
+    }
+
+    // Never install a native owner handler in the project document. Navigation
+    // across this boundary replaces the web view and preserves the exact link.
+    private func display(_ url: URL) {
+        guard let origin, permits(url) else { return }
+        privateReview = origin.permits(url)
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
-        if let handoff {
+        if privateReview, let handoff {
             handoff.origin = origin
             configuration.userContentController.addScriptMessageHandler(handoff, contentWorld: .page, name: "workngnHandoff")
         }
-        if let codexBridge {
+        if privateReview, let codexBridge {
             codexBridge.origin = origin
             configuration.userContentController.addScriptMessageHandler(codexBridge, contentWorld: .page, name: "workngnGitCodex")
         }
         let web = WKWebView(frame: window.contentView!.bounds, configuration: configuration)
         web.navigationDelegate = self
         window.contentView = web
-        web.load(URLRequest(url: origin.url))
+        web.load(URLRequest(url: url))
     }
 
     private func message(_ text: String, close: Bool = false) {
@@ -170,14 +179,26 @@ final class Checkout: NSObject, NSWindowDelegate, WKNavigationDelegate {
 
     func webView(_ web: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        let allowed = action.targetFrame?.isMainFrame == true && action.request.httpMethod == "GET"
-            && permits(action.request.url)
-        decisionHandler(allowed ? .allow : .cancel)
+        guard web === window.contentView, action.targetFrame?.isMainFrame == true,
+              action.request.httpMethod == "GET", let url = action.request.url, permits(url), let origin else {
+            decisionHandler(.cancel)
+            return
+        }
+        if privateReview == origin.permits(url) {
+            decisionHandler(.allow)
+            return
+        }
+        web.navigationDelegate = nil
+        decisionHandler(.cancel)
+        handoff?.forgetSelection()
+        codexBridge?.forgetSelection()
+        display(url)
     }
 
     func webView(_ web: WKWebView, decidePolicyFor response: WKNavigationResponse,
                  decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
-        let allowed = response.isForMainFrame && response.response.mimeType == "text/html" && permits(response.response.url)
+        let allowed = web === window.contentView && response.isForMainFrame && response.response.mimeType == "text/html"
+            && permits(response.response.url) && privateReview == origin?.permits(response.response.url)
         decisionHandler(allowed ? .allow : .cancel)
     }
 

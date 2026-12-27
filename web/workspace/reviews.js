@@ -1,0 +1,101 @@
+import { html, icon } from "./ui.js";
+
+const labels = {
+  backlog: "Not started", running: "Running", prepared: "Copy prepared", review: "Needs review",
+  accepted: "Accepted locally", failed: "Stopped", cancelled: "Cancelled", interrupted: "Interrupted",
+};
+
+function linked(state, item) {
+  return state.reviews?.find(row => row.itemID === item.id);
+}
+
+export function reviewPanel(state, item) {
+  if (!state.reviewAvailable) return "";
+  const review = linked(state, item);
+  if (!review && item.status === "done") return "";
+  const canShare = review?.status === "accepted" && review.summary && !review.edit && !review.handoff && !review.replyID && !review.stale;
+  return html`<section class="checklist" data-review="${item.id}" aria-labelledby="review-title">
+    <header><span class="check-icon">${icon("code")}</span>
+      <div><h3 id="review-title">Git review</h3>
+      <small>${review ? "Git ticket " + review.ticketID + " · " + labels[review.status] : "Separate local ticket"}</small></div>
+    </header>
+    ${!review ? html`
+      <p>Copy this title and description to the Git backlog. Anyone with local access can read them. Leave out secrets.</p>
+      <div class="check-text" tabindex="0" dir="auto">${item.title}${item.description ? "\n\n" + item.description : ""}</div>
+      <small>Your project status and assignment stay the same. This starts no job and posts no reply.</small>
+      <button id="review-create">Create Git review</button>` : html`
+      ${review.stale ? html`<p>The project ticket changed. This review uses the original title and description.</p>` : ""}
+      ${review.edit ? html`<small>Private edit. Open the latest review in the connected Mac Git window to view changes or share the summary.</small>` : ""}
+      ${review.handoff ? html`<small>Private file handoff. Use the Mac Git window to review changes or share the summary.</small>` : ""}
+      ${canShare ? html`<p>Share just the acceptance summary with the original thread. The diff and ticket contents stay out of the reply.</p>` : ""}
+      <div class="check-actions">
+        <a class="back" id="review-open" href="/#${review.ticketID}">Open Git review ${review.ticketID} ${icon("arrow")}</a>
+        ${canShare ? html`<button id="review-share">Preview reply</button>` : ""}
+        ${review.replyID ? html`<a class="back" id="review-reply" href="#thread/${review.threadID}/${review.replyID}/review">View shared reply ${icon("arrow")}</a>` : ""}
+      </div>`}
+  </section>`;
+}
+
+export function setupReviews({ view, modal, context, error, drafts }) {
+  view.addEventListener("click", async event => {
+    const button = event.target.closest("#review-create, #review-share, #review-open");
+    if (!button) return;
+    const id = button.closest("[data-review]").dataset.review;
+    const item = context.state.items.find(i => i.id === id);
+    if (!item || !context.state.reviewAvailable) return;
+    const path = "/api/workspace/items/" + id + "/review";
+    if (button.id === "review-open") {
+      if ([...drafts.values()].some(Boolean) && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
+        event.preventDefault();
+        modal.innerHTML = html`<form class="check-form">
+          <h2 id="dialog-title">Leave your drafts?</h2>
+          <p>Opening Git review here will discard unsent drafts in this workspace.</p>
+          <div class="modal-actions"><button type="button" data-action="cancel" autofocus>Stay here</button>
+            <a class="back" href="${button.getAttribute("href")}">Leave and open Git review</a></div>
+        </form>`;
+        modal.showModal();
+      }
+      return;
+    }
+    if (button.id === "review-create") {
+      if (button.disabled) return;
+      button.disabled = true;
+      try {
+        await context.post(path, { action: "create", expectedItem: item });
+        if (view.querySelector("[data-review]")?.dataset.review === id) view.querySelector("#review-open")?.focus();
+      } catch (err) {
+        button.disabled = false;
+        error(err.message);
+      }
+      return;
+    }
+
+    const review = linked(context.state, item);
+    if (!review?.summary || review.stale || review.edit || review.handoff || review.replyID) return;
+    const channel = context.state.channels.find(c => c.id === review.channelID);
+    modal.innerHTML = html`<form class="check-form">
+      <h2 id="dialog-title">Share this reply?</h2>
+      <p>Post as you in the original thread in #${channel.name}. Anyone with access to this workspace can read the reply.</p>
+      <div class="check-text">${review.summary}</div>
+      <div class="form-error" role="alert" hidden></div>
+      <div class="modal-actions"><button type="button" data-action="cancel" autofocus>Cancel</button>
+        <button type="submit" class="primary" id="review-confirm">Share in thread</button></div>
+    </form>`;
+    modal.showModal();
+    const form = modal.querySelector("form");
+    form.onsubmit = async submit => {
+      submit.preventDefault();
+      const confirm = form.querySelector("#review-confirm");
+      if (confirm.disabled) return;
+      confirm.disabled = true;
+      try {
+        await context.post(path, { action: "share", ticketID: review.ticketID, approved: true, summary: review.summary });
+        modal.close();
+        if (view.querySelector("[data-review]")?.dataset.review === id) view.querySelector("#review-reply")?.focus();
+      } catch (err) {
+        confirm.disabled = false;
+        error(err.message);
+      }
+    };
+  });
+}

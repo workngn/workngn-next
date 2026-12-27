@@ -255,7 +255,7 @@ async function nativeRequest(path, data) {
   });
   const state = JSON.parse(reply.body);
   if (reply.status !== 200) {
-    if (state.cancelled && path === "/api/tickets/select") return null;
+    if (state.cancelled && path.endsWith("/select")) return null;
     throw new Error(state.error || "Could not complete the Mac request. Refresh the checkout.");
   }
   return { state, createdID: reply.createdID };
@@ -364,7 +364,7 @@ function element(tag, className, ...children) {
 }
 
 function visibleTicket(t) {
-  if (t.handoff) return { id: t.id, status: t.status, handoff: true, title: "Manual file handoff", description: "" };
+  if (t.handoff) return { id: t.id, status: t.status, handoff: true, review: t.review, title: "Manual file handoff", description: "" };
   if (receiptAccess !== "unlocked") {
     delete t.receipt;
     delete t.receiptInvalid;
@@ -596,11 +596,77 @@ function localRunner(ticket, path) {
   return section;
 }
 
+async function selectLinkedFile(ticket) {
+  if (busy || restarted || selected() !== ticket) return;
+  const page = navigation;
+  const path = "/api/tickets/" + ticket.id;
+  ++revision;
+  setBusy(true);
+  let selection;
+  try {
+    selection = await nativeRequest(path + "/select", {});
+  } catch (error) {
+    showError(error);
+  } finally {
+    setBusy(false);
+    observeRun();
+  }
+  if (selection && navigation === page && selected() === ticket) {
+    await request(path + "/edit", { path: selection.state.path });
+  }
+}
+
+function linkedEdit(ticket) {
+  const link = ticket.review;
+  if (!link || link.ticketID !== ticket.id || link.stale || link.handoff || link.edit ||
+      !desktopGit || !gitOwner || !codex.unlocked || !codex.ready || !hasRequests()) return "";
+  const choose = action("Switch to Codex and choose a file…", () => selectLinkedFile(ticket));
+  choose.firstChild.id = "review-edit";
+  return element("section", "section", element("h2", "", "Supervised edit"),
+    element("p", "explain", "Choosing a tracked file reserves this Git ticket for Codex. You cannot switch back to a demo or handoff. Preview the committed file and ticket before approving a request to OpenAI. Charges may apply."),
+    choose);
+}
+
+function projectLinks(ticket) {
+  const review = ticket.review;
+  if (!review || review.ticketID !== ticket.id) return "";
+  const item = element("a", "revision-link", "Project ticket " + review.itemID);
+  item.id = "review-item";
+  item.href = "/workspace/#item/" + encodeURIComponent(review.itemID);
+  const box = element("section", "revisions", item);
+  if (review.threadID) {
+    const thread = element("a", "revision-link", review.replyID ? "View shared reply" : "Original thread");
+    thread.id = "review-thread";
+    thread.href = "/workspace/#thread/" + encodeURIComponent(review.threadID) +
+      (review.replyID ? "/" + encodeURIComponent(review.replyID) + "/review" : "");
+    box.append(" · ", thread);
+  }
+  if (review.stale) box.append(element("p", "", "The project ticket changed. This review uses the earlier text."));
+  else if (review.edit && review.summary && !review.replyID && ticket.status === "accepted" &&
+           ticket.edit && ticket.commit && ticket.patch && desktopGit && gitOwner && codex.unlocked) {
+    const share = action("Share in thread…", async () => {
+      try {
+        const data = await reviewData(ticket);
+        if (selected() !== ticket) return;
+        await request("/api/tickets/" + ticket.id + "/share", { ...data, approved: true, summary: review.summary });
+      } catch {
+        showError(new Error("Could not verify this review. Refresh and try again."));
+      }
+    });
+    share.firstChild.id = "review-edit-share";
+    box.append(element("p", "explain", "Only this reply will appear in the original thread. Anyone with workspace access can read it."),
+      element("p", "", review.summary), share);
+  } else if (review.summary && !review.edit && !review.handoff && !review.replyID) {
+    box.append(element("p", "", "Open the project ticket to preview a reply for the original thread."));
+  }
+  return box;
+}
+
 function renderTicket(t) {
   const article = $("#ticket");
   if (t.handoff) {
     article.replaceChildren(element("div", "ticket-meta", element("code", "", t.id), badge(t)),
-      element("h1", "", t.title), filePanel(t));
+      element("h1", "", t.title), projectLinks(t), filePanel(t));
     return;
   }
   if (t.edit && !codex.unlocked) {
@@ -611,6 +677,7 @@ function renderTicket(t) {
   const path = t.edit ? t.path : "docs/tasks/" + t.id + ".md";
   article.replaceChildren(element("div", "ticket-meta", element("code", "", t.id), badge(t),
     element("span", "demo", t.provider === "codex" ? "Codex" : "Offline demo")), element("h1", "", t.title));
+  if (t.review) article.append(projectLinks(t));
   if (t.provider === "demo" && t.agentID && t.runID && t.base) {
     article.append(element("dl", "job-details",
       element("dt", "", "Local agent"), element("dd", "", t.agentID),
@@ -638,7 +705,10 @@ function renderTicket(t) {
     article.append(codexActions(t));
   } else if (t.provider === "demo") {
     article.append(localRunner(t, path));
-    if (fileBridge && !restarted && t.status === "backlog" && !jobs.starting.has(t.id)) article.append(filePanel(t));
+    if (!restarted && t.status === "backlog" && !jobs.starting.has(t.id)) {
+      article.append(linkedEdit(t));
+      if (fileBridge) article.append(filePanel(t));
+    }
   }
   if (t.log) {
     const hashes = t.commit ? "\n\nBase    " + t.base + "\nCommit  " + t.commit : "";

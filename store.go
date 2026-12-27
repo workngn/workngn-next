@@ -58,7 +58,8 @@ func describe(ctx context.Context, repo string) (project, error) {
 }
 
 type ticket struct {
-	Handoff *fileBinding `json:"handoff,omitempty"`
+	Origin  *reviewOrigin `json:"reviewOrigin,omitempty"`
+	Handoff *fileBinding  `json:"handoff,omitempty"`
 
 	AgentID        string `json:"agentID,omitempty"`
 	LocalRunID     string `json:"localRunID,omitempty"`
@@ -89,6 +90,7 @@ type history struct {
 }
 
 type app struct {
+	reviewRevision    uint64
 	handoffKey        [32]byte
 	filePreview       *filePreview // protected by worker
 	desktop           bool
@@ -221,6 +223,10 @@ func openData(repo, data string, checkout, gitDir os.FileInfo) (*app, error) {
 		}
 	}
 	if err := a.openWorkspace(); err != nil {
+		a.close()
+		return nil, err
+	}
+	if err := a.validateReviewLinks(); err != nil {
 		a.close()
 		return nil, err
 	}
@@ -359,7 +365,23 @@ func ticketID(index int) string { return fmt.Sprintf("WNG-%d", index+1) }
 // Publish each complete snapshot only after its replacement is durable on disk.
 // Callers hold mu while changing an open project.
 func (a *app) save(next []ticket) error {
-	return a.replaceSnapshot("state.json", &a.last, history{Version: 1, Repo: a.repo, Tickets: next}, func() { a.tickets = next })
+	return a.replaceSnapshot("state.json", &a.last, history{Version: 1, Repo: a.repo, Tickets: next}, func() {
+		for i, t := range next {
+			if t.Origin != nil && (i >= len(a.tickets) || t != a.tickets[i]) {
+				a.reviewRevision++
+				break
+			}
+		}
+		a.tickets = next
+	})
+}
+
+func (a *app) sameSnapshot(target string, last os.FileInfo) bool {
+	current, err := a.root.Lstat(target)
+	if last == nil {
+		return errors.Is(err, os.ErrNotExist)
+	}
+	return err == nil && os.SameFile(last, current) && last.ModTime().Equal(current.ModTime()) && current.Size() == last.Size()
 }
 
 func (a *app) replaceSnapshot(target string, last *os.FileInfo, payload any, publish func()) error {
@@ -383,12 +405,7 @@ func (a *app) replaceSnapshot(target string, last *os.FileInfo, payload any, pub
 		return err
 	}
 	// Don't overwrite an external restore while the server is running.
-	current, err := a.root.Lstat(target)
-	if *last == nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			return errors.New("a different ticket history appeared")
-		}
-	} else if err != nil || !os.SameFile(*last, current) || !(*last).ModTime().Equal(current.ModTime()) || current.Size() != (*last).Size() {
+	if !a.sameSnapshot(target, *last) {
 		return errors.New("the ticket history changed outside Workngn")
 	}
 	nextInfo, err := a.root.Lstat(name)
@@ -426,12 +443,15 @@ func (t ticket) verify(ctx context.Context, repo string, requireBranch bool) err
 // of responses to clients that have not redeemed the private terminal link.
 type publishedTicketView struct {
 	ticket
+	Review         *linkedReview    `json:"review,omitempty"`
 	Receipt        *publish.Receipt `json:"receipt,omitempty"`
 	ReceiptInvalid bool             `json:"receiptInvalid,omitempty"`
 }
 
 func (a *app) snapshot(ctx context.Context, p project, unlocked bool) any {
 	owner := unlocked && !a.receiptsOnly
+	a.workspace.mu.Lock()
+	data := a.workspace.data
 	a.mu.RLock()
 	tickets := slices.Clone(a.tickets)
 	status := a.codex.status
@@ -442,10 +462,18 @@ func (a *app) snapshot(ctx context.Context, p project, unlocked bool) any {
 		status.RemainingRequests = new(s.Limit - s.Sent)
 	}
 	a.mu.RUnlock()
+	a.workspace.mu.Unlock()
+	idx := data.reviewIndex()
 	visible := make([]any, 0, len(tickets))
 	for _, t := range tickets {
+		review := idx.view(t)
+		t.Origin = nil
 		if t.Handoff != nil {
-			visible = append(visible, map[string]any{"id": t.ID, "status": t.Status, "handoff": true})
+			item := map[string]any{"id": t.ID, "status": t.Status, "handoff": true}
+			if review != nil {
+				item["review"] = review
+			}
+			visible = append(visible, item)
 			continue
 		}
 		if t.Provider == "demo" {
@@ -467,8 +495,8 @@ func (a *app) snapshot(ctx context.Context, p project, unlocked bool) any {
 				t.Log = "Could not verify the source change. Check the local Git history."
 			}
 		}
+		view := publishedTicketView{ticket: t, Review: review}
 		if unlocked && t.Status == "accepted" && (!t.Edit || (owner && t.Patch != "")) {
-			view := publishedTicketView{ticket: t}
 			result, err := publish.ReadReceipt(a.root, t.ID, t.Commit)
 			if err == nil {
 				view.Receipt = &result
@@ -478,7 +506,11 @@ func (a *app) snapshot(ctx context.Context, p project, unlocked bool) any {
 			visible = append(visible, view)
 			continue
 		}
-		visible = append(visible, t)
+		if review != nil {
+			visible = append(visible, view)
+		} else {
+			visible = append(visible, t)
+		}
 	}
 	access := "off"
 	if unlocked {

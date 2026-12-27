@@ -19,6 +19,17 @@ struct HandoffRequest {
         return path
     }
 
+    static func summary(item: String, ticket: String) -> String {
+        "Project ticket \(item) · Git review \(ticket) accepted locally. No merge or push."
+    }
+
+    static func validSummary(_ value: Any?, for ticket: String) -> Bool {
+        guard let text = value as? String,
+              let item = text.split(separator: " ").dropFirst(2).first,
+              item.range(of: #"\AWNG-[1-9][0-9]*\z"#, options: .regularExpression) != nil else { return false }
+        return text == summary(item: String(item), ticket: ticket)
+    }
+
     init?(_ value: Any) {
         guard let message = value as? [String: Any], message.count == 3,
               let id = message["workspaceID"] as? String, !id.isEmpty, id.utf8.count <= 128,
@@ -35,8 +46,11 @@ struct HandoffRequest {
             guard fields.count == 2, let path = fields["path"] as? String, Self.supported(path) else { return nil }
         case "prepare":
             guard fields.count == 3, approved, let approval = fields["approval"] as? String, !approval.isEmpty else { return nil }
-        case "accept":
-            guard fields.count == 4, approved, let commit = fields["commit"] as? String,
+        case "accept", "share":
+            if action == "share" {
+                guard fields.count == 5, Self.validSummary(fields["summary"], for: ticket) else { return nil }
+            } else if fields.count != 4 { return nil }
+            guard approved, let commit = fields["commit"] as? String,
                   let digest = fields["patchDigest"] as? String,
                   commit.range(of: #"\A[a-f0-9]{40}([a-f0-9]{24})?\z"#, options: .regularExpression) != nil,
                   digest.range(of: #"\A[a-f0-9]{64}\z"#, options: .regularExpression) != nil else { return nil }
@@ -47,6 +61,28 @@ struct HandoffRequest {
         ticketID = ticket
         self.fields = fields
         self.action = action
+    }
+}
+
+// The Git helper has a single worker. A replacement page may queue a read
+// behind the discarded page's read, but never queue a write or a dialog.
+@MainActor
+final class HandoffActivity {
+    private var view: ObjectIdentifier?
+    private var reading = false
+    private var current: Task<Void, Never>?
+
+    func submit(_ id: ObjectIdentifier, action: String, run: @escaping @MainActor () async -> Void) -> Task<Void, Never>? {
+        guard current == nil || (reading && action == "read" && view != id) else { return nil }
+        let previous = current
+        view = id
+        reading = action == "read"
+        current = Task {
+            await previous?.value
+            await run()
+            if view == id { current = nil }
+        }
+        return current
     }
 }
 
@@ -61,7 +97,8 @@ final class HandoffBridge: NSObject, WKScriptMessageHandlerWithReply {
     private weak var window: NSWindow?
     private var selected: (ticket: String, path: String)?
     private var latest: [String: String] = [:]
-    private var busy = false
+    private var review: LinkedDecision?
+    private let activity = HandoffActivity()
     var origin: Origin?
     private enum Failure: Error { case unavailable }
 
@@ -80,17 +117,22 @@ final class HandoffBridge: NSObject, WKScriptMessageHandlerWithReply {
         }
     }
 
+    func forgetSelection() {
+        latest = [:]
+        review = nil
+        selected = nil
+    }
+
     func invalidate() {
         origin = nil
-        latest = [:]
-        selected = nil
+        forgetSelection()
         owner.invalidate()
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping (Any?, String?) -> Void) {
         let source = message.frameInfo.securityOrigin
-        guard !busy, let origin, let window, window.attachedSheet == nil,
+        guard let origin, let window, window.attachedSheet == nil,
               let web = message.webView, web === window.contentView, origin.permits(web.url),
               message.name == "workngnHandoff", message.frameInfo.isMainFrame,
               source.protocol == "http", source.host == "127.0.0.1", source.port == origin.url.port,
@@ -98,10 +140,11 @@ final class HandoffBridge: NSObject, WKScriptMessageHandlerWithReply {
             replyHandler(nil, "Open the ticket in the Git review window.")
             return
         }
-        busy = true
-        Task {
-            defer { busy = false }
+        let operation = activity.submit(ObjectIdentifier(web), action: request.action) { [self] in
             do {
+                guard self.origin != nil, web === window.contentView, origin.permits(web.url) else {
+                    throw Failure.unavailable
+                }
                 let result = try await perform(request, window, origin, web)
                 guard self.origin != nil, web === window.contentView, origin.permits(web.url) else {
                     throw Failure.unavailable
@@ -111,6 +154,7 @@ final class HandoffBridge: NSObject, WKScriptMessageHandlerWithReply {
                 replyHandler(nil, "Couldn’t verify the handoff. Reopen the ticket before trying again.")
             }
         }
+        if operation == nil { replyHandler(nil, "Finish the current handoff first.") }
     }
 
     private func perform(_ request: HandoffRequest, _ window: NSWindow, _ origin: Origin,
@@ -118,8 +162,7 @@ final class HandoffBridge: NSObject, WKScriptMessageHandlerWithReply {
         let cancelled: [String: Any] = ["status": 409, "body": #"{"cancelled":true,"error":"Cancelled."}"#]
         let ticket = request.ticketID
         if request.action == "select" {
-            selected = nil
-            latest = [:]
+            forgetSelection()
             guard let file = await picker(window, repo) else { return cancelled }
             guard let path = HandoffRequest.relative(file, to: repo) else {
                 return ["status": 400, "body": #"{"error":"Choose one supported source file inside this checkout."}"#]
@@ -140,8 +183,9 @@ final class HandoffBridge: NSObject, WKScriptMessageHandlerWithReply {
             guard try await confirm(request, window) else { return cancelled }
         }
         guard self.origin != nil, web === window.contentView, origin.permits(web.url) else { throw Failure.unavailable }
-        latest = [:]
+        forgetSelection()
         let result = try await owner.perform(request, at: origin)
+        guard web === window.contentView, self.origin != nil else { throw Failure.unavailable }
         if result["status"] as? Int == 200 {
             guard let text = result["body"] as? String,
                   let values = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
@@ -149,6 +193,10 @@ final class HandoffBridge: NSObject, WKScriptMessageHandlerWithReply {
                 throw Failure.unavailable
             }
             latest = values.compactMapValues { $0 as? String }
+            if let link = values["review"] as? [String: Any] {
+                let raw = try JSONSerialization.data(withJSONObject: link)
+                review = try? JSONDecoder().decode(LinkedDecision.self, from: raw)
+            }
         }
         return result
     }
@@ -184,6 +232,14 @@ final class HandoffBridge: NSObject, WKScriptMessageHandlerWithReply {
             alert.informativeText = "Review the full diff below. This records a local decision. Nothing is merged or pushed."
             details += "\nCommit  \(commit)\n\n\(patch)"
             button = "Accept Commit"
+        case "share":
+            guard status == "accepted", let review, review.handoff, review.edit != true,
+                  review.matches(ticket: request.ticketID, fields: request.fields),
+                  let commit = latest["commit"], commit == request.fields["commit"] as? String,
+                  let digest = latest["patchDigest"], digest == request.fields["patchDigest"] as? String else {
+                throw Failure.unavailable
+            }
+            return await review.confirm(window)
         case "cancel":
             alert.messageText = "Cancel this handoff?"
             alert.informativeText = "The ticket keeps the decision. Existing files and Git branches stay on this Mac."
@@ -211,4 +267,30 @@ func disclosureView(_ details: String) -> NSScrollView {
     text.string = details
     box.documentView = text
     return box
+}
+
+// Both kinds of private review share only the fixed acceptance message.
+// Source, account, feedback, folder names and the diff stay out of this sheet.
+struct LinkedDecision: Decodable {
+    let itemID, ticketID, status, channelID, messageID, threadID, summary: String
+    let replyID: String?
+    let stale, handoff: Bool
+    let edit: Bool?
+
+    func matches(ticket: String, fields: [String: Any]) -> Bool {
+        !stale && status == "accepted" && ticketID == ticket && replyID == nil
+            && !channelID.isEmpty && !threadID.isEmpty && !messageID.isEmpty
+            && summary == HandoffRequest.summary(item: itemID, ticket: ticket)
+            && summary == fields["summary"] as? String
+    }
+
+    @MainActor func confirm(_ window: NSWindow) async -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "Share the decision in the project thread?"
+        alert.informativeText = "Anyone who can open this project can read your reply. Only the message below will be posted. Posting leaves the project ticket’s status unchanged."
+        alert.accessoryView = disclosureView("Channel  \(channelID)\nThread  \(threadID)\nOriginal message  \(messageID)\n\n" + summary)
+        alert.addButton(withTitle: "Go Back")
+        alert.addButton(withTitle: "Share Reply")
+        return await alert.beginSheetModal(for: window) == .alertSecondButtonReturn
+    }
 }

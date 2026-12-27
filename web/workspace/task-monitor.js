@@ -1,39 +1,46 @@
-import { matchesCount } from "./request-limit.js";
+import { matchesCount, validCount } from "./request-limit.js";
 import { html } from "./ui.js";
 
 // Approval identifiers remain in this window. The server independently
 // checks ownership, expiry and the exact input before consuming one.
 export class TaskMonitor {
   held = new Map();
+  drafts = new Map();
   pending = new Set();
 
   discard(id) {
     clearTimeout(this.held.get(id)?.timer);
     this.held.delete(id);
+    this.drafts.delete(id);
   }
 
   clear() {
     for (const id of this.held.keys()) this.discard(id);
+    this.drafts.clear();
   }
 
   reconcile(state) {
-    for (const id of this.held.keys()) {
+    for (const id of [...this.held.keys(), ...this.drafts.keys()]) {
       const item = state.items.find(row => row.id === id);
-      if (item) this.get(state, item);
-      else this.discard(id);
+      if (!item) this.discard(id);
+      else {
+        this.get(state, item);
+        this.draft(state, item);
+      }
     }
   }
 
   context(state, item) {
     const agent = state.agents.find(a => a.id === item.assigneeID);
     const last = state.taskResults?.findLast(r => r.itemID === item.id);
-    return JSON.stringify([state.workspaceID, item, agent, last?.id, last?.status]);
+    const prior = state.taskResults?.findLast(r => r.itemID === item.id && r.text && r.status !== "failed");
+    return JSON.stringify([state.workspaceID, item, agent, last?.id, last?.status, prior?.id, prior?.status]);
   }
 
-  keep(state, item, preview, onExpire) {
+  keep(state, item, preview, selection, onExpire) {
     const id = item.id;
     this.discard(id);
-    const saved = { preview, context: this.context(state, item) };
+    const saved = { preview, selection, context: this.context(state, item) };
     this.held.set(id, saved);
     if (onExpire) saved.timer = setTimeout(() => {
       this.discard(id);
@@ -42,14 +49,34 @@ export class TaskMonitor {
   }
 
   get(state, item) {
-    if (!state.codex?.unlocked || !state.codex.ready || state.reviewAvailable) this.clear();
+    const codex = state.codex;
+    if (!codex?.unlocked || !codex.ready || state.reviewAvailable) this.clear();
     const saved = this.held.get(item.id);
     if (!saved) return;
-    if (Date.parse(saved.preview.expiresAt) > Date.now() && matchesCount(state.codex, saved.preview) &&
-        saved.context === this.context(state, item)) {
-      return saved.preview;
-    }
+    const { preview, selection, context } = saved;
+    const current = Date.parse(preview.expiresAt) > Date.now() && context === this.context(state, item);
+    if (current && matchesCount(codex, preview)) return preview;
     this.discard(item.id);
+    // A dispatch invalidates approval for every held preview in a capped session.
+    // Preserve the user's choices separately, without the prompt or approval.
+    if (current && selection && validCount(codex) && validCount(preview) &&
+        codex.requestLimit === preview.requestLimit && codex.remainingRequests < preview.remainingRequests) {
+      this.drafts.set(item.id, { selection, context, limit: codex.requestLimit });
+    }
+  }
+
+  draft(state, item) {
+    const saved = this.drafts.get(item.id);
+    if (!saved) return;
+    const codex = state.codex;
+    const source = state.messages?.find(m => m.id === item.messageID);
+    const root = source?.parentID || source?.id;
+    if (codex?.unlocked && codex.ready && !state.reviewAvailable && validCount(codex) &&
+        codex.requestLimit === saved.limit && saved.context === this.context(state, item) &&
+        saved.selection.messageIDs.every(id => root && state.messages.some(m => m.id === id && (m.parentID || m.id) === root))) {
+      return saved.selection;
+    }
+    this.drafts.delete(item.id);
   }
 
   active(state) {
@@ -75,6 +102,7 @@ export function taskActivity(state) {
     let label;
     if (active.has(item.id)) label = result?.status === "running" ? "Running · Open to stop" : "Starting";
     else if (preview) label = "Preview until " + new Date(preview.expiresAt).toLocaleTimeString();
+    else if (monitor.draft(state, item)) label = "Needs new preview";
     else if (result?.status === "failed") label = "Stopped · View details";
     else if (result?.status === "review") label = "Ready to review";
     else continue;

@@ -44,7 +44,7 @@ struct Smoke {
         }, pickCheckout: { _, done in
             precondition(checkout)
             checkoutPicks += 1
-            done(home.appendingPathComponent(checkoutPicks == 2 ? "Not a checkout" : "Sample checkout"))
+            done(home.appendingPathComponent(mode == "checkout" && checkoutPicks == 2 ? "Not a checkout" : "Sample checkout"))
         }, pickSource: { _, repo in
             precondition(checkout && repo.lastPathComponent == "Sample checkout")
             sourcePicks += 1
@@ -69,7 +69,7 @@ struct Smoke {
             try! other.run()
             precondition(Origin(launchLine(output.fileHandleForReading) ?? "") != nil)
         }
-        DispatchQueue.global().asyncAfter(deadline: .now() + (checkout ? 60 : 25)) { exit(2) }
+        DispatchQueue.global().asyncAfter(deadline: .now() + (checkout ? 90 : 25)) { exit(2) }
         var testedNavigation = false
         var stage = 0
         var checkingDraft = false
@@ -561,7 +561,10 @@ private func checkoutSmoke(_ personal: WKWebView, _ delegate: App, _ home: URL, 
         let called = profile.appendingPathComponent("called")
         if FileManager.default.fileExists(atPath: called.path) { try FileManager.default.removeItem(at: called) }
         let window = try await open("Sample checkout", jobs: 1, connect: true)!
-        try await gitCodexSmoke(window.contentView as! WKWebView, profile)
+        try await gitCodexSmoke(window.contentView as! WKWebView, profile) {
+            let next = try await open("Sample checkout", jobs: 1, connect: true)!
+            return next.contentView as! WKWebView
+        }
         try Data().write(to: home.appendingPathComponent("passed-gitcodex"))
         NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
         return
@@ -617,7 +620,6 @@ private func checkoutSmoke(_ personal: WKWebView, _ delegate: App, _ home: URL, 
             window.close()
         } else {
             try await handoffSmoke(web, home) {
-                window.close()
                 let next = try await open("Sample checkout", jobs: 1)!
                 return next.contentView as! WKWebView
             }
@@ -660,11 +662,33 @@ private func handoffSmoke(_ first: WKWebView, _ home: URL, reopen: () async thro
         let sheet = web.window!.attachedSheet!
         func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
         let disclosure = views(sheet.contentView!).compactMap { ($0 as? NSTextView)?.string }
-        precondition(disclosure.contains { $0.contains(text) && $0.contains("layout.css") && $0.contains("WNG-2") })
+        if action == "share" {
+            precondition(disclosure.contains { $0.contains(text) && $0.contains("C-1") && $0.contains("M-1")
+                && !$0.contains("layout.css") && !$0.contains("overflow") && !$0.contains(home.path) })
+        } else {
+            precondition(disclosure.contains { $0.contains(text) && $0.contains("layout.css") && $0.contains("WNG-2") })
+        }
         web.window!.endSheet(sheet, returnCode: approve ? .alertSecondButtonReturn : .alertFirstButtonReturn)
         while web.window?.attachedSheet != nil { try await pause() }
     }
 
+    func follow(_ selector: String, project: Bool) async throws {
+        let old = web
+        let window = old.window!
+        try await wait("document.querySelector('\(selector)')")
+        _ = try await evaluate("setTimeout(() => document.querySelector('\(selector)').click(), 20)")
+        for _ in 0..<100 {
+            if let next = window.contentView as? WKWebView, next !== old, !next.isLoading, let url = next.url {
+                precondition(url.path == (project ? "/workspace" : "/"))
+                web = next
+                let bridges = try await evaluate("return !!window.webkit?.messageHandlers?.workngnHandoff")
+                precondition(bridges as? Bool == !project)
+                return
+            }
+            try await pause()
+        }
+        fatalError("Checkout navigation failed")
+    }
     _ = try await evaluate("""
     const s = await fetch('/api/state').then(r => r.json());
     const direct = window.webkit.messageHandlers.workngnHandoff;
@@ -673,15 +697,26 @@ private func handoffSmoke(_ first: WKWebView, _ home: URL, reopen: () async thro
       await direct.postMessage({workspaceID:s.workspaceID,ticketID:'WNG-1',body:JSON.stringify({action:'preview',path:'layout.css'})});
     } catch { blocked = true }
     if (!blocked) throw Error();
-    location.hash = 'new';
+    const workspace = await fetch('/api/workspace').then(r => r.json());
+    const post = async (part, data) => {
+        const r = await fetch('/api/workspace/' + part, {method:'POST',
+            headers:{'Content-Type':'application/json','X-Workspace-ID':workspace.workspaceID},
+            body:JSON.stringify(data)});
+        if(!r.ok) throw Error();
+    };
+    await post('projects', {name:'Checkout fixture'});
+    await post('messages', {channelID:'C-1',body:'Long menus'});
+    await post('messages', {channelID:'C-1',parentID:'M-1',body:'Allow scrolling'});
+    await post('items', {messageID:'M-2',projectID:'P-1',title:'Allow scrolling through a long menu',
+                        description:'Keep focus visible.',assigneeID:'me'});
     """)
-    try await wait("!document.querySelector('#create').hidden")
-    _ = try await evaluate("""
-    const title = document.querySelector('#title');
-    title.value = 'Allow scrolling through a long menu';
-    title.dispatchEvent(new Event('input', {bubbles:true}));
-    document.querySelector('#submit').click();
-    """)
+    try await follow(".project-workspace", project: true)
+    _ = try await evaluate("location.hash='item/WNG-1'")
+    try await wait("document.querySelector('#review-create')")
+    _ = try await evaluate("document.querySelector('#review-create').click()")
+    try await wait("document.querySelector('#review-open')?.getAttribute('href') === '/#WNG-2'")
+    try await follow("#review-open", project: false)
+    try await wait("location.hash === '#WNG-2' && document.querySelector('#ticket').textContent.includes('Keep focus visible.')")
     try await click("select") // Cancel the first native picker.
     try await click("select")
     try await wait("document.getElementById('handoff-content')?.textContent === '.menu { overflow: hidden; }\\n'")
@@ -719,16 +754,42 @@ private func handoffSmoke(_ first: WKWebView, _ home: URL, reopen: () async thro
       !/layout[.]css|overflow-y: auto|overflow: hidden/.test(raw + document.body.innerText + await response.text());
     """, in: observer)
     precondition(denied as? Bool == true)
+    web.window!.close()
     web = try await reopen()
     try await wait("document.getElementById('handoff-patch')?.textContent.includes('overflow-y: auto')")
     let restored = try await evaluate("return document.getElementById('handoff-commit').textContent") as! String
     precondition(restored == commit)
     try await confirm("accept", expecting: commit)
     try await wait("document.getElementById('handoff-heading')?.textContent === 'Accepted locally'")
+    let summary = "Project ticket WNG-1 · Git review WNG-2 accepted locally. No merge or push."
+    try await confirm("share", expecting: summary, approve: false)
+    let count = try await evaluate("return (await fetch('/api/workspace').then(r=>r.json())).messages.length")
+    precondition(count as? Int == 2)
+    try await confirm("share", expecting: summary)
+    try await wait("!document.getElementById('handoff-share') && document.getElementById('review-thread')?.href.includes('M-3')")
+    try await follow("#review-thread", project: true)
+    try await wait("location.hash.startsWith('#thread/M-1/M-3') && document.body.innerText.includes('Git review WNG-2 accepted locally')")
+    let verified = try await evaluate("""
+    const raw = await fetch('/api/workspace').then(r => r.text());
+    const s = JSON.parse(raw);
+    return !/layout[.]css|overflow-y: auto|patchDigest/.test(raw) && s.messages.length === 3 &&
+      s.messages[2].body === '\(summary)' && s.messages[2].parentID === 'M-1' &&
+      s.items[0].assigneeID === 'me' && s.items[0].status !== 'done' && s.reviews[0].replyID === 'M-3';
+    """)
+    precondition(verified as? Bool == true)
+    web.window!.close()
+    web = try await reopen()
+    try await follow("#review-item", project: true)
+    try await wait("location.hash === '#item/WNG-1' && document.querySelector('[data-review]').textContent.includes('Accepted locally')")
+    try await follow("#review-open", project: false)
+    try await wait("location.hash === '#WNG-2' && document.getElementById('handoff-heading')?.textContent === 'Accepted locally'")
+    try await wait("!document.getElementById('handoff-share') && document.getElementById('handoff-commit')?.textContent === '\(commit)'")
+
 }
 
 @MainActor
-private func gitCodexSmoke(_ web: WKWebView, _ profile: URL) async throws {
+private func gitCodexSmoke(_ first: WKWebView, _ profile: URL, reopen: () async throws -> WKWebView) async throws {
+    var web = first
     func evaluate(_ script: String) async throws -> Bool {
         let value: Any? = try await withCheckedThrowingContinuation { continuation in
             web.callAsyncJavaScript(script, arguments: [:], in: nil, in: .page) {
@@ -755,15 +816,18 @@ private func gitCodexSmoke(_ web: WKWebView, _ profile: URL) async throws {
         try await wait(button)
         _ = try await evaluate(button + ".click()")
     }
-    func confirm(_ approve: Bool, left: Int = 2) async throws {
+    func confirm(_ approve: Bool, left: Int = 2, linked: Bool = false, revision: Bool = false) async throws {
+        let title = linked ? "Linked menu change" : "Private checkout change"
+        let source = revision ? ".ticket { min-width: 0; overflow-wrap: anywhere; }" : ".menu { overflow: hidden; }"
         try await press("Preview request")
         try await wait("document.querySelector('#consent').open")
         let exact = try await evaluate("""
         const text = id => document.getElementById(id).textContent;
         const prompt = JSON.parse(text('prompt'));
-        return text('source-text') === '.menu { overflow: hidden; }\\n' &&
-          prompt.Content === text('source-text') && prompt.Title === 'Private checkout change' &&
-          text('source-heading') === 'layout.css' && text('instructions').length > 0 &&
+        return text('source-text') === '\(source)\\n' &&
+          prompt.Content === text('source-text') && prompt.Title === '\(title)' &&
+          (!\(revision) || (prompt.RevisionOf === 'WNG-4' && prompt.Feedback === 'Add a focus outline')) &&
+          text('source-heading').startsWith('layout.css') && text('instructions').length > 0 &&
           text('consent').includes('test-model') && text('consent').includes('Charges may apply') &&
           document.activeElement.id === 'consent-title';
         """)
@@ -776,8 +840,8 @@ private func gitCodexSmoke(_ web: WKWebView, _ profile: URL) async throws {
         let disclosure = views(sheet.contentView!).compactMap { ($0 as? NSTextView)?.string }
         let labels = views(sheet.contentView!).compactMap { ($0 as? NSTextField)?.stringValue }
         precondition(labels.contains { $0.contains("\(left) of 2 remaining") })
-        precondition(disclosure.contains { $0.contains("Private checkout change") && $0.contains("layout.css")
-            && $0.contains("overflow: hidden") && !$0.contains("unstaged style") })
+        precondition(disclosure.contains { $0.contains(title) && $0.contains("layout.css")
+            && $0.contains(source) && !$0.contains("unstaged style") })
         web.window!.endSheet(sheet, returnCode: approve ? .alertSecondButtonReturn : .alertFirstButtonReturn)
         while web.window?.attachedSheet != nil { try await pause() }
     }
@@ -820,4 +884,93 @@ private func gitCodexSmoke(_ web: WKWebView, _ profile: URL) async throws {
       !localStorage.length && !sessionStorage.length && !!window.webkit.messageHandlers.workngnHandoff;
     """)
     precondition(privateEdit)
+
+    // Start a fresh two-request session for a linked edit and its revision.
+    func follow(_ selector: String, project: Bool) async throws {
+        let old = web
+        let window = old.window!
+        try await wait("document.querySelector('\(selector)')")
+        _ = try await evaluate("setTimeout(() => document.querySelector('\(selector)').click(), 20)")
+        for _ in 0..<100 {
+            if let next = window.contentView as? WKWebView, next !== old, !next.isLoading, let url = next.url {
+                precondition(url.path == (project ? "/workspace" : "/"))
+                web = next
+                let bridges = try await evaluate("return !!window.webkit?.messageHandlers?.workngnGitCodex")
+                precondition(bridges == !project)
+                return
+            }
+            try await pause()
+        }
+        fatalError("Checkout navigation failed")
+    }
+    web.window!.close()
+    web = try await reopen()
+    try FileManager.default.removeItem(atPath: called)
+    _ = try await evaluate("""
+    const workspace = await fetch('/api/workspace').then(r => r.json());
+    const post = async (part, data) => {
+        const r = await fetch('/api/workspace/' + part, {method:'POST',
+            headers:{'Content-Type':'application/json','X-Workspace-ID':workspace.workspaceID},
+            body:JSON.stringify(data)});
+        if(!r.ok) throw Error();
+    };
+    await post('messages', {channelID:'C-1',body:'A narrow menu'});
+    await post('messages', {channelID:'C-1',parentID:'M-4',body:'Wrap text'});
+    await post('items', {messageID:'M-5',projectID:'P-1',title:'Linked menu change',
+                        description:'Wrap the label.',assigneeID:'me'});
+    """)
+    try await follow(".project-workspace", project: true)
+    _ = try await evaluate("location.hash='item/WNG-2'")
+    try await click("#review-create")
+    try await follow("#review-open", project: false)
+    try await wait("location.hash === '#WNG-4'")
+    try await click("#review-edit")
+    try await wait("document.querySelector('#ticket')?.innerText.includes('layout.css')")
+    precondition(!FileManager.default.fileExists(atPath: called))
+    try await confirm(true, linked: true)
+    try await wait("document.querySelector('#ticket .patch')?.textContent.includes('overflow-wrap: anywhere')")
+    try await press("Request revision")
+    try await wait("document.querySelector('#revise').open")
+    _ = try await evaluate("document.querySelector('#feedback').value = 'Add a focus outline'")
+    try await click("#request-revision .primary")
+    try await wait("location.hash === '#WNG-5'")
+    try Data("revision".utf8).write(to: profile.appendingPathComponent("testcase"))
+    try await confirm(true, left: 1, linked: true, revision: true)
+    try await wait("document.querySelector('#ticket .patch')?.textContent.includes('.ticket:focus-visible')")
+    try await wait("document.querySelector('#account').textContent.includes('0 of 2 remaining')")
+    try await press("Accept result")
+    try await click("#confirm")
+    try await wait("document.querySelector('#review-edit-share')")
+    web.window!.close()
+    web = try await reopen()
+    _ = try await evaluate("location.hash='WNG-5'")
+    let summary = "Project ticket WNG-2 · Git review WNG-5 accepted locally. No merge or push."
+    for share in [false, true] {
+        try await click("#review-edit-share")
+        while web.window?.attachedSheet == nil { try await pause() }
+        let sheet = web.window!.attachedSheet!
+        func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
+        let disclosure = views(sheet.contentView!).compactMap { ($0 as? NSTextView)?.string }
+        precondition(disclosure.contains { $0.contains(summary) && $0.contains("M-4") && $0.contains("M-5")
+            && !$0.contains("layout.css") && !$0.contains("outline") })
+        web.window!.endSheet(sheet, returnCode: share ? .alertSecondButtonReturn : .alertFirstButtonReturn)
+        while web.window?.attachedSheet != nil { try await pause() }
+        if !share {
+            let untouched = try await evaluate("return (await fetch('/api/workspace').then(r=>r.json())).messages.length === 5")
+            precondition(untouched)
+        }
+    }
+    try await wait("!document.querySelector('#review-edit-share') && document.querySelector('#review-thread')?.href.includes('M-6')")
+    try await follow("#review-thread", project: true)
+    try await wait("location.hash.startsWith('#thread/M-4/M-6') && document.body.innerText.includes('Git review WNG-5 accepted locally')")
+    let verified = try await evaluate("""
+    const state = await fetch('/api/state').then(r => r.text());
+    const raw = await fetch('/api/workspace').then(r => r.text());
+    const s = JSON.parse(raw);
+    return !/layout[.]css|overflow-wrap|patchDigest|Add a focus outline|test-model|remainingRequests/.test(raw + state) &&
+      s.messages.length === 6 && s.messages[5].body === '\(summary)' && s.messages[5].parentID === 'M-4' &&
+      s.items[1].assigneeID === 'me' && s.items[1].status !== 'done' &&
+      s.reviews.some(r => r.ticketID === 'WNG-5' && r.replyID === 'M-6' && r.itemID === 'WNG-2');
+    """)
+    precondition(verified)
 }

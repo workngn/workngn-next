@@ -24,13 +24,15 @@ Open the address printed in the terminal, usually `http://127.0.0.1:8787/`. If t
 
 1. Create a project called **Book club**. Its first channel is **#general**.
 2. Send “Choose a meeting place” and reply in the thread with “Check wheelchair access.”
-3. Create a ticket from the message. Set the priority to **High**, assign it to yourself and find it on the project board. Follow its link back to the conversation.
-4. In **Agents**, add a planner with a role and instructions. Assign the ticket to the planner and restart the app to check the assignment.
+3. Create a ticket from the message. Set the priority to **High**, leave the ticket unassigned and find it on the project board.
+4. On the saved ticket, choose **Create and assign an agent…**. Name your planner, enter a role and choose **Local demo** for assignment only. If you already have profiles, choose one in **Edit ticket**. Check **Activity** on the ticket for changes to assignment, status and priority.
 5. Open the project and choose **Search project messages** or press Command-K on Mac or Ctrl-K elsewhere. Search for “wheelchair” and open the matching reply. Use the arrow keys and Enter to navigate results. Search covers posted messages in this project and keeps the query in this tab.
 
 Assignment records who should handle the work. It never starts a provider or incurs a charge.
 
 **Try an offline checklist.** On the linked ticket, choose **Choose messages** under **Local checklist**. Select lines to turn into tasks and open questions. Preview the selection, approve creation and review the result. You can revise the selection or add a planning note before accepting. **Share in original thread** posts a reply from you with a link to the ticket. This is a fixed formatting tool. It runs without a model or network access.
+
+**Follow work across projects.** Open **Inbox** for reviews, stopped tasks and accepted results awaiting a reply. Running tasks appear separately. Choose the result to open the relevant part of its ticket or **Thread** to see the original message. Accepting and sharing still happen on the ticket. To open a private Git review, use **Project workspace** in the Mac Git window for that checkout.
 
 **Use your own tool.** On an open personal ticket, choose **Prepare handoff** to review and copy a prompt. Paste an answer yourself, revise it and decide whether to share it in the original thread. Anyone with local workspace access can read saved prompts and answers before you share them. See [manual handoff](docs/manual-handoff.md).
 
@@ -49,7 +51,7 @@ Quit the Mac app or press Ctrl+C in the browser server’s terminal to stop. Aft
 
 Use `-data "/absolute/path/to/private-folder"` to choose a different folder. Keep it outside the application and any repository. Stop the app before copying the whole folder to a private backup. To test a restore, copy the backup into a fresh private folder, preserve owner-only file permissions and launch with `-data` pointing to the copy. Check the project, conversation, ticket link and agent assignment before replacing existing data. Never combine two workspace files. If the app detects an outside change, stop and inspect both copies before continuing.
 
-Back up the data **before** changing builds. Newer workspaces can contain checklist, manual handoff and Codex result history that older builds cannot open. To roll back, use the older build with a separate copy of its matching pre-update backup. Keep the newer data so you do not lose later work. Back up the data folder separately from the dedicated Codex profile.
+Back up the data **before** changing builds. Test the restore on a disposable copy. Older builds may reject the `ticketActivity` field or newer checklist, manual handoff and Codex result history. Existing tickets start recording changes to assignee, status and priority after the update. Earlier changes are unknown. To roll back, use the older build with a separate copy of its matching pre-update backup. Keep the newer data so you do not lose later work. Back up the data folder separately from the dedicated Codex profile.
 
 ## Shared workspace staging test
 
@@ -79,7 +81,7 @@ The built-in brief writer runs one job at a time by default. On Mac you can [ena
 
 Stop with Ctrl+C. Restart with the same checkout to reopen its ticket history. Workngn saves it outside the checkout in the user configuration directory under `workngn-next`. To choose another location, pass `-data` with a private folder outside the checkout.
 
-With `-repo`, the root address opens review. The same address followed by `/workspace/` opens a separate workspace for this checkout. It saves conversations, tickets and agent profiles in `workspace.json` beside the review history. Personal data stays separate. Assigning a workspace ticket does not create or run a review ticket.
+With `-repo`, the root address opens review. The same address followed by `/workspace/` opens a separate workspace for this checkout. It saves conversations, tickets and agent profiles in `workspace.json` beside the review history. Personal data stays separate. Assigning a workspace ticket does not create or run a review ticket. Use **Create Git review** on an open project ticket to copy its title and description to the Git backlog. [Return to the project ticket and share an acceptance summary](desktop/macos/README.md#link-a-project-ticket-to-git) only when you choose.
 
 Keep the generated branches. Back up the checkout with its Git history and the entire matching data folder, including `state.json` and any `workspace.json`, together while the server is stopped. Workngn checks saved reviews against their Git commits on startup. If a commit is missing, restore the matching Git history before reopening the project.
 

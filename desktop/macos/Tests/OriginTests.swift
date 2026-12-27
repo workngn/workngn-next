@@ -2,7 +2,30 @@ import Foundation
 
 @main
 struct OriginTests {
-    static func main() throws {
+    @MainActor static func main() async throws {
+        // Git → project → Git replaces the web view while its read can still be in flight.
+        let firstView = NSObject(), nextView = NSObject()
+        let firstID = ObjectIdentifier(firstView), nextID = ObjectIdentifier(nextView)
+        let activity = HandoffActivity()
+        var order = [String]()
+        let first = activity.submit(firstID, action: "read") {
+            await Task.yield()
+            order.append("saved")
+        }
+        precondition(first != nil)
+        precondition(activity.submit(firstID, action: "read") {} == nil)
+        precondition(activity.submit(nextID, action: "share") {} == nil)
+        let next = activity.submit(nextID, action: "read") {
+            precondition(activity.submit(nextID, action: "accept") {} == nil)
+            order.append("reopened")
+        }
+        await next?.value
+        precondition(order == ["saved", "reopened"])
+        let accept = activity.submit(nextID, action: "accept") {}
+        precondition(accept != nil)
+        precondition(activity.submit(firstID, action: "read") {} == nil)
+        await accept?.value
+
         let base = "http://127.0.0.1:4321/"
         let launch = Origin(base)!
         for value in ["http://127.0.0.1:0/", "http://127.0.0.1:65536/", "http://127.0.0.1:04321/",
@@ -60,6 +83,16 @@ struct OriginTests {
         precondition(!valid(#"{"action":"read"}"#, ticket: "WNG-1/../../codex/check"))
         precondition(!valid(#"{"action":"read"}"#, ticket: "WNG-1\n"))
         precondition(!valid(#"{"action":"run"}"#))
+        let commit = String(repeating: "a", count: 40)
+        let digest = String(repeating: "a", count: 64)
+        let summary = "Project ticket WNG-2 · Git review WNG-1 accepted locally. No merge or push."
+        let share = #"{"action":"share","approved":true,"commit":"\#(commit)","patchDigest":"\#(digest)","summary":"\#(summary)"}"#
+        precondition(valid(share))
+        precondition(!valid(share.replacingOccurrences(of: "true", with: "1")))
+        precondition(!valid(share.replacingOccurrences(of: digest, with: "bad")))
+        precondition(!valid(share.replacingOccurrences(of: summary, with: "")))
+        precondition(!valid(share.replacingOccurrences(of: summary, with: "Unrelated private text")))
+        precondition(!valid(share, ticket: "WNG-3"))
         func allowed(_ path: String, _ body: Any = NSNull(), id: String = "local") -> Bool {
             GitCodexRequest(["workspaceID": id, "path": path, "body": body]) != nil
         }
@@ -68,6 +101,37 @@ struct OriginTests {
         precondition(!allowed("/api/codex/check", "{}", id: ""))
         precondition(allowed("/api/codex/check", "{}"))
         precondition(allowed("/api/tickets/select", "{}"))
+        precondition(allowed("/api/tickets/WNG-1/select", "{}"))
+        precondition(!allowed("/api/tickets/WNG-1/select", #"{"path":"layout.css"}"#))
+        precondition(allowed("/api/tickets/WNG-1/edit", #"{"path":"layout.css"}"#))
+        precondition(!allowed("/api/tickets/WNG-1/edit", #"{"path":"../layout.css"}"#))
+        precondition(!allowed("/api/tickets/WNG-1/edit", #"{"path":"layout.css","run":true}"#))
+        let linked = #"{"approved":true,"commit":"\#(commit)","patchDigest":"\#(digest)","summary":"\#(summary)"}"#
+        precondition(allowed("/api/tickets/WNG-1/share", linked))
+        precondition(!allowed("/api/tickets/WNG-2/share", linked))
+        precondition(!allowed("/api/tickets/WNG-1/share", linked.replacingOccurrences(of: "true", with: "1")))
+        precondition(!allowed("/api/tickets/WNG-1/share", linked.replacingOccurrences(of: summary, with: "private")))
+        let abcDigest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        let shareRequest = GitCodexRequest(["workspaceID": "fixture", "path": "/api/tickets/WNG-1/share",
+                                            "body": linked.replacingOccurrences(of: digest, with: abcDigest)])!
+        func permittedReply(_ changes: [String: Any] = [:], patch: String = "abc", workspace: String = "fixture") -> Bool {
+            var review: [String: Any] = ["ticketID": "WNG-1", "itemID": "WNG-2", "channelID": "C-1",
+                "threadID": "M-1", "messageID": "M-2", "summary": summary, "status": "accepted",
+                "stale": false, "handoff": false, "edit": true]
+            review.merge(changes) { _, updated in updated }
+            let ticket: [String: Any] = ["id": "WNG-1", "status": "accepted", "edit": true,
+                "commit": commit, "patch": patch, "review": review]
+            let data = try! JSONSerialization.data(withJSONObject: ["tickets": [ticket], "workspaceID": workspace])
+            return shareRequest.acceptedDecision(["status": 200, "body": String(decoding: data, as: UTF8.self)]) != nil
+        }
+        precondition(permittedReply())
+        precondition(!permittedReply(["stale": true]))
+        precondition(!permittedReply(["replyID": "M-3"]))
+        precondition(!permittedReply(["status": "review"]))
+        precondition(!permittedReply(["handoff": true]))
+        precondition(!permittedReply(["itemID": "WNG-3"]))
+        precondition(!permittedReply(patch: "changed"))
+        precondition(!permittedReply(workspace: "other"))
         precondition(allowed("/api/tickets", #"{"provider":"codex","title":"Task","description":"","path":"layout.css"}"#))
         for bad in ["/api/workspace", "/api/codex/unlock", "/api/tickets/WNG-01/preview",
                     "/api/tickets/WNG-1/preview?", "/api/tickets/WNG-1/handoff", "/api/tickets/WNG-1/preview\n"] {
