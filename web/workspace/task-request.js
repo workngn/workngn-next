@@ -1,3 +1,5 @@
+import { desktopHandlers, ownerResponse } from "./desktop.js";
+
 // Bind every field to the local selection, including message order. Match Go's
 // compact JSON encoding to reject extra and duplicate fields before approval.
 export function validatePreview(preview, { item, agent, messages, feedback, previous }) {
@@ -24,11 +26,12 @@ export async function digest(text) {
 }
 
 export function personalSession() {
+  const desktop = desktopHandlers();
   const storageKey = "workngn.personal.owner";
   let workspaceID, owner, connection, stale;
   function takeConnection() {
     if (!location.hash.startsWith("#connect=")) return false;
-    connection = location.hash.slice("#connect=".length);
+    if (!desktop) connection = location.hash.slice("#connect=".length);
     history.replaceState(null, "", location.pathname);
     return true;
   }
@@ -41,10 +44,14 @@ export function personalSession() {
       headers["X-Workspace-ID"] = workspaceID;
     }
     if (key) headers["X-Workngn-Owner"] = key;
-    const response = await fetch(path, {
-      method: payload ? "POST" : "GET", redirect: "error", cache: "no-store",
-      headers, body: JSON.stringify(payload),
-    });
+    // The revision probe remains anonymous. An opted-in WebView sends
+    // workspace requests through the parent without handling an owner key.
+    const response = desktop?.owner && path !== "/api/workspace?changes"
+      ? await ownerResponse(desktop.owner, path, payload, workspaceID)
+      : await fetch(path, {
+        method: payload ? "POST" : "GET", redirect: "error", cache: "no-store",
+        headers, body: JSON.stringify(payload),
+      });
     const next = await response.json();
     if (!response.ok) throw new Error(next.error || "Workngn could not save this change.");
     if (!next.workspaceID || (workspaceID && next.workspaceID !== workspaceID)) {
@@ -58,8 +65,9 @@ export function personalSession() {
   }
 
   async function open() {
+    if (desktop) return send("/api/workspace");
     const anonymous = await send("/api/workspace");
-    if (!anonymous.next.codex?.enabled || anonymous.next.reviewAvailable) {
+    if (!anonymous.next.codex?.enabled || anonymous.next.codex.desktop || anonymous.next.reviewAvailable) {
       connection = undefined;
       return anonymous;
     }

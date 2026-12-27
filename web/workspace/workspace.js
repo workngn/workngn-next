@@ -1,7 +1,8 @@
 import { watchWorkspace, updateHistory } from "./live.js";
 import { setupTriage } from "./triage.js";
+import { desktopHandlers, hasDrafts } from "./desktop.js";
 import { personalSession } from "./task-request.js";
-import { setupTasks } from "./tasks.js";
+import { setupTasks, taskPending } from "./tasks.js";
 import { setupChecklists } from "./checklists.js";
 import { renderAgents } from "./agents.js";
 import { conversation, details, dialogForm, sidebar, ticketResults, tickets, welcome } from "./screens.js";
@@ -15,6 +16,15 @@ const drafts = new Map();
 const { exchange, takeConnection, changes } = personalSession();
 let state, project, busy = false;
 let board = false;
+
+// A native mode switch replaces this WebView. Return only a warning flag,
+// including drafts in other channels, never their contents.
+if (desktopHandlers()) {
+  window.workngnHasDrafts = () => hasDrafts({
+    drafts, busy, pending: taskPending(), results: state?.taskResults,
+    editing: $("dialog[open]"), assignment: $(".agent-assignment select")?.value,
+  });
+}
 
 function error(message = "") {
   const container = modal.open ? $(".form-error") : $("#error");
