@@ -73,14 +73,14 @@ func (c *apiClient) post(t *testing.T, path string, in map[string]string, status
 		res.Header.Get("Content-Type") != "application/json" || res.Header.Get("Access-Control-Allow-Origin") != "" {
 		t.Fatalf("request %s got status %d, expected %d and private JSON", path, res.StatusCode, status)
 	}
-	if status == 200 && (path == "/api/sign-in" || path == "/api/sign-out") {
+	if status == 200 && (path == "/api/sign-in" || path == "/api/sign-out" || path == "/api/account/close") {
 		cs := res.Cookies()
 		if len(cs) != 2 || cs[0].Name != cookieName || cs[1].Name != recoveryName {
 			t.Fatal("incorrect session cookies")
 		}
 		for _, cookie := range cs {
 			if !cookie.Secure || !cookie.HttpOnly || cookie.Domain != "" || cookie.SameSite != http.SameSiteStrictMode || cookie.Path != "/" ||
-				(path == "/api/sign-in" && (cookie.MaxAge != 3600 || len(cookie.Value) != 43)) || (path == "/api/sign-out" && (cookie.MaxAge >= 0 || cookie.Value != "")) {
+				(path == "/api/sign-in" && (cookie.MaxAge != 3600 || len(cookie.Value) != 43)) || (path != "/api/sign-in" && (cookie.MaxAge >= 0 || cookie.Value != "")) {
 				t.Fatal("incorrect session cookie")
 			}
 		}

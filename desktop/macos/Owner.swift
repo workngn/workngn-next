@@ -16,7 +16,7 @@ struct OwnerRequest {
         } else {
             let fixed = ["/api/codex/check", "/api/workspace/projects", "/api/workspace/channels",
                          "/api/workspace/messages", "/api/workspace/items", "/api/workspace/agents"]
-            let record = #"\A/api/workspace/(agents/A-[1-9][0-9]*|items/WNG-[1-9][0-9]*(/(checklist|codex|handoff|plan))?)\z"#
+            let record = #"\A/api/workspace/(channels/C-[1-9][0-9]*/read|agents/A-[1-9][0-9]*|items/WNG-[1-9][0-9]*(/(checklist|codex|handoff|plan))?)\z"#
             guard !id.isEmpty, path.utf8.count < 100,
                   fixed.contains(path) || path.range(of: record, options: .regularExpression) != nil,
                   let text = fields["body"] as? String, text.utf8.count <= 256 * 1024,
@@ -29,7 +29,7 @@ struct OwnerRequest {
     }
 }
 
-private final class LocalOnly: NSObject, URLSessionTaskDelegate {
+final class LocalOnly: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask,
                     willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
                     completionHandler: @escaping (URLRequest?) -> Void) {
@@ -107,6 +107,11 @@ final class Owner {
               expected.isEmpty || expected == id else { throw Failure.unavailable }
         workspaceID = id
         return id
+    }
+
+    func importTicket(_ body: Data, workspaceID: String, at origin: Origin) async throws -> [String: Any] {
+        guard scope == .handoff, !workspaceID.isEmpty else { throw Failure.unavailable }
+        return try await send("/api/desktop/import", workspaceID, body, origin)
     }
 
     private func send(_ path: String, _ expected: String, _ payload: Data?, _ origin: Origin) async throws -> [String: Any] {

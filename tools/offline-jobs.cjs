@@ -46,7 +46,10 @@ exec /usr/bin/git "$@"
 
   let child, origin;
   async function start(...options) {
-    child = spawn(binary,["-repo",repo,"-data",path.join(root,"data"),"-listen","127.0.0.1:0",...options],
+    const personal = options[0] === "personal";
+    const args = personal ? ["-data",path.join(root,"personal")] : ["-repo",repo,"-data",path.join(root,"data")];
+    if (personal) options = [];
+    child = spawn(binary,[...args,"-listen","127.0.0.1:0",...options],
       { cwd:root, env:{...env,PATH:root+":"+env.PATH}, detached:true, stdio:["ignore","ignore","pipe"] });
     const lines = createInterface({input:child.stderr});
     for await (const line of lines) {
@@ -91,6 +94,14 @@ exec /usr/bin/git "$@"
     assert.deepEqual(restored.tickets.map(t=>t.runID),result.map(t=>t.runID));
     assert.deepEqual(tree(),original);
     console.log(engine.name(),"offline jobs, selection, acceptance and recovery passed");
+    await stop("SIGKILL");
+    await start("-local-jobs","2");
+    const goals = require("./goal-dispatch.cjs");
+    await goals(browser, engine, origin, gate);
+    assert.deepEqual(tree(),original);
+    await stop("SIGKILL");
+    await start("personal");
+    await goals(browser, engine, origin);
   } finally {
     await stop("SIGKILL");
     await browser.close();

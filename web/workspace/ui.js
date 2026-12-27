@@ -14,6 +14,7 @@ export function html(parts, ...values) {
 }
 
 const paths = {
+  people: "M2 20a6 6 0 0 1 12 0M12 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M16 5a3 3 0 0 1 0 6m1 3q5 0 5 6",
   inbox: "M3 12l3-8h12l3 8v8H3zM3 12h5l2 3h4l2-3h5",
   search: "M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0ZM16 16l5 5",
   plus: "M5 12h14M12 5v14",

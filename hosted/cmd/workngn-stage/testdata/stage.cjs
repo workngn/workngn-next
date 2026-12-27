@@ -131,10 +131,11 @@ async function restart(workspaceID,owner,root,original) {
   await pair(blocked,"","bob");
   await stop();
   phase="restore requires independent grants";
-  const restore=["-local","restore","-archive",archive];
+  const restore=["-local","restore","-archive",archive,"-closed","-"];
   admin([...restore,"-dir",root+"/ownerless","-grants",workspaceID+":bob:member"],false);
   admin(["-local","open","-dir",root+"/ownerless"],false);
-  admin([...restore,"-dir",restored,"-grants",workspaceID+":alice:owner"]);
+  admin([...restore.slice(0,-1),"bob","-dir",restored,"-grants",workspaceID+":alice:owner"]);
+  admin(["-local","enable","-dir",restored,"-accounts","bob"],false);
   const [,disabled]=await reopen(restored);
   await pair(disabled,"","bob");
   await stop();
@@ -148,6 +149,19 @@ async function restart(workspaceID,owner,root,original) {
   await member.locator(".direct-choices button[data-peer]").press("Enter");
   await member.getByText("No direct messages yet.",{exact:true}).waitFor();
   check(!(await member.locator("#messages").textContent()).includes("Thursday"));
+  phase="close account and preserve closure across restore";
+  await click(member,"Workspaces");
+  await click(member,"Review account closure");
+  await member.getByLabel("Type CLOSE to confirm").fill("CLOSE");
+  await click(member,"Permanently close account");
+  await member.getByText("Team account closed.",{exact:false}).waitFor();
+  await stop();
+  const closedCopy=root+"/closed-copy";
+  admin(["-local","backup","-dir",fresh,"-archive",closedCopy]);
+  admin(["-local","restore","-dir",root+"/invalid-regrant","-archive",closedCopy,
+    "-closed","-","-grants",workspaceID+":alice:owner,"+workspaceID+":bob:member"],false);
+  const [,closed]=await reopen(fresh);
+  await pair(closed,"","bob");
   await stop();
 }
 async function exercise(){

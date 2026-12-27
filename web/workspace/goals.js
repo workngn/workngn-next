@@ -1,3 +1,5 @@
+import { goalTasks } from "./goal-tasks.js";
+import { goalTools } from "./goal-jobs.js";
 import { badge, html, priorities } from "./ui.js";
 
 // Only project ticket metadata and the inbox's safe navigation labels appear here.
@@ -8,6 +10,8 @@ export function goals(state, projectID, tasks, groups) {
     <p>Open a ticket in the list and choose Start blank plan to create its subtasks.</p>
     <a href="#project/${projectID}/list">Open tickets</a></div>`;
 
+  const codex = goalTasks(state, items, tasks);
+  const tools = goalTools(state, tasks);
   const names = new Map(state.agents.map(a => [a.id, a.name]));
   const parents = new Set(plans.map(plan => plan.parentID));
   const totals = { ready: 0, waiting: 0, done: 0, reviews: 0 };
@@ -16,9 +20,11 @@ export function goals(state, projectID, tasks, groups) {
     for (const row of groups[group]) {
       if (!items.has(row.id) || !(parents.has(row.id) || tasks.has(row.id))) continue;
       if (group === "review") totals.reviews++;
+      if (row.panel === "review" && tasks.has(row.id) && group !== "reply" && tools.local(row.id)) continue;
       if (!actions.has(row.id)) actions.set(row.id, []);
       const target = "#item/" + row.id + (row.panel ? "/" + row.panel : "");
-      actions.get(row.id).push(html`<a href="${target}">${label} · ${row.name}${row.note ? " · " + row.note : ""}</a>`);
+      const via = row.panel === "task" && tasks.has(row.id) ? "/goal" : "";
+      actions.get(row.id).push(html`<a href="${target}${via}">${label} · ${row.name}${row.note ? " · " + row.note : ""}</a>`);
     }
   }
   for (const {id, assigneeID} of items.values()) {
@@ -43,16 +49,22 @@ export function goals(state, projectID, tasks, groups) {
         <span>${owner} · <span class="priority ${priority}">${priorities[priority] || "Normal"} priority</span>${readiness === "ready" && load > 1 ? html`<b> · ${load} ready tasks</b>` : ""}</span>
       </div>
       <div>${badge(status)}
-        ${readiness === "ready" ? html`<span class="goal-ready">${status === "backlog" ? "Ready" : "Dependencies clear"}</span>` : ""}
+        ${readiness === "ready" ? html`<span class="goal-ready">${status === "backlog" && !tools.local(itemID) ? "Ready" : "Dependencies clear"}</span>` : ""}
         ${blockers.length ? html`<b>${status === "done" ? "Recheck dependencies" : "Waiting on"} ${links(blockers.map(t => t.id))}</b>` : ""}
         ${dependsOn.length > blockers.length ? html`<span>Finished ${links(dependsOn.filter(id => items.get(id).status === "done"))}</span>` : ""}
       </div>
+      ${codex.action(itemID)}
+      ${tools.action(itemID)}
       ${actions.has(itemID) ? html`<div class="goal-actions">${actions.get(itemID)}</div>` : ""}
     </li>`;
   }
   return html`<div class="goals">
     <strong>${totals.ready} ready · ${totals.waiting} waiting · ${totals.done} done · ${totals.reviews} to review</strong>
     <p>Ready means all dependencies are done. Open a ticket to review work or change assignments. Nothing starts automatically.</p>
+    ${state.reviewAvailable ? html`<p class="goal-limit"><strong>${tools.free} of ${state.localJobLimit} offline workers free</strong>
+      Local demo profiles label assignments. The built-in writer formats ticket text into a Git brief without running instructions or a model.</p>`
+      : html`<p>Prepare an offline checklist from a ready ticket’s thread. Open a checkout in Git Review to prepare Git briefs in its separate project workspace.</p>`}
+    ${codex.header}
     ${plans.map(plan => {
       const parent = items.get(plan.parentID);
       const total = plan.tasks.length;
@@ -62,6 +74,7 @@ export function goals(state, projectID, tasks, groups) {
           <h2 id="goal-${parent.id}"><a href="#item/${parent.id}">${parent.id} · ${parent.title}</a></h2>
           ${badge(parent.status)}
           <span>${done} of ${total} done</span>
+          ${tools.control(plan)}
         </header>
         <progress aria-labelledby="goal-${parent.id}" value="${done}" max="${total}"></progress>
         ${parent.status === "done" && done < total ? html`<b>Goal marked done with open subtasks. <a href="#item/${parent.id}">Check goal</a></b>` : ""}

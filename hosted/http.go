@@ -45,6 +45,9 @@ func (a API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, errMalformed):
 		w.WriteHeader(http.StatusBadRequest)
 		out = map[string]string{"error": "Invalid request."}
+	case errors.Is(err, ErrClosureChanged):
+		w.WriteHeader(http.StatusConflict)
+		out = map[string]string{"error": "Workspace memberships changed. Review account closure again."}
 	case errors.Is(err, ErrNameConflict):
 		w.WriteHeader(http.StatusConflict)
 		out = map[string]string{"error": "Name changed. Refresh before saving."}
@@ -121,6 +124,23 @@ func (a API) dispatch(w http.ResponseWriter, r *http.Request) (any, error) {
 	session, err := a.Gate.Resolve(r)
 	if err != nil {
 		return nil, err
+	}
+	if r.URL.Path == "/api/account/review" {
+		if !fields(in) {
+			return nil, errMalformed
+		}
+		return a.Store.PrepareClosure(ctx, session)
+	}
+	if r.URL.Path == "/api/account/close" {
+		if !fields(in, "confirmation", "phrase") || in["phrase"] != "CLOSE" || !validUUID.MatchString(in["confirmation"]) {
+			return nil, errMalformed
+		}
+		if err := a.Store.CloseAccount(ctx, session, in["confirmation"]); err != nil {
+			return nil, err
+		}
+		http.SetCookie(w, sessionCookie(cookieName, "", -1))
+		http.SetCookie(w, sessionCookie(recoveryName, "", -1))
+		return nil, nil
 	}
 	if r.URL.Path == "/api/sign-out" {
 		if !fields(in) {

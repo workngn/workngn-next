@@ -2,6 +2,8 @@
 
 This staging module exercises the [workspace policy](../internal/hosted/access.go) against PostgreSQL. The [staging HTTPS adapter](HTTP.md) runs only in an explicitly configured server. The local app still builds with the root Go module alone.
 
+For a private staging service with operator-managed TLS, a preconfigured database and OpenID Connect, see [the service runbook](service/README.md).
+
 ## Run locally or in CI
 
 Use a disposable non-root Unix worker with Go 1.27 and a matching set of PostgreSQL server and client programs. Put the directory containing `initdb`, `pg_ctl`, `postgres`, `pg_dump` and `pg_restore` first on PATH. The suite has been run with PostgreSQL 17 and 19. For example, on a worker with PostgreSQL server tools installed and `pg_config` from the same version, run this from the repository root.
@@ -45,6 +47,7 @@ For an empty database, `Migrate` applies all fifteen migrations in one transacti
 13. [013](migrations/013_invite_requests.sql) adds temporary workspace-specific invitation requests. Exclude `hosted.invite_requests` data from recovery exports along with sessions, memberships and invitations.
 14. [014](migrations/014_direct.sql) assigns each membership a private messaging period and adds participant-only conversations. Allow for a membership table rewrite.
 15. [015](migrations/015_ticket_checklists.sql) adds immutable saved checklist history per ticket version. Apply before deploying matching ticket readers and runner controls. The migration creates no entries for existing tickets.
+16. [016](migrations/016_account_closure.sql) records irreversible account closure and prevents new sessions and active memberships for closed identities. Apply before enabling [account closure](HTTP.md#close-your-team-account).
 
 **Checklist privacy.** Saving keeps a checklist derived from ticket text even after the text is edited. All current and future ticket readers can see earlier saved versions. The record includes a timestamp and the saver’s workspace-local member reference. The server resolves the current display name when available. Display names are self-chosen. No runner identity, machine path, grant or session is part of the record. Protect these entries as ticket content in backups. Reconcile memberships independently before restoring access. A saved checklist cannot restore an account or reconnect a runner.
 
@@ -56,7 +59,7 @@ There are no reverse migrations. A failed transaction leaves earlier committed m
 
 ## Staging request flow
 
-1. The trusted server’s issuer uses its configured verifier to validate sign-in evidence. The verifier must check issuer, signature, audience, expiry and replay protection. Only the issuer and subject pair identifies a user. The test verifier recognizes invented identities only. No real verifier, browser callback or deployment is included.
+1. The trusted server’s issuer uses its configured verifier to validate sign-in evidence. The verifier must check issuer, signature, audience, expiry and replay protection. Only the issuer and subject pair identifies a user. The test verifier recognizes invented identities only. For the staging callback see [OpenID Connect](OIDC.md).
 2. The HTTPS handler sets separate host-only, Secure, HTTP-only, strict SameSite session and recovery cookies. It returns the separate request value to same-origin code with caching disabled. Keep this value in memory. Never log these values or put them in URLs. The database stores only a digest of the session cookie and request value. Sessions last at most one hour.
 3. Use `Gate.Resolve` on ordinary same-origin HTTPS requests, including reads and sign-out. Configure the exact trusted host and require the separate value in `X-Workngn-CSRF`. The resulting reference grants nothing on its own. Store methods bind it to one transaction, resolve current server records and hold row locks across the operation. The database enforces membership and ticket scope as well as the Go checks.
 4. `CreateWorkspace` creates a new workspace and its initial owner together. Only the display name comes from the client. Equal names produce separate tenants. Ticket keys always include the workspace. Each edit requires the version the editor read. Only the first save for that version succeeds. Reconcile uncertain commits before retrying.
@@ -91,7 +94,7 @@ Run `go test -race -count=1 -run 'TestTicketFromMessage|TestUpgradeTicketSources
 
 ## Personal contribution export
 
-The [staging export](HTTP.md#export-your-contributions) includes the signed-in member’s display name and messages for one authorized workspace. Ticket text is collaborative and lacks reliable authorship. Neither assignment nor a source link identifies a ticket’s writer, so ticket data stays out of this export. This endpoint covers only the contributions listed here. Account closure and complete account portability remain separate work.
+The [staging export](HTTP.md#export-your-contributions) includes the signed-in member’s display name and messages for one authorized workspace. Ticket text is collaborative and lacks reliable authorship. Neither assignment nor a source link identifies a ticket’s writer, so ticket data stays out of this export. This endpoint covers only the contributions listed here. Download any contributions you need before closing your account. This export does not provide complete account portability.
 
 Run `go test -race -count=1 -run 'TestExport|TestUpgradeTicketSources|TestIndependentClusterRecovery' .` inside this module to check paging, authorization, concurrent revocation, migration and restore.
 
@@ -172,4 +175,4 @@ go test -race -count=1 -v -run '^TestIndependentClusterRecovery$' .
 
 Record the PostgreSQL version and the timing lines printed by the test. Backup is measured separately. Total recovery runs from destination initialization through role setup, restore, access checks, reconciliation and final verification. A failure blocks reopening. Preserve the original backup, investigate and repeat in a fresh isolated environment.
 
-Keep deployment disabled. The rehearsal uses a tiny dataset on one machine and recreates roles from a fixture. Its timings do not establish recovery objectives. It does not test a clean host, encrypted off-site backup retrieval, point-in-time recovery, cross-version upgrades or a real identity provider. In a real recovery, keep restored workspaces isolated until a trusted, current membership source confirms each identity, role and owner. Require fresh sign-in, check revoked access and issue new invitations only after reconciliation.
+Keep deployment disabled. The rehearsal uses a tiny dataset on one machine and recreates roles from a fixture. Its timings do not establish recovery objectives. It does not test a clean host, encrypted off-site backup retrieval, point-in-time recovery, cross-version upgrades or a real identity provider. In a real recovery, keep restored workspaces isolated until a trusted, current membership source confirms each identity, role and owner. Preserve closed accounts and apply subsequent closures from independent records before granting access. Require fresh sign-in, check revoked access and issue new invitations only after reconciliation.

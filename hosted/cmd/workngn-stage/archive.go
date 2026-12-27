@@ -53,7 +53,16 @@ func verifyArchive(dir string) error {
 // bytes consumed by COPY inside the restore transaction.
 func readArchive(ctx context.Context, tx pgx.Tx, dir string) error {
 	var manifest strings.Builder
-	fmt.Fprintln(&manifest, localVersion)
+	raw, err := os.ReadFile(filepath.Join(dir, "contents"))
+	if err != nil {
+		return err
+	}
+	version, _, _ := strings.Cut(string(raw), "\n")
+	const previous = "workngn-local-1-pg19-schema15"
+	if version != localVersion && version != previous {
+		return errUnsafe
+	}
+	fmt.Fprintln(&manifest, version)
 	for i, table := range portable {
 		f, err := os.Open(filepath.Join(dir, fmt.Sprintf("%02d.bin", i)))
 		if err != nil {
@@ -63,21 +72,24 @@ func readArchive(ctx context.Context, tx pgx.Tx, dir string) error {
 		if tx == nil {
 			_, err = io.Copy(h, f)
 		} else {
-			_, err = tx.Conn().PgConn().CopyFrom(ctx, io.TeeReader(f, h), "COPY "+table+" FROM STDIN (FORMAT binary)")
+			target := table
+			if version == previous && table == "hosted.users" {
+				target = "hosted.users(id)"
+			}
+			_, err = tx.Conn().PgConn().CopyFrom(ctx, io.TeeReader(f, h), "COPY "+target+" FROM STDIN (FORMAT binary)")
 		}
 		if err = errors.Join(err, f.Close()); err != nil {
 			return err
 		}
 		fmt.Fprintf(&manifest, "%s %x\n", table, h.Sum(nil))
 	}
-	raw, err := os.ReadFile(filepath.Join(dir, "contents"))
-	if err != nil || string(raw) != manifest.String() {
+	if string(raw) != manifest.String() {
 		return errUnsafe
 	}
 	return nil
 }
 
-func restore(ctx context.Context, tx pgx.Tx, dir, grants string) error {
+func restore(ctx context.Context, tx pgx.Tx, dir, grants, closed string) error {
 	// Ticket creation normally generates a position and a first history
 	// record. Retain the originals. Keep FK, uniqueness and content checks.
 	if _, err := tx.Exec(ctx, "ALTER TABLE hosted.tickets DISABLE TRIGGER ticket_position, DISABLE TRIGGER record_activity"); err != nil {
@@ -88,6 +100,17 @@ func restore(ctx context.Context, tx pgx.Tx, dir, grants string) error {
 	}
 	if _, err := tx.Exec(ctx, "ALTER TABLE hosted.tickets ENABLE TRIGGER ticket_position, ENABLE TRIGGER record_activity"); err != nil {
 		return err
+	}
+	// Reconcile closures after the snapshot before granting any access.
+	if closed != "-" {
+		for _, alias := range strings.Split(closed, ",") {
+			tag, err := tx.Exec(ctx, `UPDATE hosted.users SET closed_at=coalesce(closed_at,clock_timestamp())
+ WHERE id=(SELECT user_id FROM hosted.identities i JOIN operator.accounts a ON i.subject=a.subject::text
+ WHERE i.issuer=$1 AND a.alias=$2)`, localIssuer, alias)
+			if err != nil || tag.RowsAffected() != 1 {
+				return errUnsafe
+			}
+		}
 	}
 	// No period from the archive is eligible for a new membership. Old
 	// direct conversations remain sealed, even between returning members.

@@ -46,7 +46,13 @@ Other local browser clients see the edit ticket ID and status. The Git window us
 
 ### Start from a project ticket
 
-In a connected Mac Git window, [create a Git review from a project ticket](../desktop/macos/README.md#link-a-project-ticket-to-git). Open that Git review while the project ticket is open and still matches the copied text. Before starting the demo or preparing a manual copy, choose **Switch to Codex and choose files…**. Cancel the picker to keep the offline options. A successful selection permanently reserves this ticket for Codex. It sends no model request.
+In a connected Mac Git window, [create a Git review from a project ticket](../desktop/macos/README.md#link-a-project-ticket-to-git). Open that Git review while the project ticket is open and still matches the copied text. If the window is offline, leave this review unstarted, save your drafts and close the Git window. Reopen the same checkout with **Connect Codex for this checkout** selected. Reopen the linked review.
+
+1. Before starting a local brief or preparing a manual copy, choose **Choose files for Codex…** and select 1–4 tracked files.
+2. Check the native sheet’s checkout path, original project and Git ticket IDs, committed base, selected paths and ticket text. Cancel the picker or choose **Keep Offline** to leave the brief and manual handoff options available.
+3. **Switch to Codex** permanently reserves this Git review for a supervised edit. The project ticket, assignment and thread stay in place. Switching does not send a model request or consume a request slot. The switch is blocked if the session limit is exhausted, the commit changes or another job starts on this ticket. A failed local brief can be retried offline and cannot be converted.
+
+If someone changes the project ticket text or closes the ticket, refresh and review the project before trying again. A preview or run requires the open ticket’s title and description to match. A rejected approval cannot be replayed.
 
 Use **Preview request** and the Mac confirmation above for each proposal. If you request a revision, the project link follows the new ticket. Check the previous proposal and feedback before approving that request separately. The original project conversation and ticket remain visible to local workspace clients. They can follow review IDs and status without seeing the file, diff or revision feedback through the workspace.
 
@@ -102,6 +108,12 @@ This command starts a personal workspace on a free local port. For Git code revi
 4. **Approve and run Codex** permits a single attempt within five minutes. A new preview replaces the previous one for that ticket. Checking the connection or restarting clears all previews. Each attempt may incur usage or charges. **Stop run** cancels the local request. If interrupted, check provider usage before trying again.
 5. Review the result. To make a change, choose **Request revision**, enter feedback and check the previous result and selected messages in a new preview. Each revision needs fresh approval. A failed revision leaves the earlier draft available.
 6. **Accept result** records your decision and ends revision on that ticket. **Share in original thread** separately posts the full accepted text as a reply from you, linked to the ticket. Verify the content before sharing.
+
+### Start from Goals
+
+Open **Goals** in a personal project with subtasks assigned to Codex agents. The owner can see which ticket holds the profile and any remaining session requests. For an open goal with all dependencies for a subtask done, choose **Prepare Codex request…** on that subtask. Select any messages and preview the request. Only **Approve and run Codex** starts the task. The separate **Prepare checklist…** tool works offline.
+
+Keep a draft while the profile is busy. If the plan changes, check dependencies and preview again. Use **Stop run** for a single active request. **Recover stopped request** restores saved message choices or feedback when available and requires a new preview and approval. Follow **Review · Codex task** to the ticket for the full result, revision, acceptance and optional sharing. **Back to goal** returns to the same subtask. Acceptance leaves ticket status and dependencies unchanged.
 
 ### Supervise several tickets
 

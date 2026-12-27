@@ -54,13 +54,14 @@ struct OriginTests {
         let read: [String: Any] = ["workspaceID": "", "path": "/api/workspace", "body": NSNull()]
         precondition(OwnerRequest(read) != nil)
         var change = ["workspaceID": "sample", "body": "{}"]
-        for path in ["/api/codex/check", "/api/workspace/messages", "/api/workspace/agents/A-23",
+        for path in ["/api/codex/check", "/api/workspace/channels/C-2/read", "/api/workspace/messages", "/api/workspace/agents/A-23",
                      "/api/workspace/items/WNG-1/codex", "/api/workspace/items/WNG-2/checklist",
                      "/api/workspace/items/WNG-3/handoff", "/api/workspace/items/WNG-2/plan"] {
             change["path"] = path
             precondition(OwnerRequest(change) != nil)
         }
         for path in ["/api/codex/unlock", "/api/workspace", "/api/workspace/", "/api/workspace?changes",
+                     "/api/workspace/channels/C-0/read", "/api/workspace/channels/C-1/read?x",
                      "/api/workspace/items/WNG-1/plan/run", "/api/workspace/items/WNG-0/plan",
                      "/api/workspace/items/WNG-1/plan?x", "/api/workspace/items/WNG-1/codex?x", "/api/workspace/agents/A-01", "//example.invalid",
                      "/api/workspace/../codex/login", "/api/workspace/items/WNG-1\n", "file:///tmp/local"] {
@@ -121,6 +122,29 @@ struct OriginTests {
         precondition(allowed("/api/tickets/WNG-1/edit", #"{"path":"layout.css"}"#))
         precondition(!allowed("/api/tickets/WNG-1/edit", #"{"path":"../layout.css"}"#))
         precondition(!allowed("/api/tickets/WNG-1/edit", #"{"path":"layout.css","run":true}"#))
+        precondition(!allowed("/api/tickets/WNG-1/edit", #"{"path":"layout.css","approved":true}"#))
+        let switchRequest = GitCodexRequest(["workspaceID": "fixture", "path": "/api/tickets/WNG-1/edit",
+                                              "body": #"{"paths":["layout.css","main.go"]}"#])!
+        func switchReview(_ changes: [String: Any] = [:], status: String = "backlog", workspace: String = "fixture",
+                          left: Int = 2, head: String = String(repeating: "a", count: 40)) -> LinkedSwitch? {
+            var review: [String: Any] = ["ticketID": "WNG-1", "itemID": "WNG-9", "status": status,
+                                          "stale": false, "handoff": false]
+            review.merge(changes) { _, updated in updated }
+            let ticket: [String: Any] = ["id": "WNG-1", "status": status, "provider": "demo",
+                                          "title": "Layout", "description": "Test wrapping", "review": review]
+            let account: [String: Any] = ["enabled": true, "unlocked": true, "ready": true, "requestLimit": 2, "remainingRequests": left]
+            let data = try! JSONSerialization.data(withJSONObject: ["tickets": [ticket], "workspaceID": workspace,
+                                                                     "project": ["head": head], "codex": account])
+            return LinkedSwitch(switchRequest, state: ["status": 200, "body": String(decoding: data, as: UTF8.self)], limit: 2)
+        }
+        let switching = switchReview()!
+        precondition(switching.ticket == "WNG-1" && switching.item == "WNG-9" && switching.base == commit)
+        precondition(["layout.css\nmain.go", "Layout", "Test wrapping", "WNG-1", "WNG-9", commit].allSatisfy { switching.details.contains($0) })
+        precondition(switchReview(["stale": true]) == nil && switchReview(["closed": true]) == nil)
+        precondition(switchReview(["handoff": true]) == nil && switchReview(["edit": true]) == nil)
+        precondition(switchReview(["ticketID": "WNG-4"]) == nil && switchReview(["itemID": "private"]) == nil)
+        precondition(switchReview(status: "failed") == nil && switchReview(status: "running") == nil)
+        precondition(switchReview(workspace: "another") == nil && switchReview(left: 0) == nil && switchReview(head: "bad") == nil)
         let linked = #"{"approved":true,"commit":"\#(commit)","patchDigest":"\#(digest)","summary":"\#(summary)"}"#
         precondition(allowed("/api/tickets/WNG-1/share", linked))
         precondition(!allowed("/api/tickets/WNG-2/share", linked))

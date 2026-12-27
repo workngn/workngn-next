@@ -215,3 +215,31 @@ last returned entry ID). The response contains the ticket’s current
 display. Older checklists remain readable after edits and runner
 disconnects. Removing workspace access prevents future reads. This history
 is shared ticket content and is excluded from personal contribution exports.
+
+## Close your team account
+
+Requires migration 016 and the regular authenticated same-origin POST
+protocol. Neither route accepts a target user. Only the current account
+can be closed.
+
+1. POST `/api/account/review` with `{}`. The response includes the count
+   `memberships`, an array `blocking` of sole-owner workspace IDs and
+   names, and `expiresAt`. If no workspace is blocked it also includes a
+   single-use `confirmation` valid only in this session for up to two
+   minutes. A new review replaces the previous one. Keep it in memory.
+2. After explicit confirmation POST `/api/account/close` with the exact
+   `confirmation` and `phrase` set to `CLOSE`. A stale membership or role
+   returns 409 and consumes the review. Invalid or expired references
+   return 403. Repeat the review before any retry. On success both
+   cookies expire and the response is `{}`.
+
+The transaction rechecks sole ownership, ends every session and active
+membership for this identity on this server, clears workspace display
+names and withdraws outstanding invitations to or from this account.
+Both sides lose access to previous direct conversations. Closing is
+irreversible. The database retains the issuer and subject binding to
+deny future sign-ins, plus shared messages, assignments, tickets,
+history and inaccessible direct messages. Backups and stored records
+have no automatic erasure schedule. Operators with database or backup
+access may still read these records. No external sign-in account or
+personal workspace changes. A closed account cannot download exports.

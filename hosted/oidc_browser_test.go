@@ -5,6 +5,7 @@ package hosteddb
 import (
 	"bufio"
 	"fmt"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"os/exec"
 	"testing"
 )
@@ -13,6 +14,10 @@ import (
 // endpoint or operator credential can perform these test actions.
 func TestOIDCBrowser(t *testing.T) {
 	_, provider, db := oidcServer(t)
+	exerciseOIDCBrowser(t, provider, db)
+}
+
+func exerciseOIDCBrowser(t *testing.T, provider *providerFixture, db *pgxpool.Pool) {
 	cmd := exec.CommandContext(t.Context(), "node", "testdata/oidc.cjs", provider.origin, provider.server.URL)
 	in, err := cmd.StdinPipe()
 	if err != nil {

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
+	"sync"
 	"time"
 
 	"github.com/workngn/workngn-next/internal/runner"
@@ -31,6 +33,18 @@ func (a *app) stopRuns(native bool) {
 }
 
 func (a *app) runLocal(w http.ResponseWriter, r *http.Request, i int, t ticket) {
+	a.runBriefs(w, r, i, t, nil)
+}
+
+type briefRun struct {
+	ctx         context.Context
+	cancel      context.CancelFunc
+	ticket      ticket
+	slot, index int
+	job         *activeRun
+}
+
+func (a *app) runBriefs(w http.ResponseWriter, r *http.Request, i int, t ticket, goal *goalDispatch) {
 	if !a.worker.TryRLock() {
 		problem(w, 409, "Another Git operation is in progress. Try again when it finishes.")
 		return
@@ -45,30 +59,85 @@ func (a *app) runLocal(w http.ResponseWriter, r *http.Request, i int, t ticket) 
 		return
 	}
 
-	a.mu.Lock()
-	slot := 0
-	for slot < a.localJobLimit && a.localJobs[slot] != nil {
-		slot++
-	}
-	if a.codex.stopping || a.tickets[i] != t || slot == a.localJobLimit {
-		a.mu.Unlock()
-		problem(w, 409, "The ticket or available slots changed. Nothing was queued. Refresh before starting a local job.")
-		return
-	}
-	t.AgentID, t.LocalRunID, t.Base = fmt.Sprintf("local-%d", slot+1), rand.Text(), base
-	t.Status, t.Log = "running", "Preparing a brief with the built-in offline demo."
-	job := &activeRun{t.ID, t.LocalRunID, cancel}
-	err = a.replaceLocked(i, t)
-	if err == nil {
-		a.localJobs[slot] = job
-	}
-	a.mu.Unlock()
+	runs, err := a.admitBriefs(ctx, base, i, t, r.PathValue("id"), goal)
 	if err != nil {
 		problem(w, 500, "Cannot record the local job. Check the data folder before restarting Workngn.")
 		return
 	}
+	if len(runs) == 0 {
+		problem(w, 409, "The ticket or available slots changed. Nothing was queued. Refresh before starting a local job.")
+		return
+	}
+	var wg sync.WaitGroup
+	errs := make([]error, len(runs))
+	for j, run := range runs {
+		wg.Go(func() { errs[j] = a.finishBrief(run) })
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			problem(w, 500, "Cannot save the result. Check the data folder and local Git branches before restarting Workngn.")
+			return
+		}
+	}
+	if goal != nil {
+		a.workspaceState(w, r)
+	} else {
+		a.state(w, r)
+	}
+}
 
-	result, err := runner.RunPinned(ctx, a.repo, t.ID, t.Title, t.Description, base, func() bool {
+func (a *app) admitBriefs(ctx context.Context, base string, i int, t ticket, parent string, goal *goalDispatch) ([]briefRun, error) {
+	if goal != nil {
+		a.workspace.mu.Lock()
+		defer a.workspace.mu.Unlock()
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.codex.stopping || ctx.Err() != nil {
+		return nil, nil
+	}
+	var next []ticket
+	var selected []int
+	if goal != nil {
+		next, selected = a.goalSelection(parent, *goal)
+	} else if a.tickets[i] == t {
+		next, selected = slices.Clone(a.tickets), []int{i}
+	}
+	if len(selected) == 0 {
+		return nil, nil
+	}
+	slots := []int{}
+	for i, job := range a.localJobs[:a.localJobLimit] {
+		if job == nil {
+			slots = append(slots, i)
+		}
+	}
+	if len(slots) < len(selected) {
+		return nil, nil
+	}
+	for n, i := range selected {
+		t := &next[i]
+		t.AgentID, t.LocalRunID, t.Base = fmt.Sprintf("local-%d", slots[n]+1), rand.Text(), base
+		t.Status, t.Log = "running", "Preparing a brief with the built-in offline demo."
+	}
+	if err := a.save(next); err != nil {
+		return nil, err
+	}
+	runs := make([]briefRun, len(selected))
+	for n, i := range selected {
+		child, stop := context.WithCancel(ctx)
+		job := &activeRun{next[i].ID, next[i].LocalRunID, stop}
+		a.localJobs[slots[n]] = job
+		runs[n] = briefRun{child, stop, next[i], slots[n], i, job}
+	}
+	return runs, nil
+}
+
+func (a *app) finishBrief(run briefRun) error {
+	defer run.cancel()
+	t, ctx, job := run.ticket, run.ctx, run.job
+	result, err := runner.RunPinned(ctx, a.repo, t.ID, t.Title, t.Description, t.Base, func() bool {
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		if ctx.Err() != nil || a.codex.stopping {
@@ -89,12 +158,7 @@ func (a *app) runLocal(w http.ResponseWriter, r *http.Request, i int, t ticket) 
 		t.Commit, t.Patch = result.Commit, result.Patch
 	}
 	a.mu.Lock()
-	a.localJobs[slot] = nil
-	err = a.replaceLocked(i, t)
-	a.mu.Unlock()
-	if err != nil {
-		problem(w, 500, "Cannot save the result. Check the data folder and local Git branches before restarting Workngn.")
-		return
-	}
-	a.state(w, r)
+	defer a.mu.Unlock()
+	a.localJobs[run.slot] = nil
+	return a.replaceLocked(run.index, t)
 }

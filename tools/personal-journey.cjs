@@ -1,6 +1,7 @@
 // Run from a trusted checkout with Playwright installed:
 // node tools/personal-journey.cjs "/path/to/Workngn Next.app/Contents/Helpers/workngn"
 // Add --supervision to test a second ticket, cancellation and stopped request recovery.
+// Use --goals for a personal goal, two independent subtasks and a blocked follow-up.
 // The test-only bridge forwards UI requests. No native UI, account or Git project.
 const { chromium, webkit, expect } = require("@playwright/test");
 const assert = require("node:assert/strict");
@@ -12,6 +13,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { createInterface } = require("node:readline");
 
+const goals = process.argv.includes("--goals");
 const supervision = process.argv.includes("--supervision");
 const limit = supervision ? 3 : 2;
 const draft = "Reminder: our meeting starts at noon.";
@@ -54,7 +56,7 @@ async function walk(engine, width, helper) {
       if (connected) {
         await page.exposeFunction("bridge", async ({ path, workspaceID, body }) => {
           assert(page.url().startsWith(origin));
-          assert.match(path, /^\/api\/workspace(?:\/(?:channels|projects|messages|agents|items(?:\/WNG-[12](?:\/codex)?)?))?$/);
+          assert.match(path, /^\/api\/workspace(?:\/(?:channels|projects|messages|agents|items(?:\/WNG-[1-4](?:\/codex)?)?))?$/);
           const input = body && JSON.parse(body);
           if (input?.action === "approve") {
             assert(input.approved && input.approval && !approvals.has(input.approval));
@@ -86,6 +88,11 @@ async function walk(engine, width, helper) {
       }
       const message = dialog.locator('[name=message][value="M-1"]');
       const activity = id => el('.task-activity [href="#item/WNG-' + id + '"]');
+      if (goals) {
+        await require("./goal-tasks.cjs")({page, engine, origin, mode, called, approvals, connected, recovering});
+        assert.deepEqual(errors, []);
+        return;
+      }
       if (recovering) {
         await nav('[href="#agents"]');
         await activity(2).click();
@@ -252,7 +259,7 @@ async function walk(engine, width, helper) {
     fs.writeFileSync(mock, fs.readFileSync("internal/providers/testdata/codex.sh"), { mode: 0o700 });
     mode("task");
     await session(true);
-    if (supervision) await session(true, true);
+    if (supervision || goals) await session(true, true);
     fs.unlinkSync(mock);
     await session(false);
     console.log(engine.name(), "personal journey and offline restart passed");

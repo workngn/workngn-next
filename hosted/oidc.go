@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto"
 	"crypto/rsa"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"io"
@@ -24,6 +26,8 @@ import (
 type OIDCConfig struct {
 	Issuer, ClientID, AuthorizationURL, TokenURL string
 	PublicKey                                    *rsa.PublicKey
+	// ProviderRoots optionally replaces system TLS roots for this token endpoint only.
+	ProviderRoots *x509.CertPool
 }
 
 type loginFlow struct {
@@ -78,7 +82,7 @@ func OIDCTeam(api API, c OIDCConfig) (http.Handler, error) {
 		oauth: oauth2.Config{ClientID: c.ClientID, RedirectURL: origin + "/auth/callback", Scopes: []string{oidc.ScopeOpenID},
 			Endpoint: oauth2.Endpoint{AuthURL: c.AuthorizationURL, TokenURL: c.TokenURL, AuthStyle: oauth2.AuthStyleInParams}},
 		verifier: oidc.NewVerifier(c.Issuer, keys, &oidc.Config{ClientID: c.ClientID, SupportedSigningAlgs: []string{oidc.RS256}}),
-		client: &http.Client{Timeout: 8 * time.Second, Transport: &http.Transport{DisableKeepAlives: true},
+		client: &http.Client{Timeout: 8 * time.Second, Transport: &http.Transport{DisableKeepAlives: true, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: c.ProviderRoots}},
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		pending: map[string]loginFlow{}}, nil
 }

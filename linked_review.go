@@ -27,11 +27,14 @@ type reviewShare struct {
 
 // This is the whole disclosure, including for private file handoffs.
 type linkedReview struct {
+	Worker    string `json:"worker,omitempty"`
+	RunID     string `json:"runID,omitempty"`
 	Edit      bool   `json:"edit,omitempty"`
 	ItemID    string `json:"itemID"`
 	TicketID  string `json:"ticketID"`
 	Status    string `json:"status"`
 	Handoff   bool   `json:"handoff"`
+	Closed    bool   `json:"closed,omitempty"`
 	Stale     bool   `json:"stale"`
 	ChannelID string `json:"channelID,omitempty"`
 	MessageID string `json:"messageID,omitempty"`
@@ -83,7 +86,7 @@ func (idx reviewIndex) view(t ticket) *linkedReview {
 	item := idx.items[t.Origin.ItemID]
 	m := idx.messages[item.MessageID]
 	v := &linkedReview{ItemID: t.Origin.ItemID, TicketID: t.ID, Status: t.Status, Handoff: t.Handoff != nil, Edit: t.Edit, MessageID: m.ID, ChannelID: m.ChannelID, ThreadID: threadRoot(m),
-		Stale: item.Title != t.Title || item.Description != t.Description, ReplyID: idx.shares[t.ID].ReplyID}
+		Closed: item.Status == "done", Stale: item.Title != t.Title || item.Description != t.Description, ReplyID: idx.shares[t.ID].ReplyID}
 	if t.Status == "accepted" && m.ID != "" && !v.Stale && v.ReplyID == "" {
 		v.Summary = t.summary()
 	}
@@ -132,9 +135,9 @@ func (a *app) validateReviewLinks() error {
 	return nil
 }
 
-func (a *app) workspaceReviews(data workspaceData) []linkedReview {
+func (a *app) workspaceReviews(data workspaceData) ([]linkedReview, int) {
 	if a.repo == "" {
-		return nil
+		return nil, 0
 	}
 	idx := data.reviewIndex()
 	reviews := []linkedReview{}
@@ -142,13 +145,22 @@ func (a *app) workspaceReviews(data workspaceData) []linkedReview {
 	defer a.mu.RUnlock()
 	for _, t := range a.tickets {
 		if v := idx.view(t); v != nil {
+			if t.Provider == "demo" && t.Handoff == nil && !t.Edit {
+				v.Worker, v.RunID = t.AgentID, t.LocalRunID
+			}
 			if t.Edit {
 				v.Summary = ""
 			}
 			reviews = append(reviews, *v)
 		}
 	}
-	return reviews
+	active := 0
+	for _, job := range a.localJobs {
+		if job != nil {
+			active++
+		}
+	}
+	return reviews, active
 }
 
 func (a *app) projectReview(w http.ResponseWriter, r *http.Request) {

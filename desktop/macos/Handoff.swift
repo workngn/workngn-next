@@ -170,6 +170,11 @@ final class HandoffBridge: NSObject, WKScriptMessageHandlerWithReply {
         }
     }
 
+    var importTarget: TicketCopy.Destination? {
+        guard let origin else { return nil }
+        return TicketCopy.Destination(path: repo.path, origin: origin, owner: owner)
+    }
+
     func forgetSelection() {
         files = nil
         latest = [:]

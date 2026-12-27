@@ -1,3 +1,4 @@
+import { desktopHandlers } from "./desktop.js";
 import { html, icon } from "./ui.js";
 
 const labels = {
@@ -10,7 +11,18 @@ function linked(state, item) {
 }
 
 export function reviewPanel(state, item) {
-  if (!state.reviewAvailable) return "";
+  if (!state.reviewAvailable) {
+    if (!state.codex?.desktop || !desktopHandlers()?.copy) return "";
+    return html`<section class="checklist" aria-labelledby="copy-title">
+      <header><span class="check-icon">${icon("code")}</span>
+        <div><h3 id="copy-title">Checkout project</h3>
+        <small>Separate local copy</small></div>
+      </header>
+      <p>Choose a project in the open Git window and review the saved title and description. Leave out secrets. Messages, assignments and results stay here.</p>
+      <button id="copy-ticket" data-id="${item.id}">Copy to checkout…</button>
+      <small role="status"></small>
+    </section>`;
+  }
   const review = linked(state, item);
   if (!review && item.status === "done") return "";
   const canShare = review?.status === "accepted" && review.summary && !review.edit && !review.handoff && !review.replyID && !review.stale;
@@ -25,6 +37,8 @@ export function reviewPanel(state, item) {
       <small>Your project status and assignment stay the same. This starts no job and posts no reply.</small>
       <button id="review-create">Create Git review</button>` : html`
       ${review.stale ? html`<p>The project ticket changed. This review uses the original title and description.</p>` : ""}
+      ${state.codex?.desktop && review.status === "backlog" && !review.edit && !review.handoff && !review.stale && item.status !== "done" ?
+        html`<small>For a supervised edit, open this review in the Mac Git window and choose files for Codex before starting the offline brief. Switching and sending require separate confirmation.</small>` : ""}
       ${review.edit ? html`<small>Private edit. Open the latest review in the connected Mac Git window to view changes or share the summary.</small>` : ""}
       ${review.handoff ? html`<small>Private file handoff. Use the Mac Git window to review changes or share the summary.</small>` : ""}
       ${canShare ? html`<p>Share just the acceptance summary with the original thread. The diff and ticket contents stay out of the reply.</p>` : ""}
@@ -37,14 +51,41 @@ export function reviewPanel(state, item) {
 }
 
 export function setupReviews({ view, modal, context, error, drafts }) {
+  let copying = false;
   view.addEventListener("click", async event => {
-    const button = event.target.closest("#review-create, #review-share, #review-open");
+    const copy = event.target.closest("#copy-ticket");
+    if (copy && event.isTrusted && !copying && !modal.open) {
+      const { workspaceID, items, reviewAvailable, codex } = context.state;
+      const item = items.find(row => row.id === copy.dataset.id);
+      const handler = desktopHandlers()?.copy;
+      if (!item || !handler || !codex?.desktop || reviewAvailable) return;
+      copying = true;
+      copy.setAttribute("aria-disabled", "true");
+      const note = copy.nextElementSibling;
+      note.textContent = "";
+      const check = "Couldn’t confirm the copy. Check the destination and refresh this ticket before trying again.";
+      try {
+        const { id, title, description } = item;
+        const result = await handler.postMessage({ workspaceID, id, title, description });
+        if (result === "unavailable") {
+          note.textContent = "Use File → Open Git Checkout… first. Wait for the checkout to finish opening, close any prompts and try again.";
+        } else if (result !== "finished") note.textContent = check;
+      } catch {
+        note.textContent = check;
+      } finally {
+        copying = false;
+        copy.removeAttribute("aria-disabled");
+        if (copy.isConnected) copy.focus();
+      }
+      return;
+    }
+    const button = event.target.closest("#review-create, #review-share, #review-open, [data-open-git]");
     if (!button) return;
     const id = button.closest("[data-review]").dataset.review;
     const item = context.state.items.find(i => i.id === id);
     if (!item || !context.state.reviewAvailable) return;
     const path = "/api/workspace/items/" + id + "/review";
-    if (button.id === "review-open") {
+    if (button.id === "review-open" || button.hasAttribute("data-open-git")) {
       if ([...drafts.values()].some(Boolean) && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
         event.preventDefault();
         modal.innerHTML = html`<form class="check-form">

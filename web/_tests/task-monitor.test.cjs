@@ -218,3 +218,17 @@ test("stopped revision recovery checks the owner, current agent and prior result
    failed.previousID=prior.id;
   }
 });
+
+test("a changed goal invalidates a held preview and keeps only draft choices", () => {
+  const session = new TaskMonitor(), state = snapshot(), [item] = state.items;
+  state.planRevisions = { "WNG-9":"original" };
+  const preview = { expiresAt:"2099-01-01", approval:"private", goalRevision:"original" };
+  const choices = { messageIDs:[], feedback:"" };
+  session.keep(state, item, preview, choices);
+  assert.equal(session.get(state, item), preview);
+  state.planRevisions["WNG-9"] = "updated";
+  session.reconcile(state);
+  assert.equal(session.get(state, item), undefined);
+  assert.deepEqual(session.draft(state, item), choices);
+  assert(!JSON.stringify([...session.drafts]).includes(preview.approval));
+});

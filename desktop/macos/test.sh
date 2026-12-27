@@ -8,20 +8,32 @@ cd "$(dirname "$0")"
 scratch=$(mktemp -d)
 scratch=$(cd "$scratch" && pwd -P)
 trap 'rm -rf "$scratch"' EXIT
-xcrun swiftc -swift-version 5 Origin.swift Draft.swift DraftChannel.swift Owner.swift Handoff.swift GitCodex.swift SessionLimit.swift Tests/OriginTests.swift -o "$scratch/check"
+xcrun swiftc -swift-version 5 Origin.swift Draft.swift DraftChannel.swift Owner.swift Handoff.swift TicketCopy.swift GitCodex.swift SessionLimit.swift Tests/OriginTests.swift -o "$scratch/check"
 "$scratch/check"
 xcrun swiftc -swift-version 5 CodexExecutable.swift Tests/DiscoveryTests.swift -o "$scratch/discovery"
 "$scratch/discovery" "$scratch/fixtures"
 xcrun swiftc -swift-version 5 Origin.swift Draft.swift DraftChannel.swift Tests/DraftTests.swift -o "$scratch/draft-check"
 "$scratch/draft-check" "$scratch/draft-fixtures"
+xcrun swiftc -swift-version 5 TeamWindow.swift Tests/TeamTests.swift -o "$scratch/team-tests"
+"$scratch/team-tests"
 ./build.sh "$scratch"
 contents="$scratch/Workngn Next.app/Contents"
+xcrun swiftc -swift-version 5 Origin.swift Draft.swift DraftChannel.swift Owner.swift Handoff.swift TicketCopy.swift GitCodex.swift SessionLimit.swift Tests/TicketCopyTests.swift -o "$scratch/copy-check"
+mkdir -p "$scratch/copy/checkout"
+(
+    export HOME="$scratch/copy" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+    cd "$HOME/checkout"
+    /usr/bin/git init -q -b main --template=
+    /usr/bin/git -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm Initial --allow-empty
+    "$scratch/copy-check" "$contents/Helpers/workngn" "$HOME"
+    test -z "$(/usr/bin/git status --porcelain)"
+)
 xcrun swiftc -swift-version 5 Backup.swift Tests/BackupTests.swift -o "$scratch/backup-check"
 (cd ../.. && go test -v -count=1 -run '^TestDesktop(Backup|GitRestore)$' . -args \
     -desktop-helper "$contents/Helpers/workngn" -desktop-backup-test "$scratch/backup-check")
 if [ "${1:-}" = "--headless" ]; then
     # Compile the desktop test entry point without starting AppKit or WebKit.
-    xcrun swiftc -swift-version 5 App.swift CodexExecutable.swift Backup.swift Checkout.swift DraftBridge.swift Origin.swift Draft.swift DraftChannel.swift Owner.swift Handoff.swift GitCodex.swift SessionLimit.swift Tests/Smoke.swift -o "$scratch/smoke"
+    xcrun swiftc -swift-version 5 App.swift TeamWindow.swift CodexExecutable.swift Backup.swift Checkout.swift DraftBridge.swift Origin.swift Draft.swift DraftChannel.swift Owner.swift Handoff.swift TicketCopy.swift GitCodex.swift SessionLimit.swift Tests/Smoke.swift -o "$scratch/smoke"
     cd ../..
     go test -count=1 -run '^TestDesktop(Lifecycle|Git|GitCodex|DraftLaunch)$' . -args -desktop-helper "$contents/Helpers/workngn"
     exit
@@ -30,7 +42,7 @@ home="$scratch/disposable"
 mkdir "$home"
 touch "$home/qa-only"
 plutil -replace CFBundleIdentifier -string ai.workngn.next.preview.tests "$contents/Info.plist"
-xcrun swiftc -swift-version 5 App.swift CodexExecutable.swift Backup.swift Checkout.swift DraftBridge.swift Origin.swift Draft.swift DraftChannel.swift Owner.swift Handoff.swift GitCodex.swift SessionLimit.swift Tests/Smoke.swift -o "$contents/MacOS/Workngn"
+xcrun swiftc -swift-version 5 App.swift TeamWindow.swift CodexExecutable.swift Backup.swift Checkout.swift DraftBridge.swift Origin.swift Draft.swift DraftChannel.swift Owner.swift Handoff.swift TicketCopy.swift GitCodex.swift SessionLimit.swift Tests/Smoke.swift -o "$contents/MacOS/Workngn"
 codesign --force --sign - "$scratch/Workngn Next.app"
 run() {
     env -i HOME="$home" CFFIXED_USER_HOME="$home" PATH=/usr/bin:/bin TMPDIR="$home/" \

@@ -254,10 +254,12 @@ func (a *app) handler(authority string) http.Handler {
 		mux.HandleFunc("POST /api/codex/unlock", a.unlock)
 	}
 	if a.repo == "" {
+		mux.HandleFunc("POST /api/workspace/channels/{id}/read", a.markChannelRead)
 		mux.HandleFunc("POST /api/workspace/items/{id}/codex", a.personalTask)
 		mux.HandleFunc("POST /api/workspace/items/{id}/handoff", a.personalHandoff)
 	} else {
 		if a.desktop && a.handoffKey != [32]byte{} {
+			mux.HandleFunc("POST /api/desktop/import", a.importTicket)
 			mux.HandleFunc("POST /api/tickets/{id}/handoff", a.fileHandoff)
 			if a.codex.cli.Binary != "" {
 				mux.HandleFunc("POST /api/tickets/{id}/edit", a.selectLinkedEdit)
@@ -265,6 +267,8 @@ func (a *app) handler(authority string) http.Handler {
 			}
 		}
 		mux.HandleFunc("POST /api/workspace/items/{id}/review", a.projectReview)
+		mux.HandleFunc("POST /api/workspace/items/{id}/briefs", a.goalBriefs)
+		mux.HandleFunc("POST /api/workspace/items/{id}/brief-review", a.goalReview)
 		mux.HandleFunc("GET /api/state", a.state)
 		mux.HandleFunc("POST /api/tickets", a.create)
 		mux.HandleFunc("POST /api/tickets/{id}/preview", a.preview)

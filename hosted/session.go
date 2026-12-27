@@ -5,10 +5,12 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"net/http"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/workngn/workngn-next/internal/hosted"
 )
@@ -78,6 +80,10 @@ func (i Issuer) issue(ctx context.Context, proof, csrf string) (*http.Cookie, er
 func (i Issuer) issueSubject(ctx context.Context, subject Subject, csrf string) (*http.Cookie, error) {
 	cookie := sessionCookie(cookieName, nonce(), 3600)
 	if _, err := i.DB.Exec(ctx, "SELECT hosted.issue($1,$2,$3)", subject.Issuer, subject.ID, reference(cookie.Value, csrf).ref); err != nil {
+		var failure *pgconn.PgError
+		if errors.As(err, &failure) && failure.Code == "P1003" {
+			return nil, hosted.ErrDenied
+		}
 		return nil, hosted.ErrUnavailable
 	}
 	return cookie, nil

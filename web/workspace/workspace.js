@@ -1,3 +1,6 @@
+import { setupReadPosition } from "./channel-read.js";
+import { setupLocalTeam } from "./team-setup.js";
+import { setupGoalJobs } from "./goal-jobs.js";
 import { setupPlans } from "./plans.js";
 import { setupTicketHistory } from "./ticket-history.js";
 import { setupReviews } from "./reviews.js";
@@ -28,6 +31,7 @@ let board = false;
 // A native mode switch replaces this WebView. Return only a warning flag,
 // including drafts in other channels, never their contents.
 if (desktopHandlers()) {
+  setupLocalTeam(modal, drawer, desktopHandlers().team);
   window.workngnHasDrafts = () => hasDrafts({
     drafts, busy, pending: taskPending(), results: state?.taskResults,
     editing: $("dialog[open]"), assignment: $(".agent-assignment select")?.value,
@@ -82,6 +86,8 @@ const context = {
 const messageSearch = setupMessageSearch(view, context);
 const filters = setupTriage(view, context, ticketResults);
 setupPlans({ view, modal, context, error });
+setupReadPosition({ view, request, render, error });
+setupGoalJobs({ view, modal, context, exchange, error });
 setupChecklists({ view, modal, context, request, error });
 setupTicketHistory(view, context);
 setupReviews({ view, modal, context, error, drafts });
@@ -132,7 +138,7 @@ function render(live = false, entering = false) {
     heading = root ? "Thread" : "#" + channel.name;
     const target = layout && state.messages.find(m => m.id === layout && m.channelID === channel.id &&
       ((m.parentID || "") === (root?.id || "") || (via === "review" && m === root)));
-    body = conversation(state, channel, root, drafts.get(root?.id || channel.id), target, via === "review" || via === "source");
+    body = conversation(state, channel, root, drafts.get(root?.id || channel.id), target, via === "review" || via === "source" || via === "new");
   } else if (current && page === "search") {
     heading = "Search";
     body = messageSearch(state, current);
@@ -144,7 +150,7 @@ function render(live = false, entering = false) {
     heading = item.id;
     const history = live && view.querySelector(".ticket-history");
     const before = history && history.dataset.ticket === id ? Number(history.dataset.before) : 0;
-    body = details(state, project, item, board, before);
+    body = details(state, project, item, board, before, layout === "task" && via === "goal");
   } else {
     heading = "Page unavailable";
     body = html`<div class="empty"><p>This page isn’t in the current workspace.</p><a href="#start">Open workspace</a></div>`;
@@ -153,11 +159,15 @@ function render(live = false, entering = false) {
   document.title = heading + " · Workngn";
   // A status poll should leave the stop button and review in reach.
   const sameTask = item && view.querySelector(".task")?.dataset.item === item.id;
-  const scroll = sameTask ? view.scrollTop : 0;
+  const sameGoals = page === "project" && layout === "goals" && view.querySelector(".goals") && !entering;
+  const scroll = sameTask || sameGoals ? view.scrollTop : 0;
   const stopFocused = sameTask && document.activeElement.dataset.task === "cancel";
   if (!live || !updateHistory(view, body)) view.innerHTML = body || "";
   view.scrollTop = scroll;
   if (stopFocused) ($('[data-task="cancel"]') || $("#task-title"))?.focus();
+  if (entering && page === "project" && layout === "goals" && /^WNG-[1-9][0-9]*$/.test(via)) {
+    view.querySelector('[data-subtask="' + via + '"] a')?.focus();
+  }
   if (entering && item && ["task", "handoff", "check", "review"].includes(layout)) {
     const target = document.getElementById(layout + "-title");
     if (target) {

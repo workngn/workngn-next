@@ -275,7 +275,7 @@ func (a *app) preview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.codex.pending = nil
-	if !a.allowRequest(w) {
+	if !a.allowRequest(w) || !a.checkLinkedEdit(w, t, nil) {
 		return
 	}
 	if !a.codex.unchanged() {
@@ -362,7 +362,7 @@ func (a *app) runCodex(w http.ResponseWriter, r *http.Request, i int, t ticket, 
 	if t.Edit {
 		t.Log = "Waiting for Codex to propose a source edit."
 	}
-	if !a.replace(w, i, t) {
+	if !a.checkLinkedEdit(w, t, func() bool { return a.replace(w, i, t) }) {
 		a.mu.Lock()
 		a.codex.active = nil
 		a.mu.Unlock()

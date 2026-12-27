@@ -150,6 +150,10 @@ func TestIndependentClusterRecovery(t *testing.T) {
 		checkOutcome(t, err, nil)
 		_, err = store.PreviewInvite(ctx, invitee, space, pending)
 		checkOutcome(t, err, nil)
+		closed := signedIn(t, Issuer{DB: pool(t, dir, "staging", "auth"), Verify: fixtureVerify}, "third")
+		review, err := store.PrepareClosure(ctx, closed)
+		checkOutcome(t, err, nil)
+		checkOutcome(t, store.CloseAccount(ctx, closed, review.Confirmation), nil)
 		start := time.Now()
 		tool(t, "pg_dump", "-h", dir, "-U", "migrator", "-Fc", "--exclude-table-data=hosted.sessions", "--exclude-table-data=hosted.memberships", "--exclude-table-data=hosted.invitations", "--exclude-table-data=hosted.invite_requests", "-f", archive, "staging")
 		t.Logf("logical backup %s", time.Since(start))
@@ -188,6 +192,9 @@ func TestIndependentClusterRecovery(t *testing.T) {
 		_, err := store.Workspaces(ctx, previous)
 		checkOutcome(t, err, hosted.ErrDenied)
 	}
+	issuer := Issuer{DB: pool(t, dir, "staging", "auth"), Verify: fixtureVerify}
+	_, _, denied := issuer.SignIn(ctx, "third")
+	checkOutcome(t, denied, hosted.ErrDenied)
 	fresh := recoverySessions(t, dir)
 	owner, removed, reader, invitee := fresh[0], fresh[1], fresh[2], fresh[3]
 	target := hosted.Target{WorkspaceID: space, TicketID: ticket.ID}
