@@ -74,7 +74,7 @@ func TestIndependentClusterRecovery(t *testing.T) {
 	// closed and its data directory removed before the destination starts.
 	if !t.Run("source", func(t *testing.T) {
 		ctx := t.Context()
-		dir, admin, _, runtime := stagingDB(t)
+		dir, admin, config, runtime := stagingDB(t)
 		sourceID = clusterIdentifier(t, admin)
 		old = recoverySessions(t, dir)
 		owner, writer, reader, invitee := old[0], old[1], old[2], old[3]
@@ -82,6 +82,7 @@ func TestIndependentClusterRecovery(t *testing.T) {
 		var err error
 		space, err = store.CreateWorkspace(ctx, owner, "Book club")
 		checkOutcome(t, err, nil)
+		configurePlan(t, config, space, "Example", 3)
 		for id, session := range map[string]Session{"second": writer, "reader": reader} {
 			invite, err := store.Invite(ctx, owner, space, Subject{"test.provider", id}, hosted.Member)
 			checkOutcome(t, err, nil)
@@ -142,6 +143,8 @@ func TestIndependentClusterRecovery(t *testing.T) {
 	target := hosted.Target{WorkspaceID: space, TicketID: ticket.ID}
 	deny := func(session Session) {
 		t.Helper()
+		_, err := store.Usage(ctx, session, space)
+		checkOutcome(t, err, hosted.ErrDenied)
 		spaces, err := store.Workspaces(ctx, session)
 		if err != nil || len(spaces) > 0 {
 			t.Fatal("unexpected workspace discovery", err)
@@ -175,9 +178,15 @@ func TestIndependentClusterRecovery(t *testing.T) {
 	checkOutcome(t, reconcileFixture(ctx, db, space, roster), nil)
 	reconciled := time.Now()
 
+	usage, err := store.Usage(ctx, owner, space)
+	if err != nil || usage.SeatLimit == nil || *usage.SeatLimit != 3 || usage.Plan != "Example" || usage.ActiveSeats != 2 || usage.Channels != 1 || usage.Messages != 1 || usage.Replies != 1 || usage.Tickets != 1 {
+		t.Fatal("usage did not match the restored records and current roster", err)
+	}
+	_, err = store.Usage(ctx, reader, space)
+	checkOutcome(t, err, hosted.ErrDenied)
 	deny(removed)
 	deny(invitee)
-	_, err := store.PreviewInvite(ctx, invitee, space, pending)
+	_, err = store.PreviewInvite(ctx, invitee, space, pending)
 	checkOutcome(t, err, hosted.ErrDenied)
 	checkOutcome(t, store.AcceptInvite(ctx, invitee, space, pending), hosted.ErrDenied)
 	for _, session := range old {
