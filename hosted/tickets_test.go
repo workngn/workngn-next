@@ -25,6 +25,9 @@ func TestPostgres(t *testing.T) {
  INSERT INTO hosted.users VALUES ('alice'), ('bob'), ('retired');
  INSERT INTO hosted.workspaces VALUES ('a'), ('b');
  INSERT INTO hosted.memberships VALUES ('a','alice','member',true),('b','bob','owner',true),('a','retired','member',true);
+ INSERT INTO hosted.identities VALUES ('test.provider','former','retired');
+ INSERT INTO hosted.invitations (workspace_id,id,issuer,subject,role,invited_by)
+ VALUES ('b','before-backup','test.provider','former','member','bob');
  INSERT INTO hosted.sessions VALUES ('prior','alice',now()+interval '1 hour',true);
  `)
 	a := hosted.Target{WorkspaceID: "a", TicketID: "WNG-1"}
@@ -32,8 +35,8 @@ func TestPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	dump := filepath.Join(dir, "private.dump")
-	tool(t, "pg_dump", "-h", dir, "-U", "fixture", "-Fc", "--exclude-table-data=hosted.sessions", "--exclude-table-data=hosted.memberships", "-f", dump, "staging")
-	executeSQL(t, original, "UPDATE hosted.memberships SET active=false WHERE user_id='retired'")
+	tool(t, "pg_dump", "-h", dir, "-U", "fixture", "-Fc", "--exclude-table-data=hosted.sessions", "--exclude-table-data=hosted.memberships", "--exclude-table-data=hosted.invitations", "-f", dump, "staging")
+	executeSQL(t, original, "UPDATE hosted.memberships SET active=false WHERE user_id='retired'; UPDATE hosted.invitations SET status='revoked'")
 	t.Run("staging", func(t *testing.T) { exercise(t, original, runtime) })
 	executeSQL(t, admin, "CREATE DATABASE restored OWNER migrator")
 	tool(t, "pg_restore", "-h", dir, "-U", "migrator", "--exit-on-error", "-d", "restored", dump)
@@ -52,6 +55,9 @@ func TestPostgres(t *testing.T) {
 	executeSQL(t, restored, `INSERT INTO hosted.sessions VALUES ('reverified','retired',now()+interval '1 hour',true)`)
 	if _, err := (Store{DB: app}).Read(t.Context(), Session{"reverified"}, a); err != hosted.ErrDenied {
 		t.Fatal("revoked membership returned after reconciliation", err)
+	}
+	if err := (Store{DB: app}).AcceptInvite(t.Context(), Session{"reverified"}, "b", "before-backup"); err != hosted.ErrDenied {
+		t.Fatal("invitation revived during recovery", err)
 	}
 	t.Run("restored", func(t *testing.T) { exercise(t, restored, app) })
 }

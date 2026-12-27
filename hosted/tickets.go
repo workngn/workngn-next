@@ -19,14 +19,18 @@ var firstMigration string
 //go:embed migrations/002_runtime.sql
 var runtimeMigration string
 
+//go:embed migrations/003_invitations.sql
+var invitationMigration string
+
 // Migrate initializes an empty staging database once. Never run at request time.
 func Migrate(ctx context.Context, db *pgxpool.Pool) error {
 	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, firstMigration); err != nil {
-			return err
+		for _, sql := range []string{firstMigration, runtimeMigration, invitationMigration} {
+			if _, err := tx.Exec(ctx, sql); err != nil {
+				return err
+			}
 		}
-		_, err := tx.Exec(ctx, runtimeMigration)
-		return err
+		return nil
 	})
 }
 

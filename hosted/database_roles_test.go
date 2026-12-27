@@ -36,6 +36,9 @@ func TestRestrictedRole(t *testing.T) {
 	for _, query := range []string{
 		"SELECT * FROM hosted.sessions",
 		"SELECT * FROM hosted.memberships",
+		"SELECT * FROM hosted.invitations",
+		"UPDATE hosted.invitations SET status='pending'",
+		"SELECT hosted.lock_owner('a')",
 		"UPDATE hosted.memberships SET role='owner'",
 		"UPDATE hosted.sessions SET active=true",
 		"UPDATE hosted.tickets SET workspace_id='a'",

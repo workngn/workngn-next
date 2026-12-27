@@ -1,8 +1,9 @@
 package hosteddb
 
 import (
-	"github.com/workngn/workngn-next/internal/hosted"
 	"testing"
+
+	"github.com/workngn/workngn-next/internal/hosted"
 )
 
 func TestOnboard(t *testing.T) {
@@ -10,20 +11,8 @@ func TestOnboard(t *testing.T) {
 	dir, _, admin, runtime := stagingDB(t)
 	identity := Issuer{DB: pool(t, dir, "staging", "auth"), Verify: fixtureVerify}
 	store := Store{DB: runtime}
-	login := func(proof string) Session {
-		t.Helper()
-		cookie, csrf, err := identity.SignIn(ctx, proof)
-		if err != nil {
-			t.Fatal(err)
-		}
-		session, err := (Gate{Host: "staging.invalid"}).Resolve(protectedRequest(t, cookie, csrf))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return session
-	}
-	first := login("first")
-	second := login("second")
+	first := signedIn(t, identity, "first")
+	second := signedIn(t, identity, "second")
 	if _, err := store.CreateWorkspace(ctx, first, "   "); err != hosted.ErrDenied {
 		t.Fatal("empty name")
 	}
