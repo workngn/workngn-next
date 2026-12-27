@@ -38,6 +38,115 @@ async function usage(page, seats, counts) {
   await expect(summary).toBeHidden();
 }
 
+async function setName(page, name) {
+  await fill(page, "Save name", {name});
+  await by(page, "Save name").press("Enter");
+  await expect(page.locator("#status")).toContainText("Display name saved");
+}
+
+async function displayNames(owner, member) {
+  const shared = "Avery <img src=x>";
+  await click(owner, "People");
+  await setName(owner, shared);
+  await click(member, "People");
+  await expect(by(member, "Create invitation")).toHaveCount(0);
+  await expect(by(member, "Review removal")).toHaveCount(0);
+  await expect(by(member, "View usage")).toHaveCount(0);
+  await expect(member.locator("#roster")).toContainText(shared);
+  await expect(member.locator("img")).toHaveCount(0);
+  await setName(member, shared);
+  if (process.env.TEAM_SCREENSHOTS) await member.screenshot({path:process.env.TEAM_SCREENSHOTS + "/names-390.png"});
+  const names = await member.locator("#roster li strong").allTextContents();
+  expect(names).toHaveLength(2);
+  expect(names.every(label => label.includes(shared))).toBeTruthy();
+  expect(new Set(names).size).toBe(2);
+  await click(owner, "# planning");
+  await expect(owner.locator(".reply strong")).toContainText(shared);
+  await expect(owner.locator("#messages img")).toHaveCount(0);
+  const another = await open(member.context().browser(), "second", 960);
+  try {
+    await another.getByRole("button", {name:/Design studio.*member/}).click();
+    await click(another, "People");
+    await fill(another, "Save name", {name:"Drew"});
+    await setName(member, "Sam");
+    await click(another, "Save name");
+    await expect(another.locator("#error")).toContainText("name changed");
+    await expect(another.locator("input[name=name]")).toHaveValue("Drew");
+    await expect(another.locator("#roster")).toContainText("Sam");
+    await click(another, "Sign out");
+  } finally { await another.close(); }
+  await expect(owner.locator(".reply strong")).toContainText("Sam", {timeout:9500});
+  await click(owner, "People");
+  await setName(owner, "");
+  await setName(owner, "Robin");
+  await member.getByLabel("Switch channel").selectOption({label:"# planning"});
+  await expect(member.locator(".message > strong")).toContainText("Robin");
+  await expect(member.locator("#composer textarea")).toHaveValue("Draft");
+  await click(owner, "# planning");
+}
+
+async function triage(owner, member) {
+  const pick = (p, field, value) => p.locator(".triage select[name=" + field + "]").selectOption(value);
+  await click(member, "Reload ticket");
+  await click(member, "Update details");
+  await pick(member, "status", "in_progress");
+  await pick(member, "priority", "urgent");
+  await click(owner, "Update details");
+  await pick(owner, "status", "review");
+  await pick(owner, "priority", "high");
+  const select = owner.locator(".triage select[name=assigneeID]");
+  const teammate = await select.locator("option").filter({ hasText: /Sam/ }).getAttribute("value");
+  await select.selectOption(teammate);
+  await click(owner, "Save details");
+  await expect(owner.locator(".ticket-facts")).toContainText("High");
+  await click(member, "Save details");
+  await expect(member.locator("#error")).toContainText("ticket changed");
+  await expect(member.locator(".ticket-facts")).toContainText("High");
+  await expect(member.locator(".triage select[name=priority]")).toHaveValue("urgent");
+  await expect(member.locator(".triage select[name=status]")).toHaveValue("in_progress");
+  await pick(member, "assigneeID", teammate);
+  await click(member, "Save reviewed details");
+  await expect(member.locator(".ticket-facts")).toContainText("Urgent");
+  await expect(member.locator(".ticket-facts")).toContainText("You");
+  const activity = member.locator(".ticket-activity");
+  await expect(activity).toContainText("High → Urgent");
+  await expect(activity).not.toContainText("Approved");
+  await expect(activity).not.toContainText("test.provider");
+  await click(owner, "Reload ticket");
+  await expect(owner.locator(".ticket-activity")).toContainText("High → Urgent");
+  await expect(owner.locator(".ticket-activity")).toContainText("Sam");
+  await expect(member.locator(".ticket-facts dd").last()).toHaveText("You");
+  for (const p of [owner, member]) {
+    if (process.env.TEAM_SCREENSHOTS) await p.screenshot({path:process.env.TEAM_SCREENSHOTS + "/activity-" + p.viewportSize().width + ".png"});
+    await click(p, "All tickets");
+    const filter = (name, value) => p.locator(".ticket-filters select[name=" + name + "]").selectOption(value);
+    await filter("status", "in_progress");
+    await filter("priority", "urgent");
+    await filter("assigneeID", teammate);
+    await expect(p.locator(".choice")).toHaveCount(1);
+    await expect(p.locator(".choice")).toContainText("Approved after review");
+    await filter("priority", "low");
+    await expect(p.locator(".choice")).toHaveCount(0);
+    await by(p, "Clear filters").press("Enter");
+    await expect(p.locator(".choice")).toHaveCount(2);
+    if (process.env.TEAM_SCREENSHOTS) await p.screenshot({path:process.env.TEAM_SCREENSHOTS + "/triage-" + p.viewportSize().width + ".png"});
+    expect(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth && document.getElementById("view").scrollWidth<=document.getElementById("view").clientWidth)).toBeTruthy();
+  }
+  await owner.getByRole("button",{name:/WNG-1/}).click();
+  for (let i = 0; i < 8; i++) {
+    await click(owner, "Update details");
+    await pick(owner, "priority", i % 2 ? "urgent" : "high");
+    await click(owner, "Save details");
+  }
+  await expect(owner.locator(".ticket-activity li")).toHaveCount(10);
+  await by(owner, "Show more activity").press("Enter");
+  await expect(owner.locator(".ticket-activity li")).toHaveCount(11);
+  await expect(owner.locator(".ticket-activity li").last()).toBeFocused();
+  await member.getByRole("button",{name:/WNG-1/}).click();
+  await click(member, "Update details");
+  await pick(member, "priority", "low");
+}
+
 async function walkthrough(owner, member) {
   await fill(owner,"Create workspace",{name:"Design studio"});
   await click(owner,"Create workspace");
@@ -93,7 +202,7 @@ async function walkthrough(owner, member) {
     if (process.env.TEAM_SCREENSHOTS) await p.screenshot({path:process.env.TEAM_SCREENSHOTS + "/" + p.viewportSize().width + ".png"});
     await expect(by(p,"Tickets")).toBeVisible();
   }
-  await expect(by(member,"People")).toHaveCount(0);
+  await displayNames(owner, member);
   await expect(by(member,"View usage")).toHaveCount(0);
   await expect(by(member,"+ New channel")).toHaveCount(0);
   await expect(member.getByLabel("Switch channel")).toBeVisible();
@@ -138,6 +247,7 @@ async function walkthrough(owner, member) {
   await fill(owner,"Save reviewed changes",{body:"Approved after review"});
   await click(owner,"Save reviewed changes");
   await expect(owner.locator(".text")).toHaveText("Approved after review");
+  await triage(owner, member);
   await click(owner,"People");
   await usage(owner,"2 of 2",[1,1,1,2]);
   await fill(owner,"Review removal",recipient);
@@ -152,8 +262,13 @@ async function walkthrough(owner, member) {
   await expect(owner.locator("body")).not.toContainText("test.provider");
   await expect(member.locator("#error")).toContainText("access could not be verified",{timeout:9500});
   await expect(member.locator("body")).not.toContainText("Approved");
+  await expect(member.locator(".triage")).toHaveCount(0);
   await expect(member.locator("#choices")).toContainText("No active memberships");
   await expect(member.locator("body")).not.toContainText("Design studio");
+  await click(owner, "# planning");
+  await expect(owner.locator(".reply strong")).toHaveText("Former member");
+  await click(owner, "People");
+  await expect(owner.locator("#roster")).not.toContainText("Sam");
   await fill(owner,"Create invitation",recipient);
   await click(owner,"Create invitation");
   await expect(owner.locator("code")).toHaveCount(2);
@@ -163,12 +278,28 @@ async function walkthrough(owner, member) {
   await expect(member.locator(".panel")).toContainText("viewer");
   await click(member,"Accept invitation");
   await expect(member.locator(".reply p")).toHaveText("Yes, after review.");
+  await click(member, "People");
+  await setName(member, "Taylor");
+  await expect(by(member, "Create invitation")).toHaveCount(0);
+  await member.getByLabel("Switch channel").selectOption({label:"# planning"});
   for (const control of ["Reply","Make ticket","Send"]) await expect(by(member,control)).toHaveCount(0);
   await click(member,"Tickets");
   await expect(by(member,"Create ticket")).toHaveCount(0);
   await member.getByRole("button",{name:/Review release timing/}).click();
   await expect(member.locator("blockquote")).toHaveText("Yes, after review.");
   await expect(by(member,"Edit ticket")).toHaveCount(0);
+  await expect(by(member,"Update details")).toHaveCount(0);
+  await expect(member.locator(".ticket-activity")).toBeVisible();
+  await click(owner, "Tickets");
+  await owner.getByRole("button",{name:/WNG-1/}).click();
+  await expect(owner.locator(".ticket-facts")).toContainText("Inactive");
+  await click(owner, "Update details");
+  await owner.locator(".triage select[name=assigneeID]").selectOption("");
+  await click(owner, "Save details");
+  await expect(owner.locator(".ticket-facts")).toContainText("Unassigned");
+  await click(owner, "Update details");
+  await expect(owner.locator(".triage select[name=assigneeID] option")).toHaveCount(2);
+  await click(owner, "Cancel");
   await click(member,"Workspaces");
   await expect(member.getByRole("button",{name:/Design studio.*viewer/})).toBeVisible();
   await fill(member,"Create workspace",{name:"Private workspace"});
@@ -176,6 +307,19 @@ async function walkthrough(owner, member) {
   await by(member,"Create channel").waitFor();
   await click(member,"People");
   await usage(member,"1 of 2",[0,0,0,0]);
+  await expect(member.locator("input[name=name]")).toHaveValue("");
+  await expect(member.locator("#roster")).not.toContainText("Taylor");
+  await setName(member, "Private teammate");
+  await click(owner, "People");
+  await expect(owner.locator("#roster")).toContainText("Taylor");
+  await expect(owner.locator("#roster")).not.toContainText("Private teammate");
+  await click(member,"Tickets");
+  await expect(member.locator(".choice")).toHaveCount(0);
+  await fill(member,"Create ticket",{ticketID,body:"Private review"});
+  await click(member,"Create ticket");
+  await expect(member.locator(".ticket-facts")).toContainText("Backlog");
+  await expect(member.locator(".ticket-activity")).not.toContainText("Urgent");
+  await expect(member.locator(".text")).toHaveText("Private review");
   await click(owner,"Workspaces");
   await fill(owner,"Create workspace",{name:"Design studio"});
   await click(owner,"Create workspace");

@@ -79,7 +79,27 @@ article:focus { outline: 2px solid #de5832; background: #fff5ef }
   .panel { margin-top: 8px }
   .message button { min-height: 42px }
   nav { padding: 4px; display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 3px }
+  nav.compact { grid-template-columns: 1.45fr 1fr 1fr }
   nav button { margin: 0; text-align: center; padding-inline: 3px }
   nav select { display: block; grid-column: 1 / -1; padding: 6px 10px; color: white; background: #36373e; border-color: #545662 }
   nav .channel-link { display: none }
 }
+.ticket-filters, .ticket-facts { display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: 10px; margin: 0 }
+.ticket-filters label { min-width: 0 }
+.ticket-facts { padding: 14px; background: #f5f6f8; border-radius: 9px }
+.ticket-facts dt, .filter-summary, .ticket-activity time { font-size: 13px; color: var(--muted) }
+.ticket-facts dd { margin: 4px 0 0; font-weight: 600 }
+.filter-summary, .ticket-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center }
+.filter-summary { justify-content: space-between }
+.ticket-activity ol { list-style: none; margin: 0; padding: 0 }
+.ticket-activity li { padding: 12px 0; border-bottom: 1px solid var(--line) }
+.ticket-activity time, .ticket-activity strong { display: block }
+@media (max-width: 600px) {
+  .ticket-filters, .ticket-facts { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .ticket-filters label:last-child, .ticket-facts div:last-child { grid-column: 1 / -1 }
+  .ticket-filters select, .triage select { height: 44px; padding-inline: 6px }
+}
+#roster { list-style: none; padding: 0; margin: 0 }
+#roster li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line) }
+#roster small { text-transform: capitalize; flex: none }
+#roster strong, .message strong { unicode-bidi: isolate }

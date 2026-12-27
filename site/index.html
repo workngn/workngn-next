@@ -71,11 +71,11 @@
           </li>
           <li>
             <h3>Give the task an owner</h3>
-            <p>Choose <strong>Create ticket</strong> under the message. Set a priority and assign it to yourself or a profile you created under <strong>Agents</strong>. Assigning work never starts a run.</p>
+            <p>Choose <strong>Create ticket</strong> under the message. To add your first agent, leave the ticket unassigned and save it. On the open ticket, choose <strong>Create and assign an agent…</strong> and select a tool. Assignment never starts a run.</p>
           </li>
           <li>
             <h3>Follow the work</h3>
-            <p>Select the project and switch between <strong>List</strong> and <strong>Board</strong>. Use <strong>Search project messages</strong> or press <kbd>⌘ K</kbd> on Mac or <kbd>Ctrl K</kbd> on Linux. Search for “harvest” to reopen the reply.</p>
+            <p>Open a ticket from the <strong>Board</strong>. Under <strong>Activity</strong>, see changes to its assignment, priority and status. Use <strong>Search project messages</strong> or press <kbd>⌘ K</kbd> on Mac or <kbd>Ctrl K</kbd> on Linux to find “harvest”.</p>
           </li>
         </ol>
       </section>
@@ -84,6 +84,7 @@
           <div class="label">Agents and local tools</div>
           <h2>Choose what leaves your device.</h2>
           <p>The <a href="https://github.com/workngn/workngn-next#start-a-personal-workspace">local checklist</a> works offline in the browser and Mac app. On a ticket linked to a message, choose up to 40 messages from the thread. Workngn groups their lines into tasks and open questions without a model or charges.</p>
+          <p>Open <strong>Inbox</strong> to see which projects need a review or a reply. Select a result to open its ticket, or choose <strong>Thread</strong> for the conversation. You decide what to share.</p>
           <p>Prefer your own tool? Choose <a href="https://github.com/workngn/workngn-next/blob/main/docs/manual-handoff.md">Prepare handoff</a> on an open ticket. Review the prompt, copy it and paste an answer back yourself. Workngn labels it unverified. Anyone with local workspace access can read saved prompts and answers.</p>
           <p>The Mac app starts offline. To try a Codex text task, save drafts and choose <strong>Agents → Set up Codex</strong>.</p>
           <a class="more" href="https://github.com/workngn/workngn-next/blob/main/docs/codex.md#run-a-personal-task">Try a personal Codex task <span aria-hidden="true">↗</span></a>
@@ -110,12 +111,13 @@
             <div class="label">Mac · Git review</div>
             <h2>Hand off one file. Review the diff.</h2>
             <p>Keep your personal workspace open. In the Mac app, choose <strong>File → Open Git Checkout…</strong> and pick a trusted project with at least one commit. The source ZIP has no Git history.</p>
+            <p>In the Git window, open <strong>Project workspace</strong>. Choose <strong>Create Git review</strong> on an open project ticket to copy its title and description into a separate Git ticket. After accepting, you can share a short summary with the original thread. The diff stays out of the reply.</p>
             <a class="more" href="https://github.com/workngn/workngn-next/blob/main/desktop/macos/README.md#hand-off-one-file-to-your-own-tool">Follow the Mac handoff guide <span aria-hidden="true">↗</span></a>
           </div>
           <ol>
             <li>
               <h3>Choose a committed file</h3>
-              <p>Create a local ticket. Select <strong>Choose a tracked file…</strong> before running the demo. Check the task and committed text, then use <strong>Prepare copy…</strong> to save them in a private folder.</p>
+              <p>Open the linked Git ticket or create a new one. Select <strong>Choose a tracked file…</strong> before running the demo. Check the task and committed text, then use <strong>Prepare copy…</strong> to save them in a private folder.</p>
             </li>
             <li>
               <h3>Edit the copy in your own tool</h3>
@@ -141,7 +143,7 @@
           </div>
           <div id="codex">
             <h3>Other ways to try Git review</h3>
-            <p>Try the offline brief writer or <a href="https://github.com/workngn/workngn-next#try-a-local-review">start Git review in a browser</a>. <a href="https://github.com/workngn/workngn-next/blob/main/docs/codex.md">Codex is optional</a>. Approving a request sends the displayed task and any selected file to OpenAI. Usage or charges may apply.</p>
+            <p>Try the offline brief writer or <a href="https://github.com/workngn/workngn-next#try-a-local-review">start Git review in a browser</a>. In a connected Mac window, you can <a href="https://github.com/workngn/workngn-next/blob/main/docs/codex.md#start-from-a-project-ticket">switch a linked ticket to Codex</a> before work starts. Approving a request sends the displayed task and file to OpenAI. Each revision needs new approval. Usage or charges may apply.</p>
           </div>
         </div>
       </section>
@@ -189,6 +191,12 @@
           <a class="more" href="https://github.com/workngn/workngn-next/blob/main/docs/roadmap.md">View the roadmap <span aria-hidden="true">↗</span></a>
         </div>
         <dl>
+          <dt><a href="#workflow">First assignment and ticket activity</a></dt>
+          <dd>Create your first agent on an unassigned personal ticket. Follow changes to ownership, priority and status. Existing tickets record changes from this update onward.</dd>
+          <dt><a href="#agents">Inbox across projects</a></dt>
+          <dd>Find results to review, stopped tasks and accepted work awaiting a reply. Running tasks appear in their own group.</dd>
+          <dt><a href="https://github.com/workngn/workngn-next/blob/main/desktop/macos/README.md#link-a-project-ticket-to-git">Linked Git reviews ↗</a></dt>
+          <dd>Move between a project ticket, its latest Git review and the original conversation. Sharing a local decision and publishing on GitHub are separate choices.</dd>
           <dt><a href="#review">Mac Git handoff and review</a></dt>
           <dd>Open a checkout beside personal projects, review a one-file change and reopen an accepted handoff to read a saved GitHub result.</dd>
           <dt><a href="https://github.com/workngn/workngn-next/blob/main/desktop/macos/README.md#back-up-your-personal-workspace">Mac backup and verification ↗</a></dt>

@@ -1,0 +1,27 @@
+#nav .inbox-count { margin-left: auto; background: #ffcfba; color: #68240d; font-weight: 650; font-size: 12px; border-radius: 12px; padding: 1px 7px }
+.inbox { max-width: 980px; margin: auto; padding: 24px var(--pad) 56px }
+.inbox nav, .inbox nav a, .inbox li, .inbox-item, .inbox-thread { display: flex; align-items: center }
+.inbox nav { gap: 8px; margin-bottom: 24px; flex-wrap: wrap }
+.inbox nav a { font-size: 14px; padding: 8px 12px; border-radius: 9px; gap: 8px; border: 1px solid var(--border) }
+.inbox nav a:hover, .inbox li:hover { background: #f7f8fa }
+.inbox nav a[aria-current] { background: #24262b; color: white; border-color: #24262b }
+.inbox nav span { opacity: .8; font-size: 13px }
+.inbox h2 { font-size: 17px; margin: 28px 0 8px; letter-spacing: -.02em }
+.inbox h2 span { color: var(--muted); margin-left: 4px; font-size: 14px; font-weight: 450 }
+.inbox ul { padding: 0; list-style: none; border-block-start: 1px solid var(--border) }
+.inbox li { border-block-end: 1px solid var(--border); gap: 8px }
+.inbox-item { min-width: 0; flex: 1; gap: 14px; padding: 14px 2px }
+.inbox-item strong { display: block; font-size: 16px; font-weight: 600; margin: 2px 0 }
+.inbox-item small, .inbox-thread { color: var(--muted); font-size: 13px }
+.inbox-thread { padding: 12px 4px; gap: 6px }
+.inbox-thread:hover, .inbox-item:hover strong { text-decoration: underline }
+.inbox-icon { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: 10px; background: #ffede4; color: #a33a15 }
+.inbox-stopped .inbox-icon { background: #ffebea; color: #aa241a }
+.inbox-reply .inbox-icon { background: #e2f6ed; color: #126045 }
+.inbox-running .inbox-icon { background: #e7edfd; color: #2e50a4 }
+@media (max-width: 580px) {
+  .inbox nav a { min-height: 44px; padding: 6px 9px }
+  .inbox-item { gap: 10px }
+  .inbox li { flex-wrap: wrap; gap: 0 }
+  .inbox-thread { margin: -10px 0 6px 46px; flex-basis: 100%; padding-left: 0 }
+}

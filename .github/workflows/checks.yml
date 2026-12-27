@@ -70,6 +70,8 @@ jobs:
       - name: Verify linked reviews, private handoffs and simulated Codex edits
         if: runner.os == 'macOS'
         run: |
+          node tools/personal-journey.cjs "$RUNNER_TEMP/workngn"
+          node tools/review-inbox.cjs
           node tools/linked-reviews.cjs
           node tools/file-handoff.cjs
           node tools/git-codex.cjs
