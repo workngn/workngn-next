@@ -22,6 +22,26 @@ struct OriginTests {
             let line = launchLine(pipe.fileHandleForReading)
             precondition(line == (value.hasSuffix("\n") && value.count <= 65 ? String(value.dropLast()) : nil))
         }
-        print("Loopback and launch pipe tests passed")
+        let read: [String: Any] = ["workspaceID": "", "path": "/api/workspace", "body": NSNull()]
+        precondition(OwnerRequest(read) != nil)
+        var change = ["workspaceID": "sample", "body": "{}"]
+        for path in ["/api/codex/check", "/api/workspace/messages", "/api/workspace/agents/A-23",
+                     "/api/workspace/items/WNG-1/codex", "/api/workspace/items/WNG-2/checklist"] {
+            change["path"] = path
+            precondition(OwnerRequest(change) != nil)
+        }
+        for path in ["/api/codex/unlock", "/api/workspace", "/api/workspace/", "/api/workspace?changes",
+                     "/api/workspace/items/WNG-1/codex?x", "/api/workspace/agents/A-01", "//example.invalid",
+                     "/api/workspace/../codex/login", "/api/workspace/items/WNG-1\n", "file:///tmp/local"] {
+            change["path"] = path
+            precondition(OwnerRequest(change) == nil)
+        }
+        change["path"] = "/api/workspace/items"
+        change["workspaceID"] = ""
+        precondition(OwnerRequest(change) == nil)
+        change["workspaceID"] = "sample"
+        change["body"] = String(repeating: " ", count: 256 * 1024) + "{}"
+        precondition(OwnerRequest(change) == nil)
+        print("Loopback, launch pipe and owner request tests passed")
     }
 }

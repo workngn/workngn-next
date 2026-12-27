@@ -1,6 +1,6 @@
 # Workngn Next for macOS
 
-This local preview opens the personal workspace in a native window. Use it to keep projects, conversations, tickets and agent profiles on one Mac. Assigning work to an agent does not make a provider request. Git checkout review and provider sign-in remain separate command-line workflows.
+This local preview opens the personal workspace in a native window. Use it to keep projects, conversations, tickets and agent profiles on one Mac. Assigning work to an agent does not make a provider request. Git checkout review remains a separate command-line workflow.
 
 ## Build locally
 
@@ -22,11 +22,21 @@ The script builds for this Mac's architecture and refuses to overwrite an existi
 
 ## Use the app
 
-Double-click **Workngn Next**. No account, terminal, development tools, Git checkout or internet connection is required at runtime. Open a project, post a message and create a ticket from it. Use **Agents** to set up a local profile. Quit with Command-Q or close the window.
+Double-click **Workngn Next**. The default offline mode works without an account, terminal, development tools, Git checkout or internet connection. Open a project, post a message and create a ticket from it. Use **Agents** to set up a local profile. Quit with Command-Q or close the window.
 
 The app shares `~/Library/Application Support/workngn-next/personal` with the personal workspace server. Stop other copies before opening the app. If another copy owns the folder, close it and select **Try again**. The app keeps the data folder when you quit or replace the bundle. Back up the folder with the app closed before changing builds.
 
 Each launch starts the bundled helper on a fresh loopback port and obtains its address through a private pipe. WKWebView uses an ephemeral browser store. Main-frame navigation is limited to that local root and its fragment routes. Closing the app closes the server's input pipe, including when the parent process crashes. This is a single-user workspace. Local processes running as your user are trusted.
+
+## Optional Codex text tasks
+
+1. Save or copy your drafts. In **Agents**, choose **Set up Codex**, or use **Workngn Next → Codex…**. Cancel keeps your current window and drafts. Switching modes restarts the local server and discards unsent work.
+2. Select the CLI from the ChatGPT app or use **Choose another…**. Check the resolved path before you trust the executable. It runs with your Mac account permissions. Use a supported installation you control.
+3. If prompted, choose whether to open the browser to sign in with ChatGPT. Workngn uses a separate profile at `~/Library/Application Support/workngn-next/mac-codex`. Connecting checks the account. It sends no task.
+4. Assign a ticket to a Codex agent, preview the request and approve only the text you want to send. A run may use your plan allowance or incur charges. Stopping cannot undo usage or charges.
+5. Use **Manage Codex** to disconnect. Quitting also ends this connection. Reopening starts offline. Disconnecting leaves the dedicated CLI sign-in on disk.
+
+The native process keeps a temporary owner key in memory and supplies it to the helper through its private input pipe. The app checks the active window, server origin and permitted operation before forwarding a request. The page receives the response without the owner key.
 
 ## Run the macOS CI checks locally
 
@@ -42,4 +52,4 @@ The macOS job runs this check on pull requests and pushes to main. It tests URL 
 desktop/macos/test.sh
 ```
 
-Run this in a signed-in macOS desktop session. The tests check launch messages and URL restrictions, build and verify the app, then compile a separate test entry point and bundle identifier with disposable data. The invisible test window opens the real embedded page, saves a sample project, checks route restrictions, quits and reopens. The test also checks a busy workspace, retries after lock release and kills the test app before reopening the saved project. A `Killed: 9` diagnostic at the simulated crash is expected. The final line should be `Passed recover`.
+Run this in a signed-in macOS desktop session. The tests check launch messages and URL restrictions, build and verify the app, then compile a separate test entry point and bundle identifier with disposable data. The invisible test window opens the real embedded page, saves a sample project, checks route restrictions, quits and reopens. The test also checks a busy workspace, retries after lock release and kills the test app before reopening the saved project. A `Killed: 9` diagnostic at the simulated crash is expected. The test also cancels native setup with an unsent draft, then uses the simulated CLI to connect, run an approved sample task, check isolation and disconnect. The final line should be `Passed owner`.
