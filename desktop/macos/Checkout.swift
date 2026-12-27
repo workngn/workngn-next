@@ -65,7 +65,9 @@ final class Checkout: NSObject, NSWindowDelegate, WKNavigationDelegate {
         process.currentDirectoryURL = Bundle.main.bundleURL
         let output = Pipe()
         process.standardInput = control
-        process.standardOutput = output
+        let pair = restored ? nil : DraftChannel.pair()
+        if let pair { process.standardOutput = pair.1 }
+        else { process.standardOutput = output }
         process.standardError = FileHandle.nullDevice
         process.terminationHandler = { [weak self] _ in
             DispatchQueue.main.async {
@@ -79,13 +81,18 @@ final class Checkout: NSObject, NSWindowDelegate, WKNavigationDelegate {
             fail("The local helper could not start. Check the app bundle.")
             return
         }
+        try? pair?.1.close()
         do { try connect() } catch {
             fail("Couldn’t open a private connection. Close this window and reopen the checkout.")
             return
         }
+        let channel = pair?.0
         DispatchQueue.global().async { [self] in
-            let line = launchLine(output.fileHandleForReading)
-            DispatchQueue.main.async { [weak self] in self?.open(line) }
+            let (line, allowed) = channel?.handshake() ?? (launchLine(output.fileHandleForReading), false)
+            DispatchQueue.main.async { [weak self] in
+                if allowed { self?.draft?.channel = channel }
+                self?.open(line)
+            }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in
             guard let self, !self.stopped, self.origin == nil else { return }

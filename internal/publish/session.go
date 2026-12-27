@@ -118,7 +118,7 @@ func serveSession(ctx context.Context, conn net.Conn, trust func(Owner) bool) er
 		return errStore
 	}
 	p, err := c.Publisher.run(ctx, c.accepted, nil, c.recheck)
-	if err != nil || !sha256Hex(p.Scope) || !printable(p) {
+	if err != nil || p.Coordinated || !sha256Hex(p.Scope) || !printable(p) {
 		return errStore
 	}
 	review := offer{rand.Text(), p, time.Now().UTC().Add(2 * time.Minute)}
@@ -174,6 +174,9 @@ func trustedExecutable(info os.FileInfo) bool {
 // must independently validate the selected CLI signature and show every field
 // in the preview before returning an explicit decision.
 func (o Owner) DesktopDraft(ctx context.Context, dir *os.File, state os.FileInfo, confirm func(context.Context, Preview) bool) (Receipt, error) {
+	if !TrustedWorkspace() {
+		return Receipt{}, errConfig
+	}
 	exe, err := os.Executable()
 	if err != nil || filepath.Base(exe) != "workngn" || filepath.Base(filepath.Dir(exe)) != "Helpers" || filepath.Base(filepath.Dir(filepath.Dir(exe))) != "Contents" || !trustedDesktop(o) {
 		return Receipt{}, errConfig
@@ -256,7 +259,7 @@ func (o Owner) session(ctx context.Context, dir *os.File, state os.FileInfo, con
 		return Receipt{}, errStore
 	}
 	p := review.Preview
-	if review.Nonce == "" || !review.Expires.After(time.Now()) || !sha256Hex(p.Scope) || p.Repository != c.Repository || p.Base != c.Base || p.BaseSHA != c.accepted.Base || p.Commit != c.Commit || p.Head != "workngn/"+c.TicketID+"-"+c.Commit || p.Patch != c.accepted.Patch || !printable(p) || review.Expires.After(time.Now().Add(2*time.Minute)) || c.recheck(ctx) != nil {
+	if review.Nonce == "" || !review.Expires.After(time.Now()) || p.Coordinated || !sha256Hex(p.Scope) || p.Repository != c.Repository || p.Base != c.Base || p.BaseSHA != c.accepted.Base || p.Commit != c.Commit || p.Head != "workngn/"+c.TicketID+"-"+c.Commit || p.Patch != c.accepted.Patch || !printable(p) || review.Expires.After(time.Now().Add(2*time.Minute)) || c.recheck(ctx) != nil {
 		return Receipt{}, errStore
 	}
 	approved, done := context.WithDeadline(ctx, review.Expires)

@@ -1,8 +1,22 @@
 # Mac draft session boundary
 
-This is an internal protocol under test. There is no workspace route, web approval or user-facing command to start this session. The Mac window still offers a [read-only preview](../../desktop/macos/README.md#preview-a-github-draft). Creating or refreshing a real draft requires the [separate terminal workflow](../../cmd/workngn-publish/README.md).
+In-app publication is disabled in all current builds. The private session has no HTTP route or WebKit approval message. Standalone invocation of `desktop-session` is denied. The Mac window still offers a [read-only preview](../../desktop/macos/README.md#preview-a-github-draft). Creating or refreshing a real draft requires the [separate terminal workflow](../../cmd/workngn-publish/README.md).
+
+## Signing gate
+
+`WORKNGN_DRAFT_VERIFY=1 desktop/macos/test.sh --headless` builds both Mac helpers with cgo and the Security framework. This setting compiles the verifier. It cannot enable publication on its own. The default build omits the verifier and always denies the session. Both builds are signed ad hoc by the development script.
+
+The checked-in `draftSigningTeam` constant is empty. There is no approved Team ID, production Developer ID package or evidence yet of a passing signed chain. An approved release would need all three signed executables under one pinned team and a test of that actual package. The verifier checks each immediate running parent and child, the exact sibling paths, Apple Developer ID certificate requirements and these identifiers.
+
+- `Contents/MacOS/Workngn` uses `ai.workngn.next.preview`.
+- `Contents/Helpers/workngn` uses `ai.workngn.next.preview.workspace`.
+- `Contents/Helpers/workngn-publish` uses `ai.workngn.next.preview.publisher`.
+
+Do not use a runtime setting, test account or ad hoc signature as a trust anchor. The test-only identity checks use synthetic processes. They cannot show whether a production package or live GitHub access will work.
 
 ## Authority and locks
+
+An inherited duplex launch socket carries the usual URL line followed by an offline or owner indication. A signed checkout server can inspect eligibility and reserve the saved ticket. It uses the existing private Mac owner capability on this socket only. The server never sends that capability to the publisher. A native confirmation binds a fresh challenge to the full disclosure digest. The app compares the fresh disclosure byte for byte with the earlier preview, keeps Cancel as the default and requires an explicit decision. Coordinated Codex edits cannot enter a writable session. A disconnect during review cancels the request.
 
 Only a trusted native owner callback may supply a GitHub repository, branch, signed CLI selection and private profile directory. The server checks the desktop owner capability and workspace ID and looks up the exact accepted ticket and SHA. It supplies the checkout, data directory and system Git. Nothing forwards the owner capability or credentials to the publisher. The native caller must validate the CLI signature and obtain permission before a remote read. No sign-in or account discovery belongs in this protocol.
 
@@ -23,4 +37,4 @@ GitHub operations are not transactional. A branch or draft may already exist aft
 
 ## Verification
 
-`go test -race -run '^TestDesktop' . ./internal/publish` exercises workspace reservation and a test-only child process. Its Git wrapper forces the file protocol and its GitHub fixture uses disposable files. Tests cover refusal, replay, stale snapshots and visibility, lock replacement, orphan recovery, child exit, cancellation, retry after uncertain delivery and a durable result. They never require an account.
+`go test -race -run '^Test(Desktop|TrustedBuild|NativeDraft|DraftSocket)' . ./internal/publish` exercises workspace reservation and a test-only child process. Its Git wrapper forces the file protocol and its GitHub fixture uses disposable files. Tests cover refusal, replay, stale snapshots and visibility, lock replacement, orphan recovery, child exit, cancellation, retry after uncertain delivery and a durable result. They never require an account.

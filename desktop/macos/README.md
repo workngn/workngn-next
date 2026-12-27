@@ -75,6 +75,12 @@ For a coordinated Codex edit the sheet also shows each unchanged context file in
 
 This is a snapshot. A changed workspace, mismatched remote base, missing review branch or unavailable profile can prevent verification. Keep the original checkout and handoff folder, check access and retry while the workspace is idle. For supported tickets, close the Git window before creating a draft or refreshing a saved result with the separate command. Publishing requires another review and explicit approval.
 
+### Why publication still needs Terminal
+
+Current Mac builds have no approved Developer ID signing team for in-app publishing. The app keeps GitHub preview read-only. Use the [terminal publisher](../../cmd/workngn-publish/README.md) for supported accepted changes. Coordinated Codex edits remain preview-only everywhere.
+
+Developers can run `WORKNGN_DRAFT_VERIFY=1 desktop/macos/test.sh --headless` to compile the Mac signature verifier and check that an ad hoc launch refuses the private publishing session. This switch does not enable delivery. The [private session notes](../../internal/publish/SESSION.md) describe the missing signing evidence and simulated tests.
+
 ### Read a saved GitHub result
 
 If you [publish an accepted file handoff or refresh its result](../../cmd/workngn-publish/README.md) with the separate owner command, reopen the checkout and select that ticket in the Mac window. **GitHub · Saved result** shows the pull request address, state, check counts when available, merge commit if merged and the time of the last update. Copy the address to open it yourself. Reading this saved result uses only a local snapshot. Other browser windows cannot read the result.

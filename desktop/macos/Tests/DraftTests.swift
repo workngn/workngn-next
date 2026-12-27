@@ -73,6 +73,27 @@ struct DraftTests {
         let pid = Int32(try String(contentsOf: pidFile, encoding: .utf8))!
         for _ in 0..<100 where kill(pid, 0) == 0 { try await Task.sleep(nanoseconds: 10_000_000) }
         precondition(kill(pid, 0) == -1 && errno == ESRCH)
+        let (channel, peer) = DraftChannel.pair()!
+        try peer.write(contentsOf: Data("http://127.0.0.1:8787/\nowner\n".utf8))
+        let (_, enabled) = channel.handshake()
+        precondition(enabled)
+        func respond(_ values: [String: Any]) throws {
+            var data = try JSONSerialization.data(withJSONObject: values)
+            data.append(10)
+            try peer.write(contentsOf: data)
+        }
+        try respond(["Challenge": "one", "Disclosure": "example", "Eligible": false, "URL": ""])
+        let proposal = await channel.exchange(["Inspect": false])!
+        precondition(proposal.matches("Read-only snapshot. Close the workspace and review again before publishing.\nexample"))
+        precondition(!proposal.matches("other") && proposal.decision(false)["Approved"] as? Bool == false)
+        precondition(proposal.decision(true)["Digest"] as? String == "50d858e0985ecc7f60418aaf0cc5ab587f42c2570a884095a9e8ccacd0f6545c")
+        try respond(["Challenge": "", "Disclosure": "", "Eligible": false, "URL": "https://github.com/org/repo/pull/3"])
+        let receipt = await channel.exchange(proposal.decision(true))!
+        precondition(receipt.address("org/repo") != nil && receipt.address("other/repo") == nil)
+        channel.stop()
+        let ended = await channel.exchange(["Inspect": true])
+        precondition(ended == nil)
+        try peer.close()
         print("Read-only draft request, setup, output and cancellation checks passed")
     }
 }

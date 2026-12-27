@@ -9,6 +9,8 @@ final class DraftBridge: NSObject, WKScriptMessageHandlerWithReply {
     private var active: Task<Void, Never>?
     private var job: DraftJob?
     var origin: Origin?
+    var channel: DraftChannel?
+    private var publishing = false
 
     init(owner: Owner, window: NSWindow, home: URL, repo: URL) {
         self.owner = owner
@@ -21,6 +23,7 @@ final class DraftBridge: NSObject, WKScriptMessageHandlerWithReply {
         origin = nil
         active?.cancel()
         job?.stop()
+        if publishing { channel?.stop(); channel = nil }
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
@@ -124,7 +127,66 @@ final class DraftBridge: NSObject, WKScriptMessageHandlerWithReply {
         review.informativeText = "github.com/\(destination.repository) → \(destination.base)\n\(guidance)"
         review.accessoryView = disclosureView(output)
         review.addButton(withTitle: "Done")
-        _ = await review.beginSheetModal(for: window)
+        let channel = self.channel
+        var eligible = false
+        if let channel {
+            eligible = await owner.beginDraft(request, destination: destination, gh: gh.url,
+                                              profile: url, channel: channel, inspect: true)?.Eligible == true
+        }
+        guard current() else { return }
+        guard let channel, eligible else {
+            _ = await review.beginSheetModal(for: window)
+            return
+        }
+        review.informativeText = "github.com/\(destination.repository) → \(destination.base)\nReview again to open a draft. Git ticket changes pause during the final check."
+        review.addButton(withTitle: "Review for publication…")
+        guard await review.beginSheetModal(for: window) == .alertSecondButtonReturn,
+              await verified(), gh == DraftFile.installed(), profile == DraftFile(url, profile: true) else { return }
+
+        publishing = true
+        defer { publishing = false }
+        func exchange(_ message: String, _ action: () async -> DraftChannel.Reply?) async -> DraftChannel.Reply? {
+            let sheet = NSAlert()
+            sheet.messageText = message
+            sheet.informativeText = "Stopping disconnects publication until you reopen this checkout. Work already sent to GitHub can remain visible."
+            sheet.addButton(withTitle: "Stop")
+            sheet.beginSheetModal(for: window) { [weak self] response in
+                if response == .alertFirstButtonReturn { channel.stop(); self?.channel = nil }
+            }
+            let result = await action()
+            if window.attachedSheet === sheet.window { window.endSheet(sheet.window, returnCode: .OK) }
+            return result
+        }
+        let proposal = await exchange("Rechecking the acceptance and GitHub…") {
+            await owner.beginDraft(request, destination: destination, gh: gh.url, profile: url, channel: channel)
+        }
+        guard let proposal, !proposal.Challenge.isEmpty else {
+            await notice("Draft unavailable", "Check the ticket, profile and previous results. Reopen this checkout if the owner connection stopped.")
+            return
+        }
+        let prompt = NSAlert()
+        prompt.messageText = "Open one GitHub draft for \(request.ticketID)?"
+        prompt.informativeText = "github.com/\(destination.repository) → \(destination.base)\nCommit \(request.commit)\nThis can publish your branch and reuse a matching draft. Review all files and metadata. Approval expires in two minutes."
+        prompt.accessoryView = disclosureView(proposal.Disclosure)
+        prompt.addButton(withTitle: "Cancel")
+        prompt.addButton(withTitle: "Create or reuse draft")
+        let exact = proposal.matches(output)
+        var approved = false
+        if exact, await verified(), await prompt.beginSheetModal(for: window) == .alertSecondButtonReturn,
+           await verified(), gh == DraftFile.installed(), profile == DraftFile(url, profile: true) {
+            approved = true
+        }
+        guard current() else { channel.stop(); self.channel = nil; return }
+        let result = await exchange(approved ? "Confirming the GitHub draft…" : "Cancelling…") {
+            await channel.exchange(proposal.decision(approved))
+        }
+        if !exact { await notice("The draft changed", "Nothing was approved. Start again with a fresh preview.") }
+        guard approved, await verified() else { return }
+        if let address = result?.address(destination.repository) {
+            await notice("Draft confirmed", address + "\nThe result is saved on this Mac. Nothing was merged.")
+        } else {
+            await notice("Couldn’t confirm delivery", "Check GitHub before retrying. A branch or draft may already exist. Review the same ticket and destination to retry.")
+        }
     }
 
     private func chooseDestination(_ window: NSWindow, _ ticket: String) async -> DraftDestination? {

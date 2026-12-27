@@ -194,6 +194,9 @@ func start(repo, data, listen string, cli providers.Codex, signIn, receipts, des
 		if _, err := fmt.Printf("http://%s/\n", listener.Addr()); err != nil {
 			return err
 		}
+		if handoff && desktopGit {
+			app.startDraftControl(ctx, os.Stdout)
+		}
 		if !native && !handoff {
 			go func() { _, _ = io.Copy(io.Discard, os.Stdin); stop() }()
 		}
