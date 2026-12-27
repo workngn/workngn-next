@@ -14,8 +14,45 @@ CREATE TABLE workngn_service.approval (
     runtime_login name NOT NULL,
     identity_login name NOT NULL,
     enabled boolean NOT NULL DEFAULT false,
+    simulate boolean NOT NULL DEFAULT false,
     CHECK (runtime_login <> identity_login)
 );
+
+-- Keep ordinary stages independent of the optional simulator. References
+-- to its objects are only resolved on the explicit opt-in branch.
+CREATE FUNCTION workngn_service.simulation_ok(simulate boolean, runtime_name name, identity_name name)
+RETURNS boolean LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+    IF NOT simulate THEN
+        RETURN to_regnamespace('sandbox') IS NULL AND to_regprocedure('hosted.baseline_usage(text)') IS NULL;
+    END IF;
+    IF NOT EXISTS (SELECT FROM pg_namespace WHERE nspname='sandbox'
+               AND nspowner=current_user::regrole)
+        OR to_regprocedure('hosted.baseline_usage(text)') IS NULL
+        OR to_regclass('sandbox.invoices') IS NULL
+        OR to_regclass('sandbox.events') IS NULL
+        OR to_regclass('sandbox.entitlements') IS NULL
+        OR NOT EXISTS (SELECT FROM pg_trigger WHERE tgrelid='hosted.workspaces'::regclass
+               AND tgname='simulation_limit' AND tgenabled='O')
+    THEN RETURN false; END IF;
+    RETURN NOT EXISTS (
+        SELECT FROM pg_roles r WHERE rolname IN (runtime_name,identity_name) AND (
+            has_schema_privilege(r.oid,'sandbox','USAGE,CREATE')
+            OR has_function_privilege(r.oid,'sandbox.deliver(text,text,bigint,text,text,text)','EXECUTE')
+            OR has_function_privilege(r.oid,'hosted.baseline_usage(text)','EXECUTE')
+            OR EXISTS (SELECT FROM pg_class c WHERE c.relnamespace='sandbox'::regnamespace
+                AND c.relkind IN ('r','v','p') AND (
+                    has_any_column_privilege(r.oid,c.oid,'SELECT,INSERT,UPDATE,REFERENCES')
+                    OR has_table_privilege(r.oid,c.oid,'DELETE,TRUNCATE,TRIGGER')))))
+        AND NOT EXISTS (
+            SELECT FROM hosted.workspaces w LEFT JOIN sandbox.entitlements e ON e.workspace_id=w.id
+            WHERE (e.workspace_id IS NOT NULL AND
+                (e.plan_name,e.seat_limit) IS DISTINCT FROM (w.plan_name,w.seat_limit))
+                OR (e.workspace_id IS NULL AND w.plan_name IN
+                   ('Test 3','Test 8','Test failed','Test cancelled','Test refunded')))
+        AND NOT EXISTS (SELECT FROM sandbox.events GROUP BY workspace_id HAVING max(step)<>count(*));
+END $$;
+REVOKE ALL ON FUNCTION workngn_service.simulation_ok(boolean,name,name) FROM PUBLIC;
 
 -- Neither service login may read the approval table, grants or session
 -- history directly. Only report whether this exact binding is usable.
@@ -31,7 +68,8 @@ SET search_path = pg_catalog, pg_temp AS $$
             AND (rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls))
         AND session_user IN (runtime_name,identity_name)
         AND EXISTS (SELECT FROM workngn_service.approval a
-            WHERE a.enabled AND a.cluster_id=(SELECT system_identifier FROM pg_control_system())
+            WHERE a.enabled AND workngn_service.simulation_ok(a.simulate,runtime_name,identity_name)
+                AND a.cluster_id=(SELECT system_identifier FROM pg_control_system())
                 AND a.database_id=(SELECT oid FROM pg_database WHERE datname=current_database())
                 AND a.host=expected_host AND a.issuer=expected_issuer AND a.client_id=expected_client
                 AND a.runtime_login=runtime_name AND a.identity_login=identity_name)
@@ -69,6 +107,7 @@ SET search_path = pg_catalog, pg_temp AS $$
                 OR NOT has_schema_privilege(r.oid,'hosted','USAGE')
                 OR has_function_privilege(r.oid,'hosted.issue(text,text,text)','EXECUTE')<>(r.rolname=identity_name)
                 OR has_function_privilege(r.oid,'hosted.resolve_session()','EXECUTE')<>(r.rolname=runtime_name)
+                OR has_function_privilege(r.oid,'hosted.workspace_usage(text)','EXECUTE')<>(r.rolname=runtime_name)
                 OR has_function_privilege(r.oid,'hosted.ownership(text,text,uuid,uuid)','EXECUTE')<>(r.rolname=runtime_name)
                 OR has_function_privilege(r.oid,'hosted.prepare_closure()','EXECUTE')<>(r.rolname=runtime_name)
                 OR has_function_privilege(r.oid,'hosted.close_account(uuid)','EXECUTE')<>(r.rolname=runtime_name)

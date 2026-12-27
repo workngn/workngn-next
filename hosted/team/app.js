@@ -428,7 +428,10 @@ function usagePanel() {
   const summary = node("div");
   summary.id = "usage-summary";
   summary.hidden = true;
-  const toggle = button("View usage", () => summary.hidden ? load() : hide());
+  const toggle = node("button", "View usage");
+  toggle.type = "button";
+  // Hiding private details must also work while a refresh is in flight.
+  toggle.onclick = () => summary.hidden ? action(load) : hide();
   toggle.setAttribute("aria-controls", summary.id);
   toggle.setAttribute("aria-expanded", "false");
   panel.append(toggle, summary);
@@ -451,9 +454,13 @@ function usagePanel() {
       if (stamp === generation && error === 403) await choose();
       throw error;
     }
+    if (refreshing && summary.hidden) return;
     const { activeSeats, seatLimit } = data;
     const full = seatLimit !== null && activeSeats >= seatLimit;
-    const plan = seatLimit === null ? "No plan configured" : data.plan + " · Staging plan";
+    const simulation = data.simulation;
+    const labels = {paid:"Paid", failed:"Failed", refunded:"Refunded", cancelled:"Cancelled"};
+    const plan = simulation ? "Simulation · " + labels[simulation.status] :
+      seatLimit === null ? "No plan configured" : data.plan + " · Staging plan";
     const seats = seatLimit === null ? String(activeSeats) : activeSeats + " of " + seatLimit;
     const seatLabel = (seatLimit ?? activeSeats) === 1 ? " seat in use" : " seats in use";
     const counts = node("dl");
@@ -463,10 +470,24 @@ function usagePanel() {
       counts.append(stat);
     }
     const update = button("Refresh usage", load);
-    summary.replaceChildren(node("h3", plan), node("strong", seats + seatLabel),
+    const seatSummary = full && activeSeats > seatLimit ?
+      activeSeats + " seats in use · Limit " + seatLimit : seats + seatLabel;
+    summary.replaceChildren(node("h3", plan), node("strong", seatSummary),
       node("p", "Owners, members and viewers each use one seat. Pending invitations do not reserve seats."));
-    if (full) summary.append(node("p", "New members cannot join until a seat opens. They can retry a pending invitation before it expires.", "capacity"));
-    summary.append(counts, node("small", "Stored records only. Provider usage and charges are separate."), update);
+    if (full) summary.append(node("p", "Current members keep access. New members can join when usage falls below the limit. They can retry an unexpired invitation.", "capacity"));
+    if (simulation) {
+      const recent = node("section", undefined, "simulated-invoices");
+      recent.append(node("h4", "Test invoices"), node("small", "Synthetic events only. No payment is collected."));
+      const entries = node("ul");
+      for (const invoice of simulation.invoices) {
+        const row = node("li");
+        row.append(node("span", invoice.id + " · " + invoice.plan), node("b", labels[invoice.status]));
+        entries.append(row);
+      }
+      recent.append(entries, node("small", "Up to five test invoices, most recently updated first."));
+      summary.append(recent);
+    }
+    summary.append(counts, node("small", "Stored records only. Model usage is excluded."), update);
     summary.hidden = false;
     toggle.textContent = "Hide usage";
     toggle.setAttribute("aria-expanded", "true");
