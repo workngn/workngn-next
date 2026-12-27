@@ -214,6 +214,26 @@ func (a API) execute(ctx context.Context, session Session, path string, in map[s
 		}
 		id, err := a.Store.CreateWorkspace(ctx, session, in["name"])
 		return map[string]string{"workspaceID": id}, err
+	case "/api/invite-requests/create":
+		if !fields(in, "workspaceID") || !validUUID.MatchString(workspace) {
+			return nil, errMalformed
+		}
+		return a.Store.RequestInvite(ctx, session, workspace)
+	case "/api/invite-requests/read", "/api/invite-requests/revoke":
+		if !fields(in, "workspaceID", "code") || !validUUID.MatchString(workspace) || !validRequestCode(in["code"]) {
+			return nil, errMalformed
+		}
+		if path == "/api/invite-requests/read" {
+			return a.Store.ReadRequest(ctx, session, workspace, in["code"])
+		}
+		return nil, a.Store.RevokeRequest(ctx, session, workspace, in["code"])
+	case "/api/invite-requests/confirm":
+		role := hosted.Role(in["role"])
+		if !fields(in, "workspaceID", "code", "confirmation", "role") || !validUUID.MatchString(workspace) || !validRequestCode(in["code"]) || !validUUID.MatchString(in["confirmation"]) || (role != hosted.Member && role != hosted.Viewer) {
+			return nil, errMalformed
+		}
+		id, err := a.Store.ConfirmRequest(ctx, session, workspace, in["code"], in["confirmation"], role)
+		return map[string]string{"inviteID": id}, err
 	case "/api/invites/create":
 		if !fields(in, "workspaceID", "recipientIssuer", "recipientID", "role") {
 			return nil, errMalformed

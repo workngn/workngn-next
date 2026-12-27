@@ -65,6 +65,7 @@ func recoverySessions(t *testing.T, dir string) []Session {
 func TestIndependentClusterRecovery(t *testing.T) {
 	archive := filepath.Join(t.TempDir(), "workspace.dump")
 	var sourceID, space, pending string
+	var request InviteRequest
 	var old []Session
 	var channel Channel
 	var root, reply Message
@@ -114,12 +115,14 @@ func TestIndependentClusterRecovery(t *testing.T) {
 		triaged, err := store.Triage(ctx, reader, hosted.Target{WorkspaceID: space, TicketID: ticket.ID}, Triage{Status: ticket.Status, Priority: ticket.Priority, AssigneeID: ticket.AssigneeID}, ticket.Version)
 		checkOutcome(t, err, nil)
 		ticket.Version = triaged.Version
+		request, err = store.RequestInvite(ctx, invitee, space)
+		checkOutcome(t, err, nil)
 		pending, err = store.Invite(ctx, owner, space, Subject{"other.provider", "first"}, hosted.Member)
 		checkOutcome(t, err, nil)
 		_, err = store.PreviewInvite(ctx, invitee, space, pending)
 		checkOutcome(t, err, nil)
 		start := time.Now()
-		tool(t, "pg_dump", "-h", dir, "-U", "migrator", "-Fc", "--exclude-table-data=hosted.sessions", "--exclude-table-data=hosted.memberships", "--exclude-table-data=hosted.invitations", "-f", archive, "staging")
+		tool(t, "pg_dump", "-h", dir, "-U", "migrator", "-Fc", "--exclude-table-data=hosted.sessions", "--exclude-table-data=hosted.memberships", "--exclude-table-data=hosted.invitations", "--exclude-table-data=hosted.invite_requests", "-f", archive, "staging")
 		t.Logf("logical backup %s", time.Since(start))
 		// The archive predates all of these decisions.
 		checkOutcome(t, store.RemoveMember(ctx, owner, space, Subject{"test.provider", "second"}), nil)
@@ -148,7 +151,7 @@ func TestIndependentClusterRecovery(t *testing.T) {
 		t.Fatal("restored role privileges", err)
 	}
 	var grants int
-	if err := db.QueryRow(ctx, `SELECT (SELECT count(*) FROM hosted.sessions) + (SELECT count(*) FROM hosted.memberships) + (SELECT count(*) FROM hosted.invitations)`).Scan(&grants); err != nil || grants != 0 {
+	if err := db.QueryRow(ctx, `SELECT (SELECT count(*) FROM hosted.sessions) + (SELECT count(*) FROM hosted.memberships) + (SELECT count(*) FROM hosted.invitations) + (SELECT count(*) FROM hosted.invite_requests)`).Scan(&grants); err != nil || grants != 0 {
 		t.Fatal("access records present before reconciliation", err)
 	}
 	store := Store{DB: runtime}
@@ -214,6 +217,8 @@ func TestIndependentClusterRecovery(t *testing.T) {
 	checkOutcome(t, err, hosted.ErrDenied)
 	deny(removed)
 	deny(invitee)
+	_, err = store.ReadRequest(ctx, owner, space, request.Code)
+	checkOutcome(t, err, hosted.ErrDenied)
 	_, err = store.PreviewInvite(ctx, invitee, space, pending)
 	checkOutcome(t, err, hosted.ErrDenied)
 	checkOutcome(t, store.AcceptInvite(ctx, invitee, space, pending), hosted.ErrDenied)

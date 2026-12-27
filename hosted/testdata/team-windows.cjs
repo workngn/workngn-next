@@ -225,6 +225,62 @@ async function triage(owner, member) {
   await pick(member, "priority", "low");
 }
 
+async function requestInvitation(owner, guest) {
+  const name = "Invitation request team";
+  await fill(owner, "Create workspace", {name});
+  await click(owner, "Create workspace");
+  await by(owner, "Create channel").waitFor();
+  await click(owner, "People");
+  const workspaceID = (await owner.locator(".workspace-reference").textContent()).split(" · ")[1];
+  const request = async () => {
+    await click(guest, "Request an invitation");
+    await fill(guest, "Create request", {workspaceID});
+    await by(guest, "Create request").press("Enter");
+    const code = await guest.locator(".request-code").textContent();
+    const confirmation = await guest.locator(".confirmation").textContent();
+    expect(await guest.evaluate(() => !localStorage.length && !sessionStorage.length && !document.cookie &&
+      !location.search && !location.hash && document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+    await fill(owner, "Review request", {code});
+    await by(owner, "Review request").press("Enter");
+    if (await owner.locator(".confirmation").textContent() !== confirmation) throw Error("Reference mismatch");
+    await expect(owner.locator("body")).not.toContainText("test.provider");
+    await expect(owner.locator("input[name=code]")).toHaveCount(0);
+    await click(owner,"Confirm invitation");
+    await expect(owner.getByRole("checkbox")).toBeFocused();
+    await owner.keyboard.press("Space");
+    await owner.getByLabel("Access").selectOption("member");
+    if (process.env.TEAM_SCREENSHOTS) {
+      await guest.screenshot({path:process.env.TEAM_SCREENSHOTS + "/request-390.png", mask:[guest.locator("code")]});
+      await owner.screenshot({path:process.env.TEAM_SCREENSHOTS + "/request-1320.png", mask:[owner.locator("code")]});
+    }
+  };
+  await request();
+  await click(guest,"Revoke request");
+  await expect(guest.locator("#status")).toHaveText("Request revoked.");
+  await click(owner,"Confirm invitation");
+  await expect(owner.locator("#error")).toContainText("Access denied");
+  await expect(by(owner,"Review request")).toBeVisible();
+  await request();
+  await by(owner,"Confirm invitation").press("Enter");
+  await expect(owner.locator("code")).toHaveCount(2);
+  const inviteID = await owner.locator("code").last().textContent();
+  await click(guest,"Back to workspaces");
+  await by(guest,"Review invitation").waitFor();
+  await expect(guest.locator("#choices")).not.toContainText(name);
+  await fill(guest,"Review invitation",{workspaceID,inviteID});
+  await click(guest,"Review invitation");
+  await expect(guest.locator(".panel")).toContainText("Your role will be member.");
+  await click(guest,"Accept invitation");
+  await click(guest,"People");
+  await expect(guest.locator("#roster li")).toHaveCount(2);
+  await expect(by(guest,"Review request")).toHaveCount(0);
+  for (const page of [owner,guest]) {
+    await click(page,"Sign out");
+    await by(page,"Sign in").waitFor();
+  }
+  expect(errors).toEqual([]);
+}
+
 async function walkthrough(owner, member) {
   await fill(owner,"Create workspace",{name:"Design studio"});
   await click(owner,"Create workspace");
@@ -434,6 +490,7 @@ async function walkthrough(owner, member) {
     browsers.push(await chromium.launch());
     browsers.push(await webkit.launch());
     await walkthrough(await open(browsers[0],"first",1320),await open(browsers[1],"second",390));
+    await requestInvitation(await open(browsers[0],"first",1320),await open(browsers[1],"second",390));
     const resume = require("./team-resume.cjs");
     await resume(browsers[0], url, 1320);
     await resume(browsers[1], url, 390);
