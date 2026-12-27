@@ -72,6 +72,10 @@ func (i Issuer) issue(ctx context.Context, proof, csrf string) (*http.Cookie, er
 	if err != nil || strings.TrimSpace(subject.Issuer) == "" || strings.TrimSpace(subject.ID) == "" {
 		return nil, hosted.ErrDenied
 	}
+	return i.issueSubject(ctx, subject, csrf)
+}
+
+func (i Issuer) issueSubject(ctx context.Context, subject Subject, csrf string) (*http.Cookie, error) {
 	cookie := sessionCookie(cookieName, nonce(), 3600)
 	if _, err := i.DB.Exec(ctx, "SELECT hosted.issue($1,$2,$3)", subject.Issuer, subject.ID, reference(cookie.Value, csrf).ref); err != nil {
 		return nil, hosted.ErrUnavailable
