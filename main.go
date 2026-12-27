@@ -256,6 +256,7 @@ func (a *app) handler(authority string) http.Handler {
 		if a.desktop && a.handoffKey != [32]byte{} {
 			mux.HandleFunc("POST /api/tickets/{id}/handoff", a.fileHandoff)
 		}
+		mux.HandleFunc("POST /api/workspace/items/{id}/review", a.projectReview)
 		mux.HandleFunc("GET /api/state", a.state)
 		mux.HandleFunc("POST /api/tickets", a.create)
 		mux.HandleFunc("POST /api/tickets/{id}/preview", a.preview)

@@ -29,14 +29,15 @@ type workspaceStore struct {
 }
 
 type workspaceData struct {
-	Handoffs    []personalAnswer `json:"handoffs,omitempty"`
-	TaskResults []taskResult     `json:"taskResults"`
-	Checklists  []checklist      `json:"checklists"`
-	Projects    []localProject   `json:"projects"`
-	Channels    []channel        `json:"channels"`
-	Messages    []message        `json:"messages"`
-	Items       []workItem       `json:"items"`
-	Agents      []localAgent     `json:"agents"`
+	ReviewShares []reviewShare    `json:"reviewShares,omitempty"`
+	Handoffs     []personalAnswer `json:"handoffs,omitempty"`
+	TaskResults  []taskResult     `json:"taskResults"`
+	Checklists   []checklist      `json:"checklists"`
+	Projects     []localProject   `json:"projects"`
+	Channels     []channel        `json:"channels"`
+	Messages     []message        `json:"messages"`
+	Items        []workItem       `json:"items"`
+	Agents       []localAgent     `json:"agents"`
 }
 
 type workspaceFile struct {
@@ -92,7 +93,7 @@ func (a *app) openWorkspace() error {
 	}
 	info, err := a.root.Lstat(ws.path)
 	if errors.Is(err, os.ErrNotExist) {
-		ws.data = workspaceData{[]personalAnswer{}, []taskResult{}, []checklist{}, []localProject{}, []channel{}, []message{}, []workItem{}, []localAgent{}}
+		ws.data = workspaceData{nil, []personalAnswer{}, []taskResult{}, []checklist{}, []localProject{}, []channel{}, []message{}, []workItem{}, []localAgent{}}
 		return nil
 	}
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Sys().(*syscall.Stat_t).Nlink != 1 {
@@ -135,6 +136,9 @@ func (a *app) workspaceState(w http.ResponseWriter, r *http.Request) {
 	data, revision := a.workspace.data, a.workspace.revision
 	a.workspace.mu.Unlock()
 	if r.URL.Query().Has("changes") {
+		a.mu.RLock()
+		revision += a.reviewRevision
+		a.mu.RUnlock()
 		writeJSON(w, 200, map[string]any{"workspaceID": a.workspaceID, "revision": revision})
 		return
 	}
@@ -161,14 +165,17 @@ func (a *app) writeWorkspace(w http.ResponseWriter, r *http.Request, data worksp
 		}
 		data.TaskResults = redacted
 	}
+	reviews := a.workspaceReviews(data)
+	data.ReviewShares = nil
 	writeJSON(w, 200, struct {
+		Reviews         []linkedReview    `json:"reviews"`
 		Codex           map[string]any    `json:"codex"`
 		WorkspaceID     string            `json:"workspaceID"`
 		ReviewAvailable bool              `json:"reviewAvailable"`
 		User            map[string]string `json:"user"`
 		Handoffs        []personalAnswer  `json:"handoffs"`
 		workspaceData
-	}{codex, a.workspaceID, a.repo != "", map[string]string{"id": "me", "name": "You"}, data.Handoffs, data})
+	}{reviews, codex, a.workspaceID, a.repo != "", map[string]string{"id": "me", "name": "You"}, data.Handoffs, data})
 }
 
 func validField(s string, n int, multiline bool) bool {
@@ -259,7 +266,7 @@ func decodeWorkspace(raw []byte, repo string) (workspaceFile, error) {
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
 	var file workspaceFile
-	if !utf8.Valid(raw) || d.Decode(&file) != nil || d.Decode(new(any)) != io.EOF || file.Version != 1 || file.Repo != repo || file.validate() != nil {
+	if !utf8.Valid(raw) || d.Decode(&file) != nil || d.Decode(new(any)) != io.EOF || file.Version != 1 || file.Repo != repo || (repo == "" && len(file.ReviewShares) > 0) || file.validate() != nil {
 		return workspaceFile{}, errors.New("cannot verify this workspace. Its data was left unchanged")
 	}
 
