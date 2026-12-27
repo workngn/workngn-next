@@ -38,10 +38,12 @@ jobs:
         if: runner.os == 'macOS'
         run: desktop/macos/test.sh --headless
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        if: runner.os == 'macOS'
         with:
           node-version: '24.24.0'
           package-manager-cache: false
+      - name: Test source release channels
+        if: runner.os == 'Linux'
+        run: node --test tools/preview/channels/*.test.mjs
       - name: Select PostgreSQL and isolate browser tools
         if: runner.os == 'macOS'
         run: |
