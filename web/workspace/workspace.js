@@ -1,3 +1,4 @@
+import { setupSwitcher } from "./switcher.js";
 import { setupProgress } from "./ticket-progress.js";
 import { setupPlanner } from "./offline-planner.js";
 import { setupFirstProject } from "./onboarding.js";
@@ -92,6 +93,7 @@ const context = {
   },
 };
 
+const closeSwitcher = setupSwitcher({ context, navigate, agents, busy: () => busy });
 const messageSearch = setupMessageSearch(view, context);
 const filters = setupTriage(view, context, ticketResults);
 setupPlanner({ view, modal, context, request, navigate, error });
@@ -129,6 +131,7 @@ function render(live = false, entering = false) {
   const current = state.projects.find(p => p.id === (page === "project" || page === "search" ? id : item?.projectID || channel?.projectID));
   project = current || state.projects.find(p => p.id === project?.id) || state.projects[0];
 
+  $("#jump").hidden = state.reviewAvailable;
   $("#open-search").hidden = !current || page === "search";
   if (current) $("#open-search").href = "#search/" + current.id;
   const groups = inboxGroups(state);
@@ -212,8 +215,10 @@ function drawer(open) {
   $("#menu").setAttribute("aria-expanded", String(open));
   $("#shade").hidden = !open;
   $("#content").inert = open;
-  if (open) $("#close-nav").focus();
-  else if ($("#rail").contains(document.activeElement)) $("#menu").focus();
+  if (open) {
+    $("#close-nav").focus();
+    $("#nav [aria-current]")?.scrollIntoView({ block: "nearest" });
+  } else if ($("#rail").contains(document.activeElement)) $("#menu").focus();
 }
 
 function showForm(button) {
@@ -337,6 +342,7 @@ function navigate(hash) {
 }
 
 function routeChanged() {
+  closeSwitcher();
   drawer(false);
   modal.close();
   render(false, true);
