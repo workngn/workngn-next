@@ -84,6 +84,22 @@ Require exit status zero and `Mac archive preflight passed`. Save the report alo
 
 **Workspace compatibility and rollback.** The preflight never installs or runs either build and never reads workspace data. It cannot establish whether a migration, restore or downgrade will work. Before any separate upgrade trial, stop all copies, keep the previous archive and make a private pre-upgrade backup. Test recovery with a disposable copy. Preserve matching Git history for checkout work and keep provider profiles separate. Older builds may reject newer workspace fields. For rollback, pair the previous build with a fresh copy of its matching pre-upgrade backup. Preserve newer data separately so later work remains available for recovery.
 
+### Prepare local release evidence
+
+Use the same trusted checkout, verifier and separately recorded values as the upgrade comparison. Choose a fresh private directory outside both archive folders.
+
+```sh
+report=$(mktemp -d)
+"$check/verify-mac" evidence \
+    "$old_commit" "/absolute/path/to/previous" "$old_digest" \
+    "$new_commit" "/absolute/path/to/candidate" "$new_digest" \
+    > "$report/evidence.md"
+```
+
+Keep the Markdown only on exit status zero. This means both previews passed the offline preflight and the report was written. **Public release remains blocked.** On a failure, discard any redirected file and run `verify-mac upgrade` with the same arguments for local diagnostics. The evidence command omits paths and tool output.
+
+The report uses freshly verified artifacts and local history. It lists missing Developer ID signing, notarization, live account and manual installation and recovery evidence. It cannot determine whether anyone performed those checks elsewhere. Keep any separate records tied to the exact candidate revision and digest. Replacing or signing an archive changes its digest and requires fresh evidence. This local command runs independently of CI and never publishes anything.
+
 ## Verify and install command-line archives locally
 
 In the output folder check the entire set before extracting. On macOS run `shasum -a 256 -c SHA256SUMS`. On Linux run `sha256sum -c SHA256SUMS`. Compare the application commit in `manifest.json` to the expected revision. Checksums help detect corruption. They cannot authenticate the publisher.

@@ -73,3 +73,21 @@ test("first agent setup belongs to open, unassigned personal tickets only", () =
     [personal, { ...unassigned, status: "done" }], [{ ...personal, reviewAvailable: true }, unassigned],
   ]) assert.doesNotMatch(offer(snapshot, ticket), /data-first-agent/);
 });
+
+test("only personal tickets with a source offer progress and each reply links to the exact subtask", () => {
+  const child = { ...item, id: "WNG-2", title: "Subtask" };
+  const posted = { ...reply, id: "M-3", body: "WNG-2 · In progress\nAssigned to Mira (A-1)" };
+  const snapshot = {
+    ...state, items: [item, child], messages: [message, reply, posted],
+    progress: [{ itemID: child.id, replyID: posted.id }],
+  };
+  const panel = (data, ticket) => String(details(data, project, ticket));
+  assert.match(panel(snapshot, item), /data-progress="WNG-1"/);
+  assert.doesNotMatch(panel(snapshot, child), /data-progress/);
+  assert.match(panel(snapshot, child), /href="#thread\/M-1\/M-3\/source"/);
+  assert.doesNotMatch(panel({ ...state, reviewAvailable: true }, item), /data-progress/);
+  assert.doesNotMatch(panel(state, { ...item, messageID: "" }), /data-progress/);
+  const thread = String(conversation(snapshot, channel, message, ""));
+  assert.match(thread, /id="message-M-3"[^]*href="#item\/WNG-2"/);
+  assert.doesNotMatch(String(conversation({ ...snapshot, progress: [] }, channel, message, "")), /href="#item\/WNG-2"/);
+});

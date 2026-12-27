@@ -22,3 +22,10 @@
 .task-history summary small { display: block; padding-left: 16px; font-variant-numeric: tabular-nums }
 .run-details { display: grid; gap: 12px; padding: 8px 0 16px 16px }
 .run-note { font-size: 14px; color: #713712; background: #fff0e6; padding: 10px; border-radius: 9px }
+
+.progress-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 10px }
+.progress-actions small { color: #19634e; font-size: 14px }
+.progress-actions a { text-decoration: underline; text-underline-offset: 3px }
+@media (max-width: 760px) {
+  .progress-actions :is(button, a), form:has(#progress-preview) button { min-height: 44px }
+}

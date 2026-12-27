@@ -1,3 +1,4 @@
+import { progressControls } from "./ticket-progress.js";
 import { firstMessage, firstProject, firstTicket } from "./onboarding.js";
 import { newMessages, readBar } from "./channel-read.js";
 import { goals } from "./goals.js";
@@ -74,7 +75,8 @@ function messageRow(state, message, inThread, target) {
   const result = state.taskResults?.find(r => r.replyID === message.id);
   const external = state.handoffs?.find(r => r.replyID === message.id);
   const review = state.reviews?.find(row => row.replyID === message.id);
-  const ticketID = shared?.input.item.id || result?.itemID || external?.itemID || review?.itemID;
+  const progress = state.progress?.find(p => p.replyID === message.id);
+  const ticketID = progress?.itemID || shared?.input.item.id || result?.itemID || external?.itemID || review?.itemID;
   const ticket = state.items.find(item => ticketID ? item.id === ticketID : item.messageID === message.id);
   const count = state.messages.filter(reply => reply.parentID === message.id).length;
   const date = new Date(message.createdAt);
@@ -87,7 +89,7 @@ function messageRow(state, message, inThread, target) {
       <div class="row-actions">
         ${inThread ? "" : html`<a href="#thread/${message.id}">${icon("thread")}
           ${count ? count + (count === 1 ? " reply" : " replies") : "Reply in thread"}</a>`}
-        ${ticket ? html`<a href="#item/${ticket.id}" class="linked">${icon("ticket")}${ticket.id} · ${statuses[ticket.status]}</a>` :
+        ${ticket ? html`<a href="#item/${ticket.id}" class="linked">${icon("ticket")}${progress ? "Open " + ticket.id : ticket.id + " · " + statuses[ticket.status]}</a>` :
           html`<button data-action="ticket" data-id="${message.id}">${icon("ticket")}Create ticket</button>`}
       </div>
     </div>
@@ -206,6 +208,7 @@ export function details(state, project, item, board, before, fromGoal) {
     <h3>Description</h3><p>${item.description || "No description yet."}</p>
     ${source ? html`<h3>Original message</h3><blockquote>${source.body}</blockquote>
       <a class="back" href="#thread/${source.parentID ? source.parentID + "/" + source.id + "/source" : source.id}">Open thread in #${channel.name} ${icon("arrow")}</a>` : ""}
+    ${progressControls(state, item, source)}
     ${planPanel(state, item)}
     ${ticketHistory(state, item.id, before)}
     ${reviewPanel(state, item)}

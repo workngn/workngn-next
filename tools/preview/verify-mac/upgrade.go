@@ -11,37 +11,52 @@ import (
 	"strings"
 )
 
+type comparison struct {
+	previous, candidate string
+	old, next           verification
+	host                string
+}
+
 // Preview builds can share the same marketing version and build number.
 // Use the reviewed commits to establish direction, never the ZIP names.
-func upgrade(previous, candidate preview) error {
+func preflight(previous, candidate preview) (comparison, error) {
 	if previous.commit == candidate.commit {
-		return fmt.Errorf("an upgrade requires two distinct reviewed commits")
+		return comparison{}, fmt.Errorf("an upgrade requires two distinct reviewed commits")
 	}
 	pin := regexp.MustCompile(`^[0-9a-f]{64}$`)
 	if !pin.MatchString(previous.pin) || !pin.MatchString(candidate.pin) {
-		return fmt.Errorf("both archives require a separately recorded lowercase ZIP SHA-256")
+		return comparison{}, fmt.Errorf("both archives require a separately recorded lowercase ZIP SHA-256")
 	}
 	old, err := verify(previous, true)
 	if err != nil {
-		return fmt.Errorf("previous preview: %w", err)
+		return comparison{}, fmt.Errorf("previous preview: %w", err)
 	}
 	next, err := verify(candidate, true)
 	if err != nil {
-		return fmt.Errorf("candidate preview: %w", err)
+		return comparison{}, fmt.Errorf("candidate preview: %w", err)
 	}
 	if err := checkHistory(previous.commit, candidate.commit); err != nil {
-		return err
+		return comparison{}, err
 	}
 	out, err := exec.Command("/usr/bin/sw_vers", "-productVersion").Output()
 	if err != nil {
-		return fmt.Errorf("read macOS version: %w", err)
+		return comparison{}, fmt.Errorf("read macOS version: %w", err)
 	}
 	host := strings.TrimSpace(string(out))
 	if err := compareBundles(old.bundle, next.bundle, host); err != nil {
+		return comparison{}, err
+	}
+	return comparison{previous.commit, candidate.commit, old, next, host}, nil
+}
+
+func upgrade(previous, candidate preview) error {
+	pair, err := preflight(previous, candidate)
+	if err != nil {
 		return err
 	}
+	old, next := pair.old, pair.next
 	fmt.Println("Mac archive preflight passed. The candidate descends from the previous commit.")
-	fmt.Printf("Apple silicon, macOS %s. Both manifests declare local ad hoc signing and no notarization.\n", host)
+	fmt.Printf("Apple silicon, macOS %s. Both manifests declare local ad hoc signing and no notarization.\n", pair.host)
 	fmt.Println("Previous", previous.commit)
 	fmt.Printf("  %s, %s\n  ZIP SHA-256 %s\n", old.bundle, old.goVersion, old.digest)
 	fmt.Println("Candidate", candidate.commit)

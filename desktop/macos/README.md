@@ -162,6 +162,8 @@ desktop/macos/test.sh --headless
 
 The macOS job runs this check on pull requests and pushes to main. It tests URL and launch message handling, builds the native app, verifies the ad hoc signatures with strict checking and compiles the WebKit test entry point. It starts the packaged helper with disposable data and an empty tool path to check the workspace page and API, lock conflicts and shutdown when the input pipe closes.
 
+The headless activity test uses the native owner bridge and a simulated CLI. It checks that a stop request must match both the ticket and the running request. After a restart it recovers the selected message, checks the preview excludes the other project and gives fresh approval to run again.
+
 The headless backup tests measure personal restore and Git recovery using small synthetic fixtures. They check private permissions, invalid files, collisions, links, stale selections, a decision and its source conversation, edits isolated from the default workspace, a missing Git commit and a moved checkout. The times describe the fixtures only. A separate disposable Git fixture checks the packaged offline helper, including a busy checkout and missing Git.
 
 The upgrade check restores a synthetic personal workspace saved before channel read positions existed. It checks that opening the file leaves it untouched, then shares a checklist, marks a reply read and backs up the updated workspace. After restoring the second backup and restarting the helper, it checks unread replies, goal dependencies, ticket history and decisions. Keep the pre-upgrade backup for rollback. An older build may reject the updated file.

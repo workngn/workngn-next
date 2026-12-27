@@ -14,6 +14,7 @@ func TestTeamBrowserWalkthrough(t *testing.T) {
 	t.Run("Ownership", func(t *testing.T) { teamBrowserWalkthrough(t, "testdata/team-ownership.cjs", false) })
 	t.Run("Simulation", func(t *testing.T) { teamBrowserWalkthrough(t, "testdata/team-simulation.cjs", false) })
 	t.Run("Invitations", func(t *testing.T) { teamBrowserWalkthrough(t, "testdata/team-invites.cjs", true) })
+	t.Run("Links", func(t *testing.T) { teamBrowserWalkthrough(t, "testdata/team-links.cjs", false) })
 	t.Run("Channels", func(t *testing.T) { teamBrowserWalkthrough(t, "testdata/team-windows.cjs", true) })
 	t.Run("Search", func(t *testing.T) { teamBrowserWalkthrough(t, "testdata/team-search.cjs", true) })
 	t.Run("Direct", func(t *testing.T) { teamBrowserWalkthrough(t, "testdata/team-direct.cjs", false) })
