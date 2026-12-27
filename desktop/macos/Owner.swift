@@ -29,7 +29,7 @@ struct OwnerRequest {
     }
 }
 
-private final class LocalOnly: NSObject, URLSessionTaskDelegate {
+final class LocalOnly: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask,
                     willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
                     completionHandler: @escaping (URLRequest?) -> Void) {
@@ -107,6 +107,11 @@ final class Owner {
               expected.isEmpty || expected == id else { throw Failure.unavailable }
         workspaceID = id
         return id
+    }
+
+    func importTicket(_ body: Data, workspaceID: String, at origin: Origin) async throws -> [String: Any] {
+        guard scope == .handoff, !workspaceID.isEmpty else { throw Failure.unavailable }
+        return try await send("/api/desktop/import", workspaceID, body, origin)
     }
 
     private func send(_ path: String, _ expected: String, _ payload: Data?, _ origin: Origin) async throws -> [String: Any] {
