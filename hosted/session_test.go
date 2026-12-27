@@ -113,7 +113,7 @@ func TestIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.Read(ctx, fresh, a); err != nil || got != "test" {
+	if got, err := s.Read(ctx, fresh, a); err != nil || got.Body != "test" {
 		t.Fatal("verified identity lost membership", err)
 	}
 	executeSQL(t, admin, "UPDATE hosted.memberships SET active=false")

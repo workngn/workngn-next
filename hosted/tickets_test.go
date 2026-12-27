@@ -74,7 +74,7 @@ func exercise(t *testing.T, p, app *pgxpool.Pool) {
 	read := func(ref string, target hosted.Target, want string, expected error) {
 		t.Helper()
 		got, err := s.Read(ctx, Session{ref}, target)
-		if got != want || !errors.Is(err, expected) {
+		if got.Body != want || !errors.Is(err, expected) {
 			t.Fatalf("unexpected ticket or error %v", err)
 		}
 	}
@@ -93,7 +93,9 @@ func exercise(t *testing.T, p, app *pgxpool.Pool) {
 	if err := s.Create(ctx, Session{"two"}, b, "other"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Edit(ctx, Session{"one"}, b, "forbidden"); err != hosted.ErrDenied {
+	initial, err := s.Read(ctx, Session{"one"}, a)
+	checkOutcome(t, err, nil)
+	if _, err := s.Edit(ctx, Session{"one"}, b, "forbidden", initial.Version); err != hosted.ErrDenied {
 		t.Fatal("cross-workspace update", err)
 	}
 	read("two", b, "other", nil)
@@ -102,22 +104,28 @@ func exercise(t *testing.T, p, app *pgxpool.Pool) {
 	done := make(chan error, 12)
 	for i := range 6 {
 		go func() {
-			if err := s.Edit(ctx, Session{"one"}, a, fmt.Sprintf("revision %d", i)); err != nil {
+			if _, err := s.Edit(ctx, Session{"one"}, a, fmt.Sprintf("revision %d", i), initial.Version); err != nil {
 				done <- err
 				return
 			}
 			got, err := s.Read(ctx, Session{"two"}, b)
-			if err == nil && got != "other" {
+			if err == nil && got.Body != "other" {
 				err = errors.New("ticket crossed tenant boundary")
 			}
 			done <- err
 		}()
 		go func() { _, err := s.Read(ctx, Session{"one"}, a); done <- err }()
 	}
+	conflicts := 0
 	for range 12 {
-		if err := <-done; err != nil {
+		if err := <-done; err == ErrTicketConflict {
+			conflicts++
+		} else if err != nil {
 			t.Fatal(err)
 		}
+	}
+	if conflicts != 5 {
+		t.Fatal("expected exactly one edit to succeed")
 	}
 
 	// A deferred constraint that fails at commit must roll back both writes.
@@ -129,17 +137,22 @@ func exercise(t *testing.T, p, app *pgxpool.Pool) {
  CREATE CONSTRAINT TRIGGER reject AFTER UPDATE ON hosted.tickets
  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION hosted.reject_write();`)
 	before, err := s.Read(ctx, Session{"one"}, a)
-	if err != nil || before == "persisted" {
+	if err != nil || before.Body == "persisted" {
 		t.Fatal("missing committed edit", err)
 	}
-	if err := s.Edit(ctx, Session{"one"}, a, "fail"); err != hosted.ErrUnavailable {
+	if _, err := s.Edit(ctx, Session{"one"}, a, "fail", before.Version); err != hosted.ErrUnavailable {
 		t.Fatal("unexpected write outcome", err)
 	}
-	read("one", a, before, nil)
+	if after, err := s.Read(ctx, Session{"one"}, a); err != nil || after != before {
+		t.Fatal("commit failure changed body or version", err)
+	}
 	executeSQL(t, p, "DROP TRIGGER reject ON hosted.tickets")
 
-	blocked(t, p, nil, "UPDATE hosted.memberships SET role='viewer' WHERE user_id='alice'", func() error { return s.Edit(ctx, Session{"one"}, a, "denied") })
-	read("one", a, before, nil)
+	blocked(t, p, nil, "UPDATE hosted.memberships SET role='viewer' WHERE user_id='alice'", func() error {
+		_, err := s.Edit(ctx, Session{"one"}, a, "denied", initial.Version)
+		return err
+	})
+	read("one", a, before.Body, nil)
 	if err := s.Create(ctx, Session{"one"}, hosted.Target{WorkspaceID: "a", TicketID: "WNG-2"}, "viewer"); err != hosted.ErrDenied {
 		t.Fatal("viewer created ticket", err)
 	}
@@ -206,12 +219,17 @@ func TestSessionExpiresDuringMembershipChange(t *testing.T) {
  INSERT INTO hosted.sessions VALUES ('short','alice',clock_timestamp()+interval '2 seconds',true)`)
 	s := Store{DB: app}
 	target := hosted.Target{WorkspaceID: "a", TicketID: "one"}
+	before, err := s.Read(ctx, Session{"short"}, target)
+	checkOutcome(t, err, nil)
 	blocked(t, admin, func(tx pgx.Tx) {
 		if _, err := tx.Exec(ctx, `SELECT pg_sleep_until(expires_at + interval '50 milliseconds') FROM hosted.sessions WHERE id='short';
  UPDATE hosted.memberships SET active=true WHERE user_id='alice'`); err != nil {
 			t.Fatal(err)
 		}
-	}, "UPDATE hosted.memberships SET active=false WHERE user_id='alice'", func() error { return s.Edit(ctx, Session{"short"}, target, "after") })
+	}, "UPDATE hosted.memberships SET active=false WHERE user_id='alice'", func() error {
+		_, err := s.Edit(ctx, Session{"short"}, target, "after", before.Version)
+		return err
+	})
 	var body string
 	if err := admin.QueryRow(ctx, "SELECT body FROM hosted.tickets WHERE workspace_id='a' AND id='one'").Scan(&body); err != nil || body != "before" {
 		t.Fatal("expired write persisted", err)

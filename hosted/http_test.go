@@ -114,8 +114,9 @@ func TestHTTPSWorkspace(t *testing.T) {
 	}
 	owner.post(t, "/api/tickets/create", fields{"workspaceID": a, "ticketID": "WNG-1", "body": "Private draft"}, 200)
 	member.post(t, "/api/tickets/create", fields{"workspaceID": b, "ticketID": "WNG-1", "body": "Unrelated draft"}, 200)
+	version := owner.post(t, "/api/tickets/read", record, 200)["version"].(string)
 	member.post(t, "/api/tickets/read", record, 403)
-	member.post(t, "/api/tickets/edit", fields{"workspaceID": a, "ticketID": "WNG-1", "body": "blocked"}, 403)
+	member.post(t, "/api/tickets/edit", fields{"workspaceID": a, "ticketID": "WNG-1", "body": "blocked", "version": version}, 403)
 	member.post(t, "/api/tickets/read", fields{"workspaceID": a, "ticketID": "WNG-1", "userID": "first"}, 400)
 	invitation := fields{"workspaceID": a, "recipientIssuer": "test.provider", "recipientID": "second", "role": "member"}
 	invite := func() fields {
@@ -130,7 +131,7 @@ func TestHTTPSWorkspace(t *testing.T) {
 	member.post(t, "/api/invites/accept", join, 200)
 	member.post(t, "/api/invites/accept", join, 403)
 	read(member, "Private draft")
-	member.post(t, "/api/tickets/edit", fields{"workspaceID": a, "ticketID": "WNG-1", "body": "Edited together"}, 200)
+	member.post(t, "/api/tickets/edit", fields{"workspaceID": a, "ticketID": "WNG-1", "body": "Edited together", "version": version}, 200)
 	read(owner, "Edited together")
 	if member.post(t, "/api/tickets/read", fields{"workspaceID": b, "ticketID": "WNG-1"}, 200)["body"] != "Unrelated draft" {
 		t.Fatal("cross-workspace write")
@@ -142,7 +143,7 @@ func TestHTTPSWorkspace(t *testing.T) {
 	invitation["role"] = "viewer"
 	member.post(t, "/api/invites/accept", invite(), 200)
 	read(member, "Edited together")
-	member.post(t, "/api/tickets/edit", fields{"workspaceID": a, "ticketID": "WNG-1", "body": "blocked"}, 403)
+	member.post(t, "/api/tickets/edit", fields{"workspaceID": a, "ticketID": "WNG-1", "body": "blocked", "version": version}, 403)
 	saved := owner.csrf
 	owner.csrf = member.csrf
 	owner.post(t, "/api/tickets/read", record, 403)

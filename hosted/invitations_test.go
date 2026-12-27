@@ -93,14 +93,17 @@ func TestInvitations(t *testing.T) {
 	accept := func() error { return s.AcceptInvite(ctx, second, a, id) }
 	exactlyOne(t, accept, accept)
 	checkOutcome(t, accept(), hosted.ErrDenied)
-	if got, err := s.Read(ctx, second, target); err != nil || got != "before" {
+	got, err := s.Read(ctx, second, target)
+	if err != nil || got.Body != "before" {
 		t.Fatal("viewer read", err)
 	}
-	checkOutcome(t, s.Edit(ctx, second, target, "change"), hosted.ErrDenied)
+	_, err = s.Edit(ctx, second, target, "change", got.Version)
+	checkOutcome(t, err, hosted.ErrDenied)
 	checkOutcome(t, s.ChangeRole(ctx, second, a, guest, hosted.Owner), hosted.ErrDenied)
 	checkOutcome(t, s.ChangeRole(ctx, first, b, guest, hosted.Member), hosted.ErrDenied)
 	checkOutcome(t, s.ChangeRole(ctx, first, a, guest, hosted.Member), nil)
-	checkOutcome(t, s.Edit(ctx, second, target, "after"), nil)
+	_, err = s.Edit(ctx, second, target, "after", got.Version)
+	checkOutcome(t, err, nil)
 	if _, err := s.Invite(ctx, second, a, owner, hosted.Viewer); err != hosted.ErrDenied {
 		t.Fatal("member invited", err)
 	}

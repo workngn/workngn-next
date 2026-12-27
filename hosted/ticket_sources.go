@@ -11,6 +11,7 @@ import (
 )
 
 type Ticket struct {
+	Version   string `json:"version"`
 	ID        string `json:"id"`
 	Body      string `json:"body"`
 	ChannelID string `json:"channelID"`
@@ -43,7 +44,7 @@ func (s Store) TicketFromMessage(ctx context.Context, session Session, space, ch
  SELECT workspace_id,gen_random_uuid()::text,$4,channel_id,id
  FROM hosted.messages WHERE workspace_id=$1 AND channel_id=$2 AND id=$3
  ON CONFLICT (workspace_id,channel_id,message_id) DO NOTHING
- RETURNING id,body,channel_id,message_id`, space, channel, message, body).Scan(&ticket.ID, &ticket.Body, &ticket.ChannelID, &ticket.MessageID)
+ RETURNING version::text,id,body,channel_id,message_id`, space, channel, message, body).Scan(&ticket.Version, &ticket.ID, &ticket.Body, &ticket.ChannelID, &ticket.MessageID)
 		return ticket, err
 	})
 }
@@ -59,7 +60,7 @@ func (s Store) Tickets(ctx context.Context, session Session, space, after string
 				return nil, err
 			}
 		}
-		rows, err := tx.Query(ctx, `SELECT id,body,coalesce(channel_id,''),coalesce(message_id,'')
+		rows, err := tx.Query(ctx, `SELECT version::text,id,body,coalesce(channel_id,''),coalesce(message_id,'')
  FROM hosted.tickets WHERE workspace_id=$1 AND position>$2 ORDER BY position LIMIT $3`, space, position, limit)
 		if err != nil {
 			return nil, err

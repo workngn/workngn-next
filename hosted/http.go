@@ -8,6 +8,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -22,6 +23,8 @@ type API struct {
 	Issuer Issuer
 	Store  Store
 }
+
+var validTicketVersion = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 var errMalformed = errors.New("invalid request")
 
@@ -41,6 +44,9 @@ func (a API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, errMalformed):
 		w.WriteHeader(http.StatusBadRequest)
 		out = map[string]string{"error": "Invalid request."}
+	case errors.Is(err, ErrTicketConflict):
+		w.WriteHeader(http.StatusConflict)
+		out = map[string]string{"error": "Ticket changed. Read it again before saving."}
 	case errors.Is(err, hosted.ErrDenied):
 		w.WriteHeader(http.StatusForbidden)
 		out = map[string]string{"error": "Access denied."}
@@ -235,20 +241,21 @@ func (a API) execute(ctx context.Context, session Session, path string, in map[s
 			return nil, errMalformed
 		}
 		return a.Store.TicketSource(ctx, session, target)
-	case "/api/tickets/create", "/api/tickets/edit":
+	case "/api/tickets/create":
 		if !fields(in, "workspaceID", "ticketID", "body") || len(in["body"]) < 1 || len(in["body"]) > 32768 {
 			return nil, errMalformed
 		}
-		if path == "/api/tickets/create" {
-			return nil, a.Store.Create(ctx, session, target, in["body"])
+		return nil, a.Store.Create(ctx, session, target, in["body"])
+	case "/api/tickets/edit":
+		if !fields(in, "workspaceID", "ticketID", "body", "version") || len(in["body"]) < 1 || len(in["body"]) > 32768 || !validTicketVersion.MatchString(in["version"]) {
+			return nil, errMalformed
 		}
-		return nil, a.Store.Edit(ctx, session, target, in["body"])
+		return a.Store.Edit(ctx, session, target, in["body"], in["version"])
 	case "/api/tickets/read":
 		if !fields(in, "workspaceID", "ticketID") {
 			return nil, errMalformed
 		}
-		body, err := a.Store.Read(ctx, session, target)
-		return map[string]string{"body": body}, err
+		return a.Store.Read(ctx, session, target)
 	default:
 		return nil, errMalformed
 	}

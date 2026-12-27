@@ -41,12 +41,12 @@ Success returns HTTP 200. A dash in the response column means an empty object.
 | `/api/tickets/list` | `workspaceID`, `after`, `limit` | `tickets` |
 | `/api/tickets/source` | `workspaceID`, `ticketID` | `channel`, `message`, `root` |
 | `/api/tickets/create` | `workspaceID`, `ticketID`, `body` | — |
-| `/api/tickets/read` | `workspaceID`, `ticketID` | `body` |
-| `/api/tickets/edit` | `workspaceID`, `ticketID`, `body` | — |
+| `/api/tickets/read` | `workspaceID`, `ticketID` | `body`, `version` |
+| `/api/tickets/edit` | `workspaceID`, `ticketID`, `body`, `version` | `body`, `version` |
 
 The workspace list contains only active memberships for the signed-in person. Each entry has `id`, `name` and the current `role` (`owner`, `member` or `viewer`). Entries sort by UTF-8 name and then ID. An empty array means no active memberships. Pending invitations stay separate. Use the ID for selection because names can repeat. Render names as untrusted text. Refresh after joining or changing access and clear stale selections on loss of access. The directory does not grant access to any operation.
 
-Invitation roles are `member` and `viewer`. The recipient fields identify the intended invitee or member. An invitation ID alone grants no access. Only the intended identity can preview or accept it while it remains active. Show the returned name and role before confirmation. Accept with the same workspace and invitation IDs. Acceptance rechecks the grant. An unsuccessful preview or a changed selection must clear the prior confirmation. Ticket IDs are scoped to their workspace. Bodies accept 1 to 32,768 UTF-8 bytes. Concurrent ticket edits use the last committed value.
+Invitation roles are `member` and `viewer`. The recipient fields identify the intended invitee or member. An invitation ID alone grants no access. Only the intended identity can preview or accept it while it remains active. Show the returned name and role before confirmation. Accept with the same workspace and invitation IDs. Acceptance rechecks the grant. An unsuccessful preview or a changed selection must clear the prior confirmation. Ticket IDs are scoped to their workspace. Bodies accept 1 to 32,768 UTF-8 bytes.
 
 Owners create channels with unique names of 1 to 60 characters without surrounding whitespace. Channel objects include `id` and `name`. Members and owners can post plain text of 1 to 16,000 characters. Use an empty `parentID` for a new message or a top-level message ID from this channel for a reply. Message objects include `id`, `parentID`, `authorID`, `body` and `createdAt`. Render names and messages as untrusted text.
 
@@ -54,7 +54,9 @@ All active workspace roles can list channels and messages. Pages are oldest firs
 
 Owners and members can turn a message or reply into a ticket. Send the reviewed ticket text as `body` (1 to 32,768 UTF-8 bytes, excluding blank inputs). A source can have only one ticket. If another writer created it first or a request ended without confirmation, refresh the ticket list before retrying. The service never replaces that writer’s text during creation.
 
-Any active member, including a viewer, can list tickets using the same pagination fields as channels. Ticket objects contain `id`, `body`, `channelID` and `messageID`. The last two are empty for independent tickets. Use `/api/tickets/source` with a linked ticket ID to read the channel, original message and top-level thread message. For a top-level source, `message` and `root` are identical. Edits keep the original link.
+Any active member, including a viewer, can list tickets using the same pagination fields as channels. Ticket objects contain `id`, `body`, `version`, `channelID` and `messageID`. The last two are empty for independent tickets. Use `/api/tickets/source` with a linked ticket ID to read the channel, original message and top-level thread message. For a top-level source, `message` and `root` are identical. Edits keep the original link.
+
+Send the exact `version` that accompanied the text when editing began. Every successful save returns a new version, even if the text is unchanged. A missing or malformed version returns HTTP 400. An authorized editor who submits an outdated version gets HTTP 409 with only an error message. Keep their draft in memory, read the ticket again and compare it with the new text. Save again only after the editor reviews the changes and chooses to submit against the new version. If access is denied, stop and clear the workspace view.
 
 Errors return one `error` string. HTTP 400 indicates malformed input or an unknown operation. HTTP 403 covers invalid evidence, missing or stale credentials, unavailable records and denied access. HTTP 503 indicates an unavailable service or an uncertain write. Check the current state before retrying a write.
 

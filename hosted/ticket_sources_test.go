@@ -80,9 +80,11 @@ func TestTicketFromMessage(t *testing.T) {
 	checkOutcome(t, err, hosted.ErrDenied)
 	_, err = s.TicketSource(ctx, second, hosted.Target{WorkspaceID: b, TicketID: target.TicketID})
 	checkOutcome(t, err, hosted.ErrDenied)
-	checkOutcome(t, s.Edit(ctx, second, target, "Reviewed and edited"), nil)
+	edited, err := s.Edit(ctx, second, target, "Reviewed and edited", page[0].Version)
+	checkOutcome(t, err, nil)
 	checkOutcome(t, s.ChangeRole(ctx, owner, a, guest, hosted.Viewer), nil)
-	checkOutcome(t, s.Edit(ctx, second, target, "blocked"), hosted.ErrDenied)
+	_, err = s.Edit(ctx, second, target, "blocked", edited.Version)
+	checkOutcome(t, err, hosted.ErrDenied)
 	src, err = s.TicketSource(ctx, second, target)
 	checkOutcome(t, err, nil)
 	if src.Message != reply || src.Root != message || src.Channel != c {
@@ -158,13 +160,18 @@ func TestUpgradeTicketSources(t *testing.T) {
  INSERT INTO hosted.channels (workspace_id,id,name,position) VALUES ('a','same','General',1),('b','same','General',1);
  INSERT INTO hosted.messages (workspace_id,channel_id,id,position,author_id,body) VALUES ('a','same','one',1,'writer','visible'),('b','same','two',1,'writer','private');`)
 	executeSQL(t, legacy, sourceMigration)
+	executeSQL(t, legacy, versionMigration)
 	runtime := pool(t, dir, "legacy", "app")
 	s := Store{DB: runtime}
 	actor := Session{"write"}
 	linked, err := s.TicketFromMessage(ctx, actor, "a", "same", "one", "edited")
 	checkOutcome(t, err, nil)
 	all, err := s.Tickets(ctx, actor, "a", "", 100)
-	if err != nil || !slices.Equal(all, []Ticket{{ID: "old1", Body: "first"}, {ID: "old2", Body: "second"}, linked}) {
+	if err != nil || len(all) != 3 || all[0].Version == "" || all[1].Version == "" || all[0].Version == all[1].Version {
+		t.Fatal("ticket migration did not assign distinct versions", err)
+	}
+	all[0].Version, all[1].Version = "", ""
+	if !slices.Equal(all, []Ticket{{ID: "old1", Body: "first"}, {ID: "old2", Body: "second"}, linked}) {
 		t.Fatal("existing ticket lost during migration", err)
 	}
 	if _, err := legacy.Exec(ctx, `INSERT INTO hosted.tickets(workspace_id,id,body,channel_id,message_id) VALUES ('a','invalid','bad','same','two')`); err == nil {
