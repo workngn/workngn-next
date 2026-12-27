@@ -58,6 +58,8 @@ func describe(ctx context.Context, repo string) (project, error) {
 }
 
 type ticket struct {
+	AgentID        string `json:"agentID,omitempty"`
+	LocalRunID     string `json:"localRunID,omitempty"`
 	RevisionOf     string `json:"revisionOf,omitempty"`
 	PreviousCommit string `json:"previousCommit,omitempty"`
 	PreviousBlob   string `json:"previousBlob,omitempty"`
@@ -94,7 +96,9 @@ type app struct {
 	root              *os.Root
 	dir               *os.File
 	last              os.FileInfo
-	worker            sync.Mutex
+	worker            sync.RWMutex
+	localJobLimit     int
+	localJobs         [2]*activeRun
 	mu                sync.RWMutex
 	tickets           []ticket
 }
@@ -170,7 +174,7 @@ func openData(repo, data string, checkout, gitDir os.FileInfo) (*app, error) {
 		}
 		return nil, err
 	}
-	a := &app{repo: repo, workspaceID: rand.Text(), root: root, dir: dir, checkout: checkout, gitDir: gitDir, tickets: []ticket{}}
+	a := &app{localJobLimit: 1, repo: repo, workspaceID: rand.Text(), root: root, dir: dir, checkout: checkout, gitDir: gitDir, tickets: []ticket{}}
 	if repo != "" {
 		if err := a.load(); err != nil {
 			a.close()
@@ -388,7 +392,11 @@ func (a *app) snapshot(ctx context.Context, p project, unlocked bool) any {
 	a.mu.RUnlock()
 	visible := make([]any, 0, len(tickets))
 	for _, t := range tickets {
-		if !owner {
+		if t.Provider == "demo" {
+			// The publisher requires the stored active run ID to be empty on
+			// acceptance. Keep local history separate from provider run IDs.
+			t.RunID, t.LocalRunID = t.LocalRunID, ""
+		} else if !owner {
 			t.RunID = ""
 		}
 		if !owner && t.Edit {
@@ -423,11 +431,12 @@ func (a *app) snapshot(ctx context.Context, p project, unlocked bool) any {
 		access = "locked"
 	}
 	return struct {
+		LocalJobLimit int               `json:"localJobLimit"`
 		ReceiptAccess string            `json:"receiptAccess"`
 		Codex         readiness         `json:"codex"`
 		WorkspaceID   string            `json:"workspaceID"`
 		Project       project           `json:"project"`
 		Providers     []runner.Provider `json:"providers"`
 		Tickets       []any             `json:"tickets"`
-	}{access, status, a.workspaceID, p, runner.Detect(), visible}
+	}{a.localJobLimit, access, status, a.workspaceID, p, runner.Detect(), visible}
 }

@@ -378,22 +378,35 @@ func (a *app) runCodex(w http.ResponseWriter, r *http.Request, i int, t ticket, 
 	}
 }
 
-func (a *app) cancelCodex(w http.ResponseWriter, r *http.Request) {
+func (a *app) cancelRun(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		RunID string `json:"runID"`
 	}
-	if !a.decode(w, r, &in) || !a.requireOwner(w, r) {
+	if !a.decode(w, r, &in) {
+		return
+	}
+	_, t, ok := a.ticketForAction(w, r, "running")
+	if !ok {
 		return
 	}
 	a.mu.Lock()
 	current := a.codex.active
-	ok := current != nil && current.id == in.RunID && current.ticketID == r.PathValue("id")
+	if t.Provider == "demo" {
+		current = nil
+		for _, job := range a.localJobs {
+			if job != nil && job.ticketID == t.ID {
+				current = job
+				break
+			}
+		}
+	}
+	ok = current != nil && current.cancel != nil && current.id == in.RunID && current.ticketID == t.ID
 	if ok {
 		current.cancel()
 	}
 	a.mu.Unlock()
 	if !ok {
-		problem(w, 409, "That Codex request is no longer running. Refresh the ticket.")
+		problem(w, 409, "This run can no longer be stopped. Refresh the ticket.")
 		return
 	}
 	a.state(w, r)
