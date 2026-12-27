@@ -70,6 +70,31 @@ The draft lists each commit reachable from the candidate and absent from the bas
 
 Review the changes locally and write the user-facing summary separately. File counts alone cannot establish behavior, compatibility, CI status or release approval. Keep the revision list and draft local. This command leaves the existing tip-only `NOTES.md` untouched and has no publishing step.
 
+## Prepare a source prerelease locally
+
+Keep the original candidate and the exact `draft.md` generated above. Save any editorial changes separately. Use the full baseline and candidate IDs, channel and version from the review record. Take the 64-character lowercase SHA-256 of **source.tar** from the independent verification record. The proposed tag is exactly the candidate version. Only canary, beta and test are supported.
+
+Choose one existing private staging directory outside the candidate and reuse it across reviews. With the variables from the draft step, run the following from the trusted checkout.
+
+```sh
+staging='/absolute/path/to/private-staging'
+digest='recorded source.tar SHA-256'
+node tools/preview/channels/prerelease.mjs "$base" "$sha" "$channel" "$version" \
+    "$folder" "$review/draft.md" "$digest" "$staging"
+```
+
+Require exit status zero. The command verifies the candidate, history and notes again. It writes a new directory named for the proposed tag. Keep `prerelease.json` local. It records the proposed tag, channel, exact commit and baseline, draft digest and SHA-256 of each proposed asset. Compare these to the review record. All three channels use the same public asset allowlist.
+
+| File under `assets/` | Contents |
+| --- | --- |
+| `source.tar` | Exact source bytes reproduced from the verified commit |
+| `RELEASE_NOTES.md` | Version, revision, baseline and aggregate change summary |
+| `SHA256SUMS` | Fresh checksums of those two files |
+
+Check the staged copy with `(cd "$staging/$version/assets" && shasum -a 256 -c SHA256SUMS)`. Keep the original tip notes, operator draft, revision list, local manifest and all Mac artifacts outside the proposed assets. Review the committed source itself before any separate distribution decision.
+
+A pre-existing local tag or staging entry stops preparation. Reuse one staging root because other roots and remote tags or releases are invisible offline. Treat an interrupted directory without a complete manifest as unusable. This command never creates a tag, signs, publishes or approves a release. Stable remains on hold.
+
 ## Stable and local Mac evidence
 
 Manual dispatch requests only the stable gate. The original and retrying actors must both be the designated owner. The login defaults to the repository owner. For an organization the maintainer must designate an individual using the repository variable `RELEASE_OWNER`.
