@@ -368,7 +368,7 @@ func ticketID(index int) string { return fmt.Sprintf("WNG-%d", index+1) }
 func (a *app) save(next []ticket) error {
 	return a.replaceSnapshot("state.json", &a.last, history{Version: 1, Repo: a.repo, Tickets: next}, func() {
 		for i, t := range next {
-			if t.Origin != nil && (i >= len(a.tickets) || t != a.tickets[i]) {
+			if (t.Origin != nil || t.LocalRunID != "") && (i >= len(a.tickets) || t != a.tickets[i]) {
 				a.reviewRevision++
 				break
 			}

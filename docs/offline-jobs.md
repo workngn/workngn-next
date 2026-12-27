@@ -32,3 +32,12 @@ git branch --list 'workngn/WNG-1-*'
 ```
 
 Use `git show` with the full branch name and compare the parent commit with the recorded base. Keep any work you want to recover. If the data folder or checkout changed unexpectedly, stop and back up both before further changes. Restore a matching pair of Git history and private data together.
+
+## Prepare briefs from Goals
+
+Open the checkout’s project workspace and create two **Local demo** profiles in Agents. Assign each a different subtask in the same goal. Use **Goals → Prepare local briefs…** to see eligible tasks and the number of free workers. Review the title and description of each ticket, check the approvals you want, then choose **Start selected briefs**.
+
+- Choose at most one task per assignee and one per free slot. Subtasks must be in Backlog or In progress, with an open parent and all direct dependencies done. A changed plan, assignment, profile, linked ticket or insufficient capacity blocks the selection before any job starts.
+- Each worker copies the approved text into a linked Git ticket or reuses a matching idle ticket. The result is a Markdown brief on a local branch. The profile labels the assignment. The writer does not execute instructions or edit source files. Keep private information out of the brief.
+- Watch each worker on Goals. **Stop this job** affects only that attempt. Open the Git link to inspect the diff and decide on acceptance. Choose **Stay here** if you need to keep an unsent draft. No project status changes automatically. Check for a leftover branch before retrying a stopped job.
+- In a personal workspace, **Prepare checklist…** opens message selection for an eligible subtask with a source thread. Review the chosen text before approving. The fixed checklist tool uses no Git, model or network service. A checkout has its own separate workspace.

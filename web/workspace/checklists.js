@@ -90,7 +90,11 @@ export function setupChecklists({ view, modal, context, request, error }) {
     const action = button.dataset.check;
     const route = location.hash;
     function focusResult() {
-      if (route === location.hash) document.querySelector("#check-title")?.focus();
+      if (route === location.hash) {
+        const result = document.querySelector("#check-title") ||
+          view.querySelector('[data-subtask="' + item.id + '"] a[href="#item/' + item.id + '/check"]');
+        result?.focus();
+      }
     }
     if (action !== "select") {
       button.disabled = true;
