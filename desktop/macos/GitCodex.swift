@@ -61,7 +61,7 @@ struct GitDisclosure {
     let summary: String
     let details: String
 
-    init?(_ preview: [String: Any], for request: GitCodexRequest) {
+    init?(_ preview: [String: Any], for request: GitCodexRequest, limit: Int = 0) {
         guard request.action == "preview",
               let ticket = preview["ticketID"] as? String, ticket == request.ticket,
               let approval = preview["approval"] as? String, !approval.isEmpty,
@@ -89,7 +89,18 @@ struct GitDisclosure {
         self.approval = approval
         self.ticket = ticket
         workspaceID = request.workspaceID
-        summary = "ChatGPT \(plan) · Account \(account)\n\(model) · Codex \(version)"
+        var count = ""
+        if limit > 0 {
+            guard let maximum = preview["requestLimit"] as? NSNumber,
+                  CFGetTypeID(maximum) != CFBooleanGetTypeID(), maximum as? Int == limit,
+                  let remaining = preview["remainingRequests"] as? NSNumber,
+                  CFGetTypeID(remaining) != CFBooleanGetTypeID(), let left = remaining as? Int,
+                  (1...limit).contains(left) else { return nil }
+            count = "\nSession requests · \(left) of \(limit) remaining"
+        } else if preview["requestLimit"] != nil || preview["remainingRequests"] != nil {
+            return nil
+        }
+        summary = "ChatGPT \(plan) · Account \(account)\n\(model) · Codex \(version)" + count
         var text = "Ticket  \(ticket)\n\(title)\n\(description)\n\nFile  \(path)\nOriginal base  \(base)\nInput blob  \(blob)"
         if let revision = task["RevisionOf"] {
             guard let feedback = task["Feedback"], !feedback.isEmpty, task.count == 9 else { return nil }
@@ -117,6 +128,7 @@ struct GitDisclosure {
 @MainActor
 final class GitCodexBridge: NSObject, WKScriptMessageHandlerWithReply {
     private let owner: Owner
+    private let limit: Int
     private weak var window: NSWindow?
     private let repo: URL
     private let picker: HandoffBridge.Picker
@@ -126,7 +138,8 @@ final class GitCodexBridge: NSObject, WKScriptMessageHandlerWithReply {
     var origin: Origin?
     private enum Failure: Error { case stale }
 
-    init(owner: Owner, window: NSWindow, repo: URL, picker: @escaping HandoffBridge.Picker) {
+    init(owner: Owner, window: NSWindow, repo: URL, picker: @escaping HandoffBridge.Picker, limit: Int) {
+        self.limit = limit
         self.owner = owner
         self.window = window
         self.repo = repo
@@ -205,7 +218,7 @@ final class GitCodexBridge: NSObject, WKScriptMessageHandlerWithReply {
         if request.action == "preview", reply["status"] as? Int == 200 {
             guard let text = reply["body"] as? String,
                   var data = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
-                  let disclosure = GitDisclosure(data, for: request) else { throw Failure.stale }
+                  let disclosure = GitDisclosure(data, for: request, limit: limit) else { throw Failure.stale }
             data["approval"] = disclosure.reference
             reply["body"] = String(decoding: try JSONSerialization.data(withJSONObject: data), as: UTF8.self)
             pending = disclosure

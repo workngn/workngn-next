@@ -76,10 +76,12 @@ Choose a fully downloaded private file on local storage outside the app’s data
 ## Optional Codex text tasks
 
 1. Save or copy your drafts. In **Agents**, choose **Set up Codex**, or use **Workngn Next → Codex…**. Cancel keeps your current window and drafts. Switching modes restarts the local server and discards unsent work.
-2. Select a detected CLI, check its resolved path and choose **Review Selection**. Use **Choose File…** for other installations. [Detection](../../docs/codex.md#connect-in-the-mac-app) checks only file metadata. Choose **Trust and Connect** only if you recognize the executable. It runs with your Mac account permissions. Use a supported installation you control.
+2. Select a detected CLI, check its resolved path and choose **Review Selection**. Use **Choose File…** for other installations. [Detection](../../docs/codex.md#connect-in-the-mac-app) checks only file metadata. Optionally set a [request limit for this connection](../../docs/codex.md#limit-requests-for-one-mac-connection). Choose **Trust and Connect** only if you recognize the executable. It runs with your Mac account permissions. Use a supported installation you control.
 3. If prompted, choose whether to open the browser to sign in with ChatGPT. Workngn uses a separate profile at `~/Library/Application Support/workngn-next/mac-codex`. Connecting checks the account. It sends no task.
 4. Assign a ticket to a Codex agent, preview the request and approve only the text you want to send. A run may use your plan allowance or incur charges. Stopping cannot undo usage or charges.
 5. Use **Manage Codex** to disconnect. Quitting also ends this connection. Reopening starts offline. Disconnecting leaves the dedicated CLI sign-in on disk.
+
+Personal and Git setup both offer **Maximum Codex requests this session**. Leave it blank or enter 1–9999. This counts submissions, including those stopped or failed after sending. Charges and plan usage are separate. Only the owner sees how many requests remain. Disconnecting clears the count and limit.
 
 The dedicated profile runs one request at a time. You can [review other tickets](../../docs/codex.md#supervise-several-tickets) while it runs. Disconnecting stops the active request and clears pending previews. Reconnecting never starts work automatically.
 

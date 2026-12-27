@@ -24,13 +24,13 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     private var returnToAgents = false
     enum Launch {
         case offline
-        case connect(URL)
-        case signIn(URL)
+        case connect(CodexSession)
+        case signIn(CodexSession)
 
-        var executable: URL? {
+        var session: CodexSession? {
             switch self {
             case .offline: return nil
-            case .connect(let url), .signIn(let url): return url
+            case .connect(let session), .signIn(let session): return session
             }
         }
     }
@@ -159,8 +159,8 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
 
     func launch(_ mode: Launch) {
         guard !quitting else { return }
-        message(mode.executable == nil ? "Opening your workspace…" : "Connecting the dedicated Codex profile…",
-                retry: false, cancel: mode.executable != nil)
+        message(mode.session == nil ? "Opening your workspace…" : "Connecting the dedicated Codex profile…",
+                retry: false, cancel: mode.session != nil)
         if child?.isRunning == true {
             nextLaunch = mode
             stop()
@@ -172,9 +172,9 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         process.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/workngn")
         let data = home.appendingPathComponent("Library/Application Support/workngn-next/personal")
         process.arguments = ["-desktop", "-listen", "127.0.0.1:0", "-data", data.path]
-        if let binary = mode.executable {
+        if let session = mode.session {
             let profile = home.appendingPathComponent("Library/Application Support/workngn-next/mac-codex")
-            process.arguments! += ["-codex-bin", binary.path, "-codex-home", profile.path]
+            process.arguments! += ["-codex-bin", session.executable.path, "-codex-home", profile.path] + session.arguments
             if case .signIn = mode { process.arguments!.append("-codex-login") }
         }
         process.environment = ["HOME": home.path, "PATH": "/usr/bin:/bin"]
@@ -195,7 +195,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         }
         child = process
         input = control
-        if mode.executable != nil {
+        if mode.session != nil {
             do {
                 owner = try Owner(process: process, input: control.fileHandleForWriting)
             } catch {
@@ -229,7 +229,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
                 confirmSignIn(binary)
                 return
             }
-            if mode.executable != nil && line != "busy" {
+            if mode.session != nil && line != "busy" {
                 message("Codex could not connect. Check the CLI version and profile. Try again to reopen offline.")
                 return
             }
@@ -537,7 +537,7 @@ extension App: WKScriptMessageHandlerWithReply {
         }
     }
 
-    private func confirmSignIn(_ binary: URL) {
+    private func confirmSignIn(_ binary: CodexSession) {
         message("Your dedicated profile needs ChatGPT sign-in.", retry: false)
         let alert = NSAlert()
         alert.messageText = "Sign in with ChatGPT?"
@@ -635,7 +635,7 @@ extension App: NSWindowDelegate {
         }
     }
 
-    private func trustCLI(repo: URL?, warning: String = "") async -> URL? {
+    private func trustCLI(repo: URL?, warning: String = "") async -> CodexSession? {
         let explanation = repo == nil
             ? "After you confirm trust, Workngn checks the dedicated ChatGPT profile. Each task needs separate approval.\n\n" + warning
             : "Git review uses only an existing Workngn sign-in. Set it up in your personal workspace first."
@@ -650,12 +650,14 @@ extension App: NSWindowDelegate {
         alert.informativeText = checkout + "Executable\n" + candidate.url.path + "\n\nWorkngn profile\n" + profile.path
             + "\n\nThis program runs with your Mac permissions and can access the dedicated profile. Connecting checks ChatGPT sign-in. No ticket is sent now. Each run requires approval and may incur charges. " + effects
         alert.addButton(withTitle: "Cancel")
-        alert.addButton(withTitle: "Trust and Connect")
-        guard await alert.beginSheetModal(for: window) == .alertSecondButtonReturn else { return nil }
+        let limit = SessionLimit(alert.addButton(withTitle: "Trust and Connect"))
+        alert.accessoryView = limit.view
+        guard await alert.beginSheetModal(for: window) == .alertSecondButtonReturn,
+              let maximum = limit.value else { return nil }
         guard candidate.unchanged else {
             await invalidCodex(in: window)
             return nil
         }
-        return candidate.url
+        return CodexSession(candidate.url, limit: maximum)
     }
 }

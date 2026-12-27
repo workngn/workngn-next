@@ -202,7 +202,7 @@ struct Smoke {
                                     return
                                 }
                                 if stage > 0 {
-                                    delegate.launch(stage == 1 ? .connect(home.appendingPathComponent("mock")) : .offline)
+                                    delegate.launch(stage == 1 ? .connect(CodexSession(home.appendingPathComponent("mock"))) : .offline)
                                     precondition(!delegate.validateMenuItem(item))
                                 }
                                 stage += 1
@@ -266,7 +266,7 @@ struct Smoke {
                             guard case .success(let answer) = result else { exit(4) }
                             if answer as? Bool != true { poll(); return }
                             if stage == 0 {
-                                delegate.launch(.connect(home.appendingPathComponent("mock")))
+                                delegate.launch(.connect(CodexSession(home.appendingPathComponent("mock"), limit: 2)))
                             } else if stage == 1 {
                                 let testCase = home.appendingPathComponent("Library/Application Support/workngn-next/mac-codex/testcase")
                                 try! Data("hang".utf8).write(to: testCase)
@@ -357,7 +357,8 @@ if (!setupButton || setupButton.textContent !== (connected ? 'Manage Codex' : 'S
 const handlers = window.webkit.messageHandlers;
 if (!handlers.workngnSetup) throw Error();
 const snapshot = await fetch('/api/workspace').then(r => r.json());
-if (snapshot.codex.unlocked || sessionStorage.length || localStorage.length) throw Error();
+if (snapshot.codex.unlocked || sessionStorage.length || localStorage.length ||
+    "requestLimit" in snapshot.codex || "remainingRequests" in snapshot.codex) throw Error();
 if (!connected) {
   if (handlers.workngnOwner || snapshot.codex.enabled) throw Error();
   if (stage === 3 && (snapshot.taskResults.map(t=>t.status).join() !== 'accepted,failed' ||
@@ -367,7 +368,8 @@ if (!connected) {
 const call = (path, body = null, workspaceID = snapshot.workspaceID) =>
   handlers.workngnOwner.postMessage({ path, body: body && JSON.stringify(body), workspaceID });
 const owner = JSON.parse((await call('/api/workspace', null, '')).body);
-if (!owner.codex.unlocked || !owner.codex.ready) throw Error();
+if (!owner.codex.unlocked || !owner.codex.ready || owner.codex.requestLimit !== 2 ||
+    owner.codex.remainingRequests !== 3 - stage) throw Error();
 for (const args of [['/api/codex/unlock',{}], ['/api/workspace/items',{},'stale']]) {
   if (await call(...args).then(() => true, () => false)) throw Error();
 }
@@ -381,10 +383,19 @@ const wait = async selector => {
 };
 const click = async selector => (await wait(selector)).click();
 const approve = async id => {
-  await click('.task-activity a[href="#item/' + id + '"]');
-  await click('[data-task=review]');
+  if (stage === 1) {
+    await click('.task-activity a[href="#item/' + id + '"]');
+    await click('[data-task=review]');
+  } else {
+    // A different task used one request. Refresh the old disclosure.
+    await click('.agent-ticket[href="#item/' + id + '"]');
+    await click('[data-task=select]');
+    await click('dialog[open] button[type=submit]');
+    await wait('dialog[open] [data-keep]');
+  }
   const dialog = await wait('dialog[open]');
   if (!dialog.textContent.includes(id) || !dialog.querySelector('.cost') ||
+      !dialog.textContent.includes((3 - stage) + ' of 2 remaining') ||
       document.activeElement !== dialog.querySelector('h2')) throw Error();
   await click('dialog[open] button[type=submit]');
 };
@@ -412,9 +423,15 @@ if (stage === 1) {
   await wait('.task:not(:has([data-task=accept]))');
 } else {
   await approve('WNG-2');
+  for (let i = 0; i < 100; i++) {
+    if (JSON.parse((await call('/api/workspace')).body).codex.remainingRequests === 0) break;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
   await click('[data-task=cancel]');
-  await wait('[data-task=select]');
-  if (!document.querySelector('.task').textContent.includes('Run stopped')) throw Error();
+  await wait('[data-task=check]');
+  const task = document.querySelector('.task');
+  if (!task.textContent.includes('Run stopped') || !task.textContent.includes('0 of 2 remaining') ||
+      task.querySelector('[data-task=select]')) throw Error();
 }
 const locked = await fetch('/api/workspace').then(r => r.json());
 if (locked.taskResults.some(t=>t.text)) throw Error();
@@ -512,6 +529,14 @@ private func checkoutSmoke(_ personal: WKWebView, _ delegate: App, _ home: URL, 
             let labels = views(trust.contentView!).compactMap { ($0 as? NSTextField)?.stringValue }
             precondition(labels.contains { $0.contains(path) && $0.contains(home.appendingPathComponent("mock").path)
                 && $0.contains("mac-codex") && $0.contains("charges") })
+            let input = views(trust.contentView!).compactMap { $0 as? NSTextField }.first { $0.isEditable }!
+            let submit = views(trust.contentView!).compactMap { $0 as? NSButton }.first { $0.title == "Trust and Connect" }!
+            precondition(input.stringValue.isEmpty && submit.isEnabled)
+            for value in ["0", "10000", "2"] {
+                input.stringValue = value
+                input.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: input))
+                precondition(submit.isEnabled == (value == "2"))
+            }
             personal.window!.endSheet(trust, returnCode: .alertSecondButtonReturn)
         }
         while true {
@@ -730,7 +755,7 @@ private func gitCodexSmoke(_ web: WKWebView, _ profile: URL) async throws {
         try await wait(button)
         _ = try await evaluate(button + ".click()")
     }
-    func confirm(_ approve: Bool) async throws {
+    func confirm(_ approve: Bool, left: Int = 2) async throws {
         try await press("Preview request")
         try await wait("document.querySelector('#consent').open")
         let exact = try await evaluate("""
@@ -743,11 +768,14 @@ private func gitCodexSmoke(_ web: WKWebView, _ profile: URL) async throws {
           document.activeElement.id === 'consent-title';
         """)
         precondition(exact)
+        try await wait("document.querySelector('#consent').textContent.includes('\(left) of 2 remaining')")
         try await click("#approve")
         while web.window?.attachedSheet == nil { try await pause() }
         let sheet = web.window!.attachedSheet!
         func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
         let disclosure = views(sheet.contentView!).compactMap { ($0 as? NSTextView)?.string }
+        let labels = views(sheet.contentView!).compactMap { ($0 as? NSTextField)?.stringValue }
+        precondition(labels.contains { $0.contains("\(left) of 2 remaining") })
         precondition(disclosure.contains { $0.contains("Private checkout change") && $0.contains("layout.css")
             && $0.contains("overflow: hidden") && !$0.contains("unstaged style") })
         web.window!.endSheet(sheet, returnCode: approve ? .alertSecondButtonReturn : .alertFirstButtonReturn)
@@ -777,7 +805,8 @@ private func gitCodexSmoke(_ web: WKWebView, _ profile: URL) async throws {
     try await press("Stop run")
     try await wait("document.querySelector('#ticket .failed')")
     try Data("edit".utf8).write(to: profile.appendingPathComponent("testcase"))
-    try await confirm(true)
+    try await confirm(true, left: 1)
+    try await wait("document.querySelector('#account').textContent.includes('0 of 2 remaining')")
     try await wait("document.querySelector('#ticket .patch')?.textContent.includes('overflow-wrap: anywhere')")
     try await press("Accept result")
     try await click("#confirm")
@@ -785,7 +814,8 @@ private func gitCodexSmoke(_ web: WKWebView, _ profile: URL) async throws {
     let privateEdit = try await evaluate("""
     const state = await fetch('/api/state').then(r => r.json());
     const text = JSON.stringify(state);
-    return !state.codex.unlocked && !text.includes('Private checkout change') &&
+    return !state.codex.unlocked && !('requestLimit' in state.codex) && !('remainingRequests' in state.codex) &&
+      !text.includes('Private checkout change') &&
       !text.includes('layout.css') && !text.includes('overflow-wrap: anywhere') &&
       !localStorage.length && !sessionStorage.length && !!window.webkit.messageHandlers.workngnHandoff;
     """)

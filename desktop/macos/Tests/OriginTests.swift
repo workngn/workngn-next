@@ -86,6 +86,24 @@ struct OriginTests {
             "prompt":#"{"TicketID":"WNG-1","Title":"Fix","Description":"","Path":"layout.css","Base":"start","Blob":"object","Content":"a {}"}"#,
             "expiresAt":"2100-01-01T10:00:00.123456789Z"
         ]
+        precondition(SessionLimit.parse("") == 0)
+        precondition(SessionLimit.parse("1") == 1 && SessionLimit.parse("9999") == 9999)
+        for invalid in ["0", "01", " 1", "10000", "-1", "+2", "1.5", "1e2", "2\n", "٢"] {
+            precondition(SessionLimit.parse(invalid) == nil)
+        }
+        precondition(GitDisclosure(response, for: preview, limit: 2) == nil)
+        response["requestLimit"] = 2
+        for invalid in [0, -1, 3, true, 1.5, "2"] as [Any] {
+            response["remainingRequests"] = invalid
+            precondition(GitDisclosure(response, for: preview, limit: 2) == nil)
+        }
+        response["remainingRequests"] = 1
+        let limited = GitDisclosure(response, for: preview, limit: 2)!
+        precondition(limited.summary.contains("1 of 2 remaining"))
+        precondition(GitDisclosure(response, for: preview, limit: 3) == nil)
+        precondition(GitDisclosure(response, for: preview) == nil)
+        response.removeValue(forKey: "requestLimit")
+        response.removeValue(forKey: "remainingRequests")
         let disclosure = GitDisclosure(response, for: preview)!
         precondition(disclosure.reference != disclosure.approval)
         precondition(disclosure.details.contains("a {}") && disclosure.summary.contains("test-account"))

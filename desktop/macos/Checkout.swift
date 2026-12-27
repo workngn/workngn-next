@@ -26,7 +26,7 @@ final class Checkout: NSObject, NSWindowDelegate, WKNavigationDelegate {
         window.center()
     }
 
-    func start(home: URL, repo: URL, picker: HandoffBridge.Picker?, jobs: Int, codex: URL?) {
+    func start(home: URL, repo: URL, picker: HandoffBridge.Picker?, jobs: Int, codex: CodexSession?) {
         window.title = "Git Review — " + repo.lastPathComponent
         message("Opening Git review…")
         show()
@@ -34,7 +34,7 @@ final class Checkout: NSObject, NSWindowDelegate, WKNavigationDelegate {
         process.arguments = ["-desktop", "-desktop-handoff", "-listen", "127.0.0.1:0", "-repo", repo.path, "-local-jobs", String(jobs)]
         if let codex {
             let profile = home.appendingPathComponent("Library/Application Support/workngn-next/mac-codex")
-            process.arguments! += ["-desktop-git-codex", "-codex-bin", codex.path, "-codex-home", profile.path]
+            process.arguments! += ["-desktop-git-codex", "-codex-bin", codex.executable.path, "-codex-home", profile.path] + codex.arguments
         }
         process.environment = ["HOME": home.path, "PATH": "/usr/bin:/bin"]
         process.currentDirectoryURL = Bundle.main.bundleURL
@@ -58,9 +58,9 @@ final class Checkout: NSObject, NSWindowDelegate, WKNavigationDelegate {
             let owner = try Owner(process: process, input: control.fileHandleForWriting, scope: .handoff)
             let bridge = HandoffBridge(owner: owner, window: window, repo: repo, picker: picker)
             handoff = bridge
-            if codex != nil {
+            if let codex {
                 let edits = try Owner(process: process, input: control.fileHandleForWriting, scope: .gitCodex)
-                codexBridge = GitCodexBridge(owner: edits, window: window, repo: repo, picker: bridge.picker)
+                codexBridge = GitCodexBridge(owner: edits, window: window, repo: repo, picker: bridge.picker, limit: codex.limit)
             }
         } catch {
             fail("Couldn’t open a private connection. Close this window and reopen the checkout.")

@@ -21,6 +21,14 @@ Both Mac setup windows check for executables inside the ChatGPT and Codex app bu
 
 If setup fails, **Try again** opens the offline workspace. Check the executable and profile, then start setup again. If the account is wrong, cancel the request and disconnect. Disconnecting keeps the dedicated sign-in, even if you later choose a different executable. Never replace profile files while the app is running or copy credentials into this folder.
 
+### Limit requests for one Mac connection
+
+Before **Trust and Connect**, enter a whole number from 1 to 9999 under **Maximum Codex requests this session**, or leave it blank for no request limit. The choice applies to this personal or Git connection. Every task still needs individual approval. The owner sees the remaining count before sending, including the request under consideration. Ordinary browser windows do not receive that count.
+
+Workngn counts a request when it sends it to the CLI. A stopped or failed request can still count after that point. Previews, rejected confirmations and local validation failures before sending use none. If another task used a request, preview again to check the new count. At zero you can still review and accept existing results.
+
+The count tracks submissions only. It cannot limit charges or measure provider usage or plan balance. Checking the account keeps the count unchanged. Disconnecting or quitting ends the session. Reopening the app starts offline, with no request queued and no saved limit. Set a new limit when you reconnect.
+
 ## Review one file in the Mac app
 
 The Git window starts offline. This optional workflow uses the Mac profile you set up above. It has been tested with a simulated CLI and a disposable checkout. A live account has not been verified.
