@@ -18,7 +18,11 @@ func TestStageBrowser(t *testing.T) {
 	if out, err := exec.CommandContext(t.Context(), "go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
 		t.Fatalf("build: %s", out)
 	}
-	if out, err := exec.CommandContext(t.Context(), "node", "testdata/stage.cjs", bin, filepath.Dir(pg)).CombinedOutput(); err != nil {
+	runner := filepath.Join(dir, "workngn-runner")
+	if out, err := exec.CommandContext(t.Context(), "go", "build", "-o", runner, "../workngn-runner").CombinedOutput(); err != nil {
+		t.Fatalf("runner build: %s", out)
+	}
+	if out, err := exec.CommandContext(t.Context(), "node", "testdata/stage.cjs", bin, filepath.Dir(pg), runner, dir).CombinedOutput(); err != nil {
 		t.Fatalf("staging rehearsal: %s", out)
 	}
 }

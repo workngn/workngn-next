@@ -19,9 +19,10 @@ import (
 // API is a staging HTTPS handler. Supply the exact trusted host, an identity
 // pool with a trusted verifier, and a separate runtime pool. It never listens.
 type API struct {
-	Gate   Gate
-	Issuer Issuer
-	Store  Store
+	Gate    Gate
+	Issuer  Issuer
+	Store   Store
+	Runners *RunnerHub // Optional, only for the disposable stage.
 }
 
 var validUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
@@ -189,6 +190,11 @@ func (a API) execute(ctx context.Context, session Session, path string, in map[s
 	recipient := Subject{Issuer: in["recipientIssuer"], ID: in["recipientID"]}
 	target := hosted.Target{WorkspaceID: workspace, TicketID: in["ticketID"]}
 	switch path {
+	case "/api/runners/list", "/api/runners/approve", "/api/runners/revoke":
+		if a.Runners == nil {
+			return nil, hosted.ErrDenied
+		}
+		return a.Runners.control(ctx, session, path, in)
 	case "/api/account/export":
 		limit, err := strconv.Atoi(in["limit"])
 		if !fields(in, "workspaceID", "afterChannelID", "afterMessageID", "limit") ||

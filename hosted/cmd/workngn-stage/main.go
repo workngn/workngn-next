@@ -81,7 +81,11 @@ func serve(ctx context.Context, c *cluster) error {
 	mux := http.NewServeMux()
 	mux.Handle("/team/", hosteddb.TeamBrowser(host, identityModule))
 	mux.Handle("/stage/pair", p.handler(host))
-	mux.Handle("/api/", hosteddb.API{Gate: hosteddb.Gate{Host: host}, Store: hosteddb.Store{DB: c.runtime},
+	store := hosteddb.Store{DB: c.runtime}
+	runners := hosteddb.NewRunnerHub(host, store)
+	mux.Handle("/stage/runner", runners)
+	mux.Handle("/runners/", runnerPage(host))
+	mux.Handle("/api/", hosteddb.API{Gate: hosteddb.Gate{Host: host}, Store: store, Runners: runners,
 		Issuer: hosteddb.Issuer{DB: c.identity, Verify: p.verify}})
 	server := http.Server{
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

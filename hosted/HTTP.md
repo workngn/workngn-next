@@ -133,3 +133,25 @@ Keep public access disabled. Launch still needs a real identity provider and pro
 ## Workspace directory migration
 
 Apply [007](migrations/007_workspace_directory.sql) once as the migration owner inside a transaction on staging schema version 6. The function grants only the runtime role access to the current session’s directory. To roll back, disable the list operation and restore the previous application. The additional function can remain unused.
+
+## Optional staging runner presence
+
+Only the [disposable staging service](STAGING.md#check-a-local-runner-connection)
+wires this in-memory capability. The regular signed-in owner routes use
+the JSON, session and same-origin checks above.
+
+| POST path | Required string fields | Success |
+| --- | --- | --- |
+| `/api/runners/list` | `workspaceID` | `runners` array for this workspace |
+| `/api/runners/approve` | `workspaceID`, `project`, `reference` | Empty object, once per pending connection |
+| `/api/runners/revoke` | `workspaceID`, `project`, `reference` | Empty object, closes a pending or approved connection |
+
+The separate CLI-only `POST /stage/runner` requires pinned loopback TLS,
+`Content-Type: application/json` and `X-Workngn-Runner: 1`. It rejects
+browser origins, cookies and authorization headers. Its only input is
+`workspaceID` and `project`. Unknown workspace IDs also receive a pending
+stream so this endpoint cannot enumerate teams. The newline-delimited
+JSON stream and owner list contain the requested scope, a server-generated
+public `reference`, `status` (`pending`, `enrolled` or final `ended`) and
+`until` in UTC. Treat a stream failure or timeout as immediate disconnect.
+No persistent pairing, task grant, agent identity or result is conveyed.

@@ -133,6 +133,8 @@ async function exercise(){
       await p.locator("#messages").getByText(body,{exact:true}).waitFor({timeout:10000});
     }
   }
+  phase="runner controls";
+  await require("./runner.cjs")({owner,guest,workspaceID,url,fp,button,click,step:value=>{phase=value}});
   phase="session recovery";
   await guest.reload();
   await guest.locator("#choices button").waitFor();
