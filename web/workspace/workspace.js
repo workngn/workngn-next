@@ -1,3 +1,4 @@
+import { setupProjectViews } from "./project-views.js";
 import { setupReadPosition } from "./channel-read.js";
 import { setupLocalTeam } from "./team-setup.js";
 import { setupGoalJobs } from "./goal-jobs.js";
@@ -48,6 +49,8 @@ async function request(path, payload) {
   if (busy) throw new Error("Wait for the previous request to finish.");
   busy = true;
   $("#refresh").disabled = true;
+  const viewButtons = view.querySelectorAll("[data-views]");
+  viewButtons.forEach(button => button.disabled = true);
   try {
     const { next, createdID } = await exchange(path, payload);
     if (payload?.action === "preview") return next;
@@ -61,6 +64,7 @@ async function request(path, payload) {
   } finally {
     busy = false;
     $("#refresh").disabled = false;
+    viewButtons.forEach(button => button.disabled = false);
   }
 }
 
@@ -85,6 +89,7 @@ const context = {
 
 const messageSearch = setupMessageSearch(view, context);
 const filters = setupTriage(view, context, ticketResults);
+setupProjectViews({ view, modal, context, filters, request, render, navigate, error });
 setupPlans({ view, modal, context, error });
 setupReadPosition({ view, request, render, error });
 setupGoalJobs({ view, modal, context, exchange, error });

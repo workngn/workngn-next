@@ -141,9 +141,10 @@ export function tickets(state, project, board, filters = {}, goalGroups) {
   if (goalGroups) return html`<div class="tickets" data-project="${project.id}" data-layout="goals">
     ${toolbar}${goals(state, project.id, tasks, goalGroups)}</div>`;
   const visible = items.filter(item => matches(item, filters, tasks));
+  const hasPlans = items.some(t => tasks.has(t.id));
   return html`<div class="tickets" data-project="${project.id}" data-layout="${board ? "board" : "list"}">
     ${toolbar}
-    ${items.length ? ticketControls(state, filters, visible.length, items.length, items.some(t => tasks.has(t.id))) : ""}
+    ${ticketControls(state, project.id, filters, visible.length, items.length, hasPlans)}
     <div class="ticket-results">${!items.length && !board ?
       html`<div class="empty"><span class="tile">${icon("ticket")}</span><h2>No tickets yet</h2>
         <p>Create a ticket here or start with a message.</p>
