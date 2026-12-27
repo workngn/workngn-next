@@ -18,11 +18,12 @@ import (
 	"github.com/workngn/workngn-next/internal/runner"
 )
 
-// Only the folder suffix and immutable scope accompany the existing Git
+// Only the folder suffix and immutable scope accompany the selected Git
 // metadata on disk. Read the patch from Git, never from the editable copy.
 type fileBinding struct {
-	ID    string `json:"id"`
-	Scope string `json:"scope"`
+	ID    string               `json:"id"`
+	Scope string               `json:"scope"`
+	Files []runner.HandoffFile `json:"files,omitempty"`
 }
 
 type filePreview struct {
@@ -32,13 +33,14 @@ type filePreview struct {
 }
 
 type fileAction struct {
-	Summary     string `json:"summary"`
-	Action      string `json:"action"`
-	Path        string `json:"path"`
-	Approval    string `json:"approval"`
-	Approved    bool   `json:"approved"`
-	Commit      string `json:"commit"`
-	PatchDigest string `json:"patchDigest"`
+	Summary     string   `json:"summary"`
+	Action      string   `json:"action"`
+	Path        string   `json:"path"`
+	Paths       []string `json:"paths"`
+	Approval    string   `json:"approval"`
+	Approved    bool     `json:"approved"`
+	Commit      string   `json:"commit"`
+	PatchDigest string   `json:"patchDigest"`
 }
 
 func (t ticket) taskText() string {
@@ -50,7 +52,7 @@ func (t ticket) taskText() string {
 }
 
 func (a *app) transfer(t ticket) runner.Handoff {
-	return runner.Handoff{Repo: a.repo, TicketID: t.ID, Path: t.Path, ExpectedScope: t.Handoff.Scope,
+	return runner.Handoff{Repo: a.repo, TicketID: t.ID, Path: t.Path, Files: t.Handoff.Files, ExpectedScope: t.Handoff.Scope,
 		Dir: filepath.Join(a.root.Name(), "handoff-"+t.ID+"-"+t.Handoff.ID)}
 }
 
@@ -95,6 +97,10 @@ func (a *app) fileHandoff(w http.ResponseWriter, r *http.Request) {
 	}
 	var in fileAction
 	if !a.decode(w, r, &in) {
+		return
+	}
+	if in.Action != "preview" && (in.Paths != nil || in.Path != "") {
+		problem(w, 400, "Select files only when previewing.")
 		return
 	}
 	if !a.worker.TryLock() {
@@ -158,7 +164,7 @@ func (a *app) fileHandoff(w http.ResponseWriter, r *http.Request) {
 		result, err := h.Review(ctx)
 		if err != nil {
 			if a.replace(w, i, t) {
-				problem(w, 409, "Check the original checkout, task and file. Edit only the selected file and review again.")
+				problem(w, 409, "Check the original checkout and task. Edit only the selected files and review again.")
 			}
 			return
 		}
@@ -203,13 +209,27 @@ func (a *app) prepareFile(ctx context.Context, w http.ResponseWriter, i int, t t
 	p := a.filePreview
 	a.filePreview = nil
 	if in.Action == "preview" {
-		s, err := runner.SelectSource(ctx, a.repo, in.Path)
-		if err != nil {
-			problem(w, 400, "Choose a supported non-sensitive committed source file up to 32 KiB.")
+		paths := in.Paths
+		if paths == nil {
+			paths = []string{in.Path}
+		} else if len(paths) < 2 || in.Path != "" {
+			problem(w, 400, "Choose one file or a set of two to eight files.")
 			return
 		}
-		t.Path, t.Base, t.Blob = s.Path, s.Base, s.Blob
+		sources, err := runner.SelectSources(ctx, a.repo, paths)
+		if err != nil {
+			problem(w, 400, "Choose up to eight distinct, non-sensitive committed source files of up to 32 KiB each.")
+			return
+		}
+		t.Base = sources[0].Base
 		t.Handoff = &fileBinding{ID: rand.Text()}
+		if len(sources) == 1 {
+			t.Path, t.Blob = sources[0].Path, sources[0].Blob
+		} else {
+			for _, s := range sources {
+				t.Handoff.Files = append(t.Handoff.Files, runner.HandoffFile{Path: s.Path, Blob: s.Blob})
+			}
+		}
 		h := a.transfer(t)
 		t.Handoff.Scope = h.TicketScope(t.Base, t.Blob, t.taskText())
 		if t.Handoff.Scope == "" {
@@ -220,7 +240,16 @@ func (a *app) prepareFile(ctx context.Context, w http.ResponseWriter, i int, t t
 		p = &filePreview{t, rand.Text(), time.Now().Add(5 * time.Minute)}
 		a.filePreview = p
 		out := a.fileDetails(t)
-		out["content"], out["approval"], out["expiresAt"] = s.Content, p.id, p.expires.UTC().Format(time.RFC3339Nano)
+		if len(sources) == 1 {
+			out["content"] = sources[0].Content
+		} else {
+			files := make([]map[string]string, len(sources))
+			for i, s := range sources {
+				files[i] = map[string]string{"path": s.Path, "blob": s.Blob, "content": s.Content}
+			}
+			out["files"] = files
+		}
+		out["approval"], out["expiresAt"] = p.id, p.expires.UTC().Format(time.RFC3339Nano)
 		writeJSON(w, 200, out)
 		return
 	}
@@ -247,8 +276,14 @@ func (a *app) prepareFile(ctx context.Context, w http.ResponseWriter, i int, t t
 }
 
 func (a *app) fileDetails(t ticket) map[string]any {
-	return map[string]any{"workspaceID": a.workspaceID, "ticketID": t.ID, "status": t.Status, "title": t.Title,
-		"task": t.taskText(), "path": t.Path, "base": t.Base, "blob": t.Blob, "dir": a.transfer(t).Dir}
+	out := map[string]any{"workspaceID": a.workspaceID, "ticketID": t.ID, "status": t.Status, "title": t.Title,
+		"task": t.taskText(), "base": t.Base, "dir": a.transfer(t).Dir}
+	if t.Handoff.Files != nil {
+		out["files"] = t.Handoff.Files
+	} else {
+		out["path"], out["blob"] = t.Path, t.Blob
+	}
+	return out
 }
 
 func patchHash(patch string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(patch))) }
@@ -270,7 +305,7 @@ func (a *app) showFile(ctx context.Context, w http.ResponseWriter, t ticket, act
 	}
 	// Only the authenticated native read can attach a local receipt. Never
 	// include it in the observer snapshot or save it with the ticket.
-	if action == "read" && t.Status == "accepted" {
+	if action == "read" && t.Status == "accepted" && t.Handoff.Files == nil {
 		receipt, err := publish.ReadReceipt(a.root, t.ID, t.Commit)
 		if err == nil {
 			out["receipt"] = receipt
