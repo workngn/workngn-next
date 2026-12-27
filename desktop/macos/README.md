@@ -82,6 +82,29 @@ The result shows message and ticket counts and the number of acceptance decision
 
 Choose a fully downloaded private file on local storage outside the app’s data folder, up to 128 MiB. Avoid aliases, symbolic links, hard links and files readable by other accounts. If a task was still running or the file changed during the check, save a fresh backup after work finishes. Keep the original if validation fails. Try the version of Workngn that saved it.
 
+### Restore a personal workspace into a new folder
+
+1. In the personal window, choose **File → Restore Workspace Copy…**. Select a trusted, private JSON backup. You can do this even when the current workspace could not load.
+2. Select a local destination you own outside the Workngn data directory, any Git checkout and shared or synced storage. Choose **Restore Copy**. The app validates the copied file offline before making a new `Workngn-Restored-…` folder available. It never replaces a folder or switches your default workspace.
+3. Check the location and counts. **Done** keeps the copy without opening it. **Open Copy** opens a separate offline window labeled **Restored Copy**. Verify your projects, messages, ticket links and decisions. Your original workspace and unsent drafts stay where they were.
+4. Changes in the restored window are saved only in that folder. Keep the folder name and `personal.json` intact. After closing the copy, use **File → Open Restored Copy…** in the personal window to select the same folder again. Only one restored window can be open at once.
+
+Treat the new folder as private. The file is unencrypted. It contains saved personal work, including unshared results. The restored window has no Codex connection or Git review bridge. It cannot show private results that require unlocking the original owner session. To back up changes to the copy, close that window and preserve its entire folder separately. **Back Up Workspace…** still backs up the default personal workspace.
+
+### Recover a Git workspace
+
+A Git checkout and its review data are a pair. Before changing builds, stop the app, close any local server and pause other writers. Preserve the entire checkout including hidden `.git` history, local review branches and unsaved working files, plus its matching private data folder. That folder includes `state.json`, any `workspace.json` and potentially private handoff material. Keep it separate from profiles and personal backups.
+
+The Mac app uses a folder under `~/Library/Application Support/workngn-next/` named for the SHA-256 of the exact canonical checkout path. From the root of a trusted checkout, this command prints just the folder name.
+
+```sh
+printf '%s' "$(pwd -P)" | shasum -a 256 | cut -d ' ' -f 1
+```
+
+Rehearse recovery on an isolated machine or volume with the same absolute checkout path and an empty matching data location. Preserve owner-only permissions. Stop if either target exists. Restore the checkout and data together, open **File → Open Git Checkout…** offline and verify the accepted patch, linked thread and uncommitted files. A different path or missing reviewed commit can prevent recovery. Do not rewrite the stored path, discard review branches or combine snapshots to bypass verification.
+
+For rollback, keep the current build and data intact. Test the previous build with its matching pre-update backup in isolation. Stop on a format error or changed review and keep both sets of files.
+
 ## Optional Codex text tasks
 
 1. Save or copy your drafts. In **Agents**, choose **Set up Codex**, or use **Workngn Next → Codex…**. Cancel keeps your current window and drafts. Switching modes restarts the local server and discards unsent work.
@@ -102,7 +125,9 @@ desktop/macos/test.sh --headless
 
 The macOS job runs this check on pull requests and pushes to main. It tests URL and launch message handling, builds the native app, verifies the ad hoc signatures with strict checking and compiles the WebKit test entry point. It starts the packaged helper with disposable data and an empty tool path to check the workspace page and API, lock conflicts and shutdown when the input pipe closes.
 
-A separate disposable Git fixture checks the packaged offline helper, including a busy checkout and missing Git.
+The headless backup tests measure personal restore and Git recovery using small synthetic fixtures. They check private permissions, invalid files, collisions, links, stale selections, a decision and its source conversation, edits isolated from the default workspace, a missing Git commit and a moved checkout. The times describe the fixtures only. A separate disposable Git fixture checks the packaged offline helper, including a busy checkout and missing Git.
+
+For a manual desktop release check, cancel each picker once with a draft in the personal window. Restore a disposable backup, open the copy, post a message and confirm that it appears only in the restored window. Close the copy and reopen it through the File menu. Confirm the message persists and the original draft is intact. Quit with the copy open and verify that its folder can be reopened. These window interactions require a signed-in desktop session.
 
 ## Test the packaged app in a desktop session
 

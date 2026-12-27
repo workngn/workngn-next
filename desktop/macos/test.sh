@@ -15,7 +15,7 @@ xcrun swiftc -swift-version 5 CodexExecutable.swift Tests/DiscoveryTests.swift -
 ./build.sh "$scratch"
 contents="$scratch/Workngn Next.app/Contents"
 xcrun swiftc -swift-version 5 Backup.swift Tests/BackupTests.swift -o "$scratch/backup-check"
-(cd ../.. && go test -count=1 -run '^TestDesktopBackup$' . -args \
+(cd ../.. && go test -v -count=1 -run '^TestDesktop(Backup|GitRestore)$' . -args \
     -desktop-helper "$contents/Helpers/workngn" -desktop-backup-test "$scratch/backup-check")
 if [ "${1:-}" = "--headless" ]; then
     # Compile the desktop test entry point without starting AppKit or WebKit.

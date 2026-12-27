@@ -59,6 +59,8 @@ Quit the Mac app or press Ctrl+C in the browser server’s terminal to stop. Aft
 - macOS uses `~/Library/Application Support/workngn-next/personal/`.
 - Linux uses `$XDG_CONFIG_HOME/workngn-next/personal/` or `~/.config/workngn-next/personal/` when that variable is unset.
 
+On Mac, [restore a personal backup in a separate offline window](desktop/macos/README.md#restore-a-personal-workspace-into-a-new-folder). The original workspace stays in place.
+
 Use `-data "/absolute/path/to/private-folder"` to choose a different folder. Keep it outside the application and any repository. Stop the app before copying the whole folder to a private backup. To test a restore, copy the backup into a fresh private folder, preserve owner-only file permissions and launch with `-data` pointing to the copy. Check the project, conversation, ticket link and agent assignment before replacing existing data. Never combine two workspace files. If the app detects an outside change, stop and inspect both copies before continuing.
 
 Back up the data **before** changing builds. Test the restore on a disposable copy. Older builds may reject the `plans` or `ticketActivity` fields or newer checklist, manual handoff and Codex result history. Existing tickets start recording changes to assignee, status and priority after the update. Earlier changes are unknown. To roll back, use the older build with a separate copy of its matching pre-update backup. Keep the newer data so you do not lose later work. Back up the data folder separately from the dedicated Codex profile.
@@ -93,7 +95,7 @@ Stop with Ctrl+C. Restart with the same checkout to reopen its ticket history. W
 
 With `-repo`, the root address opens review. The same address followed by `/workspace/` opens a separate workspace for this checkout. It saves conversations, tickets and agent profiles in `workspace.json` beside the review history. Personal data stays separate. Assigning a workspace ticket does not create or run a review ticket. Use **Create Git review** on an open project ticket to copy its title and description to the Git backlog. [Return to the project ticket and share an acceptance summary](desktop/macos/README.md#link-a-project-ticket-to-git) only when you choose.
 
-Keep the generated branches. Back up the checkout with its Git history and the entire matching data folder, including `state.json` and any `workspace.json`, together while the server is stopped. Workngn checks saved reviews against their Git commits on startup. If a commit is missing, restore the matching Git history before reopening the project.
+[Recover a Git workspace on Mac](desktop/macos/README.md#recover-a-git-workspace). Keep the generated branches. Back up the checkout with its Git history and the entire matching data folder, including `state.json` and any `workspace.json`, together while the server is stopped. Workngn checks saved reviews against their Git commits on startup. If a commit is missing, restore the matching Git history before reopening the project.
 
 Use a trusted computer and a regular, non-bare checkout with at least one commit. The server listens on IPv4 loopback. Local processes can access the demo and brief tickets. Codex operations and file edit details require an unlocked owner session.
 
