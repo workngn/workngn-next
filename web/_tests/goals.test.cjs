@@ -67,3 +67,18 @@ test("goal actions respect workspace, assignment and private review boundaries",
   assert.match(render(state), /Stop this job/);
   assert.doesNotMatch(render(state), /Prepare local briefs/);
 });
+
+test("Goals offers direct acceptance only for current, unblocked offline reviews", () => {
+  const s = fixture();
+  const ready = { itemID:"WNG-2",ticketID:"WNG-9",status:"review",runID:"latest",worker:"local-1" };
+  s.reviewAvailable = true;
+  s.reviews = [ready];
+  assert.match(render(s), /data-review-brief="WNG-2"/);
+  for (const change of [{edit:true},{handoff:true},{stale:true},{runID:""},{itemID:"WNG-3"},{status:"accepted"}]) {
+    s.reviews = [{...ready, ...change}];
+    assert.doesNotMatch(render(s), /data-review-brief/);
+  }
+  s.reviews = [ready];
+  s.items[0].status = "done";
+  assert.doesNotMatch(render(s), /data-review-brief/);
+});

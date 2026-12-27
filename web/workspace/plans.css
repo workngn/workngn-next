@@ -62,3 +62,5 @@
 .goal-limit strong { color: #19634e }
 .goals .goal-local { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px }
 .goal-local span { color: var(--muted); font-weight: 400 }
+.brief-review code { display: block; margin: 3px 0 10px; color: inherit }
+.brief-review .check-text { max-height: 36dvh; overflow: auto; font-size: 13px }
