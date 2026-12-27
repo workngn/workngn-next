@@ -44,6 +44,9 @@ func TestRestrictedRole(t *testing.T) {
 	for _, query := range []string{
 		"SELECT * FROM hosted.sessions",
 		"SELECT * FROM hosted.assignment_refs",
+		"INSERT INTO hosted.ticket_checklists DEFAULT VALUES",
+		"UPDATE hosted.ticket_checklists SET result='replaced'",
+		"DELETE FROM hosted.ticket_checklists",
 		"INSERT INTO hosted.ticket_activity DEFAULT VALUES",
 		"UPDATE hosted.ticket_activity SET changes='[]'",
 		"DELETE FROM hosted.ticket_activity",

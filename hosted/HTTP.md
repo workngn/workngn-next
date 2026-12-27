@@ -164,20 +164,22 @@ sends the same initial object followed by a newline and keeps that single
 outbound request open. Later request and response frames use one JSON
 object per line. A closed stream has no resume or replay mechanism.
 
-Two more session-protected owner POSTs accept the exact connection scope
+Three more session-protected owner POSTs accept the exact connection scope
 (`workspaceID`, `project`, `reference`) with these additional string fields.
 
 | POST path | Additional fields | Effect |
 | --- | --- | --- |
 | `/api/runners/offer` | `ticketID`, `version`, `body`, `action` | One matching ticket revision, action `offline-checklist-v1` only |
-| `/api/runners/review` | `ticketID`, `version`, `requestID`, `result`, `decision` | Match the exact returned checklist and clear it as `reviewed` or `discarded` |
+| `/api/runners/review` | `ticketID`, `version`, `requestID`, `result`, `decision` | Match the exact returned checklist and mark it `reviewed` or `discarded` |
+| `/api/runners/save` | `ticketID`, `version`, `requestID`, `result`, `decision` | Require `save-to-ticket` after review and save the exact checklist |
 
 Only the enrolling owner session can offer, inspect or review the task.
 An owner with another session can still revoke the connection. The
 runners list adds `checklists` and a `task` snapshot when available.
 The task includes its unique `id`, action, ticket ID, version, text,
-status and UTC deadline while active. Only the review state carries
-the result. Terminal states omit the ticket fields and result.
+status and UTC deadline while active. The enrolling owner can see
+the result during review and after marking it reviewed until the original
+deadline. Discarded, expired, saved and stale states omit it.
 
 The runner returns an explicit `approve` or `deny` decision with `id`,
 `action`, `ticketID` and `version`. Only after checking ownership, the
@@ -188,4 +190,24 @@ deterministic checklist. The owner API does not expose the challenge.
 The service checks the same authorization and ticket revision when
 validating the result and on owner review. Edited tickets, malformed
 frames and repeated decisions cannot authorize another execution.
-No database migration or persistent grant is involved.
+The enrollment and authorization are never persisted.
+
+### Saved checklist history
+
+Apply migration 015 before using these routes. The owner must explicitly
+save the reviewed result while the enrollment, session, request and ticket
+version still match. Review alone makes no persistent copy. The save
+returns an empty object. It creates at most one immutable entry for the
+workspace, ticket and version. A matching retry on the same connection
+preserves the first timestamp and owner. The database also verifies the
+checklist against the current locked ticket. No ticket update, change
+event, direct message or channel post is generated.
+
+Any current ticket reader can POST to `/api/tickets/checklists` with
+`workspaceID`, `ticketID` and `before` (empty on the first page, then the
+last returned entry ID). The response contains the ticket’s current
+`version` and up to five `entries` newest first. Each has `id`, `version`,
+`at`, workspace-local `memberID` and `result`. Compare versions before
+display. Older checklists remain readable after edits and runner
+disconnects. Removing workspace access prevents future reads. This history
+is shared ticket content and is excluded from personal contribution exports.

@@ -258,3 +258,7 @@ form#composer:focus-within { border-color: #536bb4; box-shadow: 0 0 0 2px #dce5f
   .finder[open] { padding: 14px; gap: 8px }
   .finder-tools input { padding-inline: 8px }
 }
+.checklist-history details { border-top: 1px solid var(--line); padding: 10px 0; overflow-wrap: anywhere }
+.checklist-history summary { margin-bottom: 6px; cursor: pointer; font-weight: 600; padding: 10px 0 }
+.checklist-history small { display: block; margin-bottom: 8px }
+.checklist-history .text { unicode-bidi: plaintext }
