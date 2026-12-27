@@ -41,7 +41,7 @@ export function watchWorkspace({ state, busy, changes, apply }) {
   timer = setTimeout(check, 1800);
 }
 
-function preserveView(apply) {
+export function preserveView(apply) {
   const focused = document.activeElement;
   const links = "a, button, summary, input, select, [tabindex]";
   const range = focused.matches("input") && focused.selectionStart != null
