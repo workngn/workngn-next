@@ -40,7 +40,7 @@
 #project-storage strong { display: block; color: #3f444e; font-weight: 580 }
 
 /* The first conversation and the empty project list. */
-.project-empty { max-width: 420px; text-align: center; margin-inline: auto }
+.project-empty { min-width: 0; overflow-wrap: anywhere; max-width: 420px; text-align: center; margin-inline: auto }
 .project-empty .tile {
   background: #ffe6d9;
   color: #ac3d14;
@@ -123,7 +123,16 @@
 }
 .project-empty .planner-start:hover, .saved-plan:hover { background: #41434b }
 .planner-start .glyph:first-child { color: #ff996f }
-.first-message small { display: block; margin-top: 9px; color: var(--muted); font-size: 13px }
+.first-message small {
+  display: block;
+  margin: 20px auto 0;
+  max-width: 340px;
+  color: #555b65;
+  font-size: 14px;
+  text-wrap: balance;
+}
+.first-message .planner-intro { max-width: 350px; margin-inline: auto }
+.saved-plan span { min-width: 0; text-align: left }
 .planner-step { display: flex; align-items: center; gap: 8px; color: #a83c16; font-size: 14px; font-weight: 600 }
 body > dialog .planner h2 { font-size: 25px; line-height: 1.2 }
 body > dialog .planner p { margin-top: -6px }
@@ -134,10 +143,19 @@ body > dialog .planner p { margin-top: -6px }
 .planner-result section:first-child h3 { color: #973a15 }
 .planner-result ul { padding-left: 20px }
 .planner-result li { padding: 2px 0 }
-.planner .modal-actions button { min-height: 42px }
+.planner .modal-actions button { min-height: 44px }
+.planner .modal-actions button:first-child { margin-right: auto }
+.planner :is(input, textarea) { border-color: #858994 }
+.planner :is(input, textarea)[aria-invalid] { border-color: #aa3211 }
+.planner :focus-visible, .project-empty button:focus-visible { outline-color: #295ac1 }
+.planner h2:focus-visible { outline: 2px solid #295ac1; outline-offset: 3px; border-radius: 4px }
+.planner .form-error { font-size: 14px; border-radius: 8px; padding: 7px 10px }
 @media (max-height: 620px) {
   .first-message .planner-start { margin-top: 10px }
-  .first-message small { display: none }
+  .first-message small { margin-top: 12px }
+  .first-message { padding-block: 14px 6px }
+  .first-message .tile { width: 40px; height: 40px; box-shadow: 0 0 0 5px #fff5f0 }
+  .first-message h2 { margin-block: 15px 6px }
 }
 @media (max-height: 680px) {
   .first-ticket { margin-top: 18px }
@@ -151,4 +169,17 @@ body > dialog .planner p { margin-top: -6px }
 @media (max-width: 360px) {
   .planner .modal-actions { gap: 5px }
   .planner .modal-actions button { padding-inline: 8px; font-size: 13px }
+}
+
+/* Only the first assignment opened directly from a personal ticket. */
+body > dialog.agent-editor > .check-form .agent-field :is(input, select, textarea) {
+  border-color: #858994;
+  min-height: 44px;
+}
+body > dialog.agent-editor > .check-form .modal-actions button { min-height: 44px }
+@media (max-height: 640px) {
+  body > dialog.agent-editor > .check-form { gap: 9px; padding: 14px 16px }
+  body > dialog.agent-editor > .check-form p { margin-top: -4px; font-size: 13px }
+  body > dialog.agent-editor > .check-form .agent-field { gap: 3px }
+  body > dialog.agent-editor > .check-form .modal-actions { margin-top: 0 }
 }
