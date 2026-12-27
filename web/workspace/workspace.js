@@ -1,0 +1,242 @@
+import { personalSession } from "./task-request.js";
+import { setupTasks } from "./tasks.js";
+import { setupChecklists } from "./checklists.js";
+import { renderAgents } from "./agents.js";
+import { conversation, details, dialogForm, sidebar, tickets, welcome } from "./screens.js";
+import { html, icon } from "./ui.js";
+
+const $ = selector => document.querySelector(selector);
+const view = $("#view");
+const agents = $("#agents-panel");
+const modal = $("body > dialog");
+const drafts = new Map();
+const { exchange, takeConnection } = personalSession();
+let state, project, busy = false;
+let board = false;
+
+function error(message = "") {
+  const container = modal.open ? $(".form-error") : $("#error");
+  container.hidden = !message;
+  container.textContent = message;
+}
+
+async function request(path, payload) {
+  if (busy) throw new Error("Wait for the previous request to finish.");
+  busy = true;
+  $("#refresh").disabled = true;
+  try {
+    const { next, createdID } = await exchange(path, payload);
+    if (payload?.action === "preview") return next;
+    state = next;
+    return createdID;
+  } catch (err) {
+    if (err instanceof TypeError || err instanceof SyntaxError) {
+      throw new Error("Cannot confirm the workspace state. Check the local app and refresh before retrying.");
+    }
+    throw err;
+  } finally {
+    busy = false;
+    $("#refresh").disabled = false;
+  }
+}
+
+async function refresh() {
+  try {
+    await request("/api/workspace");
+    render();
+  } catch (err) {
+    error(err.message);
+  }
+}
+const context = {
+  get state() { return state; },
+  refresh,
+  async post(path, values) {
+    const id = await request(path, values);
+    render();
+    return id;
+  },
+};
+
+setupChecklists({ view, modal, context, request, error });
+const observeTask = setupTasks({ view, modal, context, request, exchange, error, render, blocked: () => busy });
+
+function render() {
+  if (!state) return;
+  error();
+  let [page, id, layout] = location.hash.slice(1).split("/");
+  if (!page || page === "start") {
+    page = state.channels.length ? "channel" : "start";
+    id = state.channels[0]?.id;
+  }
+  const root = page === "thread" && state.messages.find(m => m.id === id && !m.parentID);
+  const channel = state.channels.find(c => c.id === (page === "channel" ? id : root?.channelID));
+  const item = page === "item" && state.items.find(t => t.id === id);
+  const current = state.projects.find(p => p.id === (page === "project" ? id : item?.projectID || channel?.projectID));
+  project = current || state.projects.find(p => p.id === project?.id) || state.projects[0];
+
+  $("#nav").innerHTML = sidebar(state, project, channel, page);
+  $("#user").textContent = state.user.name;
+  view.hidden = page === "agents";
+  agents.hidden = !view.hidden;
+  let heading, body;
+  if (page === "agents") {
+    heading = "Agents";
+    renderAgents(agents, context);
+  } else if (page === "start") {
+    heading = "Get started";
+    body = welcome();
+  } else if (channel) {
+    heading = root ? "Thread" : "#" + channel.name;
+    body = conversation(state, channel, root, drafts.get(root?.id || channel.id));
+  } else if (current && page === "project") {
+    if (layout) board = layout === "board";
+    heading = "Tickets";
+    body = tickets(state, project, board);
+  } else if (item) {
+    heading = item.id;
+    body = details(state, project, item, board);
+  } else {
+    heading = "Page unavailable";
+    body = html`<div class="empty"><p>This page isn’t in the current workspace.</p><a href="#start">Open workspace</a></div>`;
+  }
+  $("#heading").innerHTML = current ? html`<a href="#project/${current.id}">${current.name}</a><span>/</span><strong>${heading}</strong>` : html`<strong>${heading}</strong>`;
+  document.title = heading + " · Workngn";
+  // A status poll should leave the stop button and review in reach.
+  const sameTask = item && view.querySelector(".task")?.dataset.item === item.id;
+  const scroll = sameTask ? view.scrollTop : 0;
+  const stopFocused = sameTask && document.activeElement.dataset.task === "cancel";
+  view.innerHTML = body || "";
+  view.scrollTop = scroll;
+  if (stopFocused) ($('[data-task="cancel"]') || $("#task-title"))?.focus();
+  const history = $(".history");
+  if (history) history.scrollTop = history.scrollHeight;
+  const starter = $(".welcome input");
+  if (starter) starter.value = drafts.get("project") || "";
+  observeTask();
+}
+
+function drawer(open) {
+  document.body.classList.toggle("show-nav", open);
+  $("#menu").setAttribute("aria-expanded", String(open));
+  $("#shade").hidden = !open;
+  $("#content").inert = open;
+  if (open) $("#close-nav").focus();
+  else if ($("#rail").contains(document.activeElement)) $("#menu").focus();
+}
+
+function showForm(button) {
+  const { action, id, status } = button.dataset;
+  if (action === "cancel") {
+    modal.close();
+    return;
+  }
+  if (busy) return;
+  drawer(false);
+  modal.innerHTML = dialogForm(action, state, project, id, status);
+  modal.showModal();
+  modal.querySelector("input").focus();
+}
+
+async function save(form) {
+  if (busy) return;
+  const { kind, id, channel, parent, project: projectID } = form.dataset;
+  const values = Object.fromEntries(new FormData(form));
+  const path = { project: "projects", channel: "channels", message: "messages", ticket: "items", edit: "items/" + id }[kind];
+  if (kind === "channel" || kind === "ticket") values.projectID = projectID;
+  if (kind === "ticket" && id) values.messageID = id;
+  if (kind === "message") Object.assign(values, { channelID: channel, parentID: parent });
+  if (kind === "edit") {
+    const previous = state.items.find(t => t.id === id);
+    for (const field of Object.keys(values)) {
+      if (previous[field] === values[field]) delete values[field];
+    }
+    if (!Object.keys(values).length) return modal.close();
+    values.expectedAssigneeID = previous.assigneeID;
+    values.expectedStatus = previous.status;
+  }
+  error();
+  const route = location.hash;
+  const controls = Array.from(form.elements);
+  controls.forEach(el => el.disabled = true);
+  try {
+    const created = await request("/api/workspace/" + path, values);
+    if (kind === "message") drafts.delete(id);
+    if (kind === "project" && !modal.open) drafts.delete("project");
+    modal.close();
+    $("#notice").textContent = kind === "message" ? "Message sent." : "Changes saved.";
+    if (route !== location.hash) {
+      render();
+      return;
+    }
+    if (kind === "project") navigate("#channel/" + state.channels.find(c => c.projectID === created).id);
+    else if (kind === "channel") navigate("#channel/" + created);
+    else if (kind === "ticket") navigate("#item/" + created);
+    else {
+      render();
+      $(kind === "message" ? ".composer textarea" : '[data-action="edit"]')?.focus();
+    }
+  } catch (err) {
+    error(err.message);
+  } finally {
+    controls.forEach(el => el.disabled = false);
+  }
+}
+
+$("#menu").innerHTML = icon("menu");
+$("#refresh").innerHTML = icon("refresh");
+$("#menu").onclick = () => drawer(true);
+$("#shade").onclick = $("#close-nav").onclick = () => drawer(false);
+$("#refresh").onclick = refresh;
+$(".skip").onclick = event => {
+  event.preventDefault();
+  $("#content").focus();
+};
+matchMedia("(max-width: 760px)").addEventListener("change", () => drawer(false));
+modal.addEventListener("cancel", event => { if (busy) event.preventDefault(); });
+document.addEventListener("click", event => {
+  const link = event.target.closest('a[href^="#"]');
+  if (link && !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0) {
+    event.preventDefault();
+    navigate(link.hash);
+    return;
+  }
+  const button = event.target.closest("button[data-action]");
+  if (button) showForm(button);
+});
+document.addEventListener("submit", event => {
+  if (!event.target.dataset.kind) return;
+  event.preventDefault();
+  save(event.target);
+});
+view.addEventListener("input", event => {
+  const form = event.target.form;
+  if (form) drafts.set(form.dataset.id || form.dataset.kind, event.target.value);
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && !$("#shade").hidden) drawer(false);
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing && event.target.matches(".composer textarea")) {
+    event.preventDefault();
+    event.target.form.requestSubmit();
+  }
+});
+// Switch composers within the same click. A queued hashchange can otherwise
+// leave the channel form accepting input after the user chose Reply.
+function navigate(hash) {
+  if (hash !== location.hash) window.history.pushState(null, "", hash);
+  routeChanged();
+}
+
+function routeChanged() {
+  drawer(false);
+  modal.close();
+  render();
+  $("#heading").focus();
+}
+window.addEventListener("hashchange", () => {
+  if (!takeConnection()) return routeChanged();
+  // Pasting the private link in the same tab can change only the fragment.
+  if (!busy) refresh();
+  else error("Wait for the current request, then refresh to connect.");
+});
+refresh();

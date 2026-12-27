@@ -19,7 +19,7 @@ if (navigator.clipboard?.writeText) {
       copy.textContent = feedback.textContent = "Copy manually";
     }
     reset = setTimeout(() => {
-      copy.textContent = "Copy commands";
+      copy.textContent = "Copy command";
       feedback.textContent = "";
     }, 3000);
   };

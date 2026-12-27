@@ -1,5 +1,5 @@
 // Package publish opens owner-approved GitHub drafts for individual accepted
-// task briefs. The caller authenticates the owner and supplies persisted review
+// task briefs or single-file edits. The caller authenticates the owner and supplies persisted review
 // data. No path, executable, destination or patch comes from the approval form.
 package publish
 
@@ -20,7 +20,11 @@ type Publisher struct {
 	Git, GH, GHConfigDir       string
 }
 
-type Accepted struct{ TicketID, Base, Commit, Patch string }
+type Accepted struct {
+	TicketID, Base, Commit, Patch string
+	// Path and Blob identify the original source for an edit. Both are empty for briefs.
+	Path, Blob string
+}
 
 type Approval struct {
 	Scope    string
@@ -28,6 +32,9 @@ type Approval struct {
 }
 
 type Preview struct {
+	Path        string `json:"path"`
+	Content     string `json:"content"`
+	Metadata    string `json:"metadata"`
 	Repository  string `json:"repository"`
 	Visibility  string `json:"visibility"`
 	Base        string `json:"base"`
@@ -69,6 +76,14 @@ func (p Publisher) run(ctx context.Context, a Accepted, approval *Approval) (Pre
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
+	if a.Path != "" {
+		patch, err := a.editPatch(ctx, p.Checkout, true)
+		if err != nil || patch != a.Patch {
+			return empty, errHistory
+		}
+	} else if a.Blob != "" {
+		return empty, errHistory
+	}
 	dir, err := os.MkdirTemp("/tmp", "workngn-publish-")
 	if err != nil {
 		return empty, errConfig
@@ -87,10 +102,14 @@ func (p Publisher) run(ctx context.Context, a Accepted, approval *Approval) (Pre
 	}
 	v := Preview{Repository: p.Repository, Visibility: visibility, Base: p.Base, BaseSHA: a.Base, Commit: a.Commit, Patch: a.Patch,
 		Head: "workngn/" + a.TicketID + "-" + a.Commit, Title: "Review task brief " + a.TicketID, Body: "Review the accepted task brief for " + a.TicketID + "."}
+	if a.Path != "" {
+		v.Title = "Review source edit " + a.TicketID
+		v.Body = "Review the accepted change to `" + a.Path + "` for " + a.TicketID + "."
+	}
 	if v.Head == p.Base {
 		return empty, errConfig
 	}
-	if err = w.verify(a); err != nil {
+	if err = w.verify(a, &v); err != nil {
 		return empty, err
 	}
 	raw, _ := json.Marshal([]any{"workngn-draft-v1", p, v})
@@ -126,7 +145,7 @@ func (p Publisher) run(ctx context.Context, a Accepted, approval *Approval) (Pre
 
 // Rebuild the exact commit in a fresh bare repo from the remote base plus
 // one regular file. Other local objects are never available to git push.
-func (w workspace) verify(a Accepted) error {
+func (w workspace) verify(a Accepted, v *Preview) error {
 	if _, err := w.git("", "fetch", "--no-tags", "--no-recurse-submodules", "--depth=1", w.url(), "refs/heads/"+w.Base+":refs/heads/base"); err != nil {
 		return errDestination
 	}
@@ -138,12 +157,20 @@ func (w workspace) verify(a Accepted) error {
 	if err != nil || !knownMetadata(a, commit) {
 		return errHistory
 	}
-	path := "docs/tasks/" + a.TicketID + ".md"
+	path := a.Path
+	if path == "" {
+		path = "docs/tasks/" + a.TicketID + ".md"
+	} else {
+		original, err := w.git("", "ls-tree", "-z", a.Base, "--", path)
+		if err != nil || original != "100644 blob "+a.Blob+"\t"+path+"\x00" {
+			return errHistory
+		}
+	}
 	data, err := w.read("blob", a.Commit+":"+path)
 	if err != nil || len(data) == 0 || len(data) > 64<<10 || strings.ContainsRune(data, 0) || !utf8.ValidString(data) {
 		return errHistory
 	}
-	blob, err := w.git(data, "hash-object", "-w", "--stdin")
+	blob, err := w.git(data, "hash-object", "-w", "--no-filters", "--stdin")
 	if err != nil {
 		return errHistory
 	}
@@ -166,9 +193,16 @@ func (w workspace) verify(a Accepted) error {
 		return errHistory
 	}
 	patch, err := w.git("", "diff-tree", "--no-commit-id", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color", "--full-index", "--text", "-r", "-p", a.Base, a.Commit, "--")
-	if err != nil || patch != a.Patch || !strings.HasPrefix(patch, "diff --git a/"+path+" b/"+path+"\nnew file mode 100644\n") {
+	prefix := "diff --git a/" + path + " b/" + path + "\n"
+	if a.Path == "" {
+		prefix += "new file mode 100644\n"
+	} else {
+		prefix += "index " + a.Blob + ".." + strings.TrimSpace(blob) + " 100644\n"
+	}
+	if err != nil || patch != a.Patch || !strings.HasPrefix(patch, prefix) {
 		return errHistory
 	}
+	v.Path, v.Content, v.Metadata = path, data, commit
 	return nil
 }
 
@@ -208,7 +242,9 @@ func knownMetadata(a Accepted, commit string) bool {
 		return false
 	}
 	identity := "Workngn Demo <demo@workngn.invalid> "
-	if strings.HasSuffix(message, "Source: Codex\n") {
+	if a.Path != "" {
+		identity = "Workngn <workngn@workngn.invalid> "
+	} else if strings.HasSuffix(message, "Source: Codex\n") {
 		identity = "Workngn <workngn@workngn.invalid> "
 		message = strings.TrimSuffix(message, "Source: Codex\n")
 	}
@@ -218,7 +254,11 @@ func knownMetadata(a Accepted, commit string) bool {
 			return false
 		}
 	}
-	rest, ok := strings.CutPrefix(message, "Add task brief for "+a.TicketID+"\n\nBranch: workngn/"+a.TicketID+"-")
+	prefix := "Add task brief for " + a.TicketID + "\n\n"
+	if a.Path != "" {
+		prefix = "Edit " + a.Path + " for " + a.TicketID + "\n\nSource: Codex\n"
+	}
+	rest, ok := strings.CutPrefix(message, prefix+"Branch: workngn/"+a.TicketID+"-")
 	branchID, receipt, hasReceipt := strings.Cut(rest, "\n")
 	return ok && hasReceipt && nonce.MatchString(branchID) && receipt == fmt.Sprintf("Patch: %x\n", sha256.Sum256([]byte(a.Patch)))
 }

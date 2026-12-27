@@ -149,3 +149,21 @@ func VerifyEdit(ctx context.Context, repo, ticketID, path, base, commit, patch s
 	}
 	return nil
 }
+
+// ReviewedSource retrieves the exact proposed bytes, never the working copy.
+// Check both the original base and the proposal's own branch before reuse.
+func ReviewedSource(ctx context.Context, repo, ticketID, path, base, commit string) (Source, error) {
+	if _, err := EditPatch(ctx, repo, ticketID, path, base, commit, true); err != nil {
+		return Source{}, err
+	}
+	p, err := open(ctx, repo)
+	if err != nil {
+		return Source{}, err
+	}
+	defer os.RemoveAll(p.scratch)
+	return p.fromTree(commit, path)
+}
+
+// ValidFeedback applies the same sensitive-text and control-character checks
+// as a file preview before storing an owner's revision request.
+func ValidFeedback(text string) bool { return len(text) <= 4096 && sourceText(text) }

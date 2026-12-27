@@ -1,0 +1,175 @@
+import { statuses } from "./ui.js";
+
+const providers = { demo: "Local demo", codex: "Codex", claude: "Claude" };
+
+function node(tag, className, ...children) {
+  const el = document.createElement(tag);
+  el.className = className;
+  el.append(...children);
+  return el;
+}
+
+function button(text, action, className = "") {
+  const el = node("button", className, text);
+  el.type = "button";
+  el.addEventListener("click", action);
+  return el;
+}
+
+function avatar(agent) {
+  const letters = agent.name.trim().split(/\s+/).slice(0, 2).map(part => [...part][0]).join("");
+  const icon = node("span", "agent-avatar " + agent.provider, letters.toUpperCase());
+  icon.setAttribute("aria-hidden", "true");
+  return icon;
+}
+
+function field(label, input, name, value, maxLength, placeholder) {
+  input.name = name;
+  input.value = value ?? "";
+  input.required = name !== "instructions";
+  if (maxLength) input.maxLength = maxLength;
+  if (placeholder) input.placeholder = placeholder;
+  return node("label", "agent-field", label, input);
+}
+
+function editor(panel, context, agent) {
+  const heading = node("h2", "", agent ? "Edit agent" : "New agent");
+  heading.id = "agent-editor-title";
+  const dialog = node("dialog", "agent-editor");
+  dialog.setAttribute("aria-labelledby", heading.id);
+  const provider = document.createElement("select");
+  for (const [value, title] of Object.entries(providers)) provider.add(new Option(title, value));
+  const error = node("p", "agent-error");
+  error.setAttribute("role", "alert");
+  const save = node("button", "primary", agent ? "Save changes" : "Create agent");
+  const cancel = button("Cancel", () => dialog.close());
+  const form = node("form", "", heading,
+    field("Name", document.createElement("input"), "name", agent?.name, 80, "e.g. Ada"),
+    field("Role", document.createElement("input"), "role", agent?.role, 120, "e.g. Code reviewer"),
+    field("Preferred tool", provider, "provider", agent?.provider ?? "demo"),
+    field("Instructions (optional)", document.createElement("textarea"), "instructions",
+      agent?.instructions, 8000, "What should this agent focus on? Leave out credentials and private information."),
+    node("p", "agent-muted", "This saves a local profile. Choosing a tool does not connect an account or run tickets."),
+    error, node("div", "agent-buttons", cancel, save));
+  dialog.append(form);
+  panel.append(dialog);
+  dialog.addEventListener("close", () => dialog.remove());
+  dialog.addEventListener("cancel", event => { if (save.disabled) event.preventDefault(); });
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (save.disabled) return;
+    const values = Object.fromEntries(new FormData(form));
+    if (!values.name.trim() || !values.role.trim()) {
+      error.textContent = "Enter a name and role.";
+      return;
+    }
+    save.disabled = cancel.disabled = true;
+    try {
+      const path = "/api/workspace/agents" + (agent ? "/" + encodeURIComponent(agent.id) : "");
+      const id = await context.post(path, values);
+      dialog.close();
+      if (!agent && id && !panel.hidden) {
+        panel.dataset.agentId = id;
+        renderAgents(panel, context);
+      }
+      panel.querySelector(".agent-title")?.focus();
+    } catch (err) {
+      error.textContent = err.message;
+      save.disabled = cancel.disabled = false;
+    }
+  });
+  dialog.showModal();
+}
+
+function assignment(context, agent, available) {
+  const select = document.createElement("select");
+  select.add(new Option("Choose an unassigned ticket", ""));
+  for (const item of available) select.add(new Option(item.id + " · " + item.title, item.id));
+  select.setAttribute("aria-label", "Unassigned ticket");
+  const assign = node("button", "", "Assign");
+  const error = node("p", "agent-error");
+  error.setAttribute("role", "alert");
+  const form = node("form", "agent-assignment", select, assign, error);
+  assign.disabled = true;
+  select.addEventListener("change", () => { assign.disabled = !select.value; });
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (assign.disabled || !select.value) return;
+    assign.disabled = select.disabled = true;
+    try {
+      const item = available.find(item => item.id === select.value);
+      await context.post("/api/workspace/items/" + encodeURIComponent(item.id), {
+        assigneeID: agent.id, expectedAssigneeID: "", expectedStatus: item.status
+      });
+    } catch (err) {
+      error.textContent = err.message;
+      assign.disabled = select.disabled = false;
+    }
+  });
+  return form;
+}
+
+function detail(panel, context, agent, items) {
+  const heading = node("h2", "agent-title", agent.name);
+  heading.tabIndex = -1;
+  const canRun = agent.provider === "codex" && !context.state.reviewAvailable;
+  const section = node("section", "agent-profile",
+    node("div", "agent-heading", avatar(agent),
+      node("div", "", heading, node("p", "agent-muted", agent.role)),
+      button("Edit", () => editor(panel, context, agent))),
+    node("p", "agent-tool", providers[agent.provider], node("span", "", canRun ? "Approval required" : "Assignment only")),
+    node("p", "agent-muted", canRun ?
+      "Open an assigned ticket to prepare a text request. Each run requires an unlocked Codex profile and your approval." :
+      "This profile tracks assignments. Assigning a ticket never starts a run."),
+    node("h3", "", "Instructions"),
+    node("p", agent.instructions ? "agent-instructions" : "agent-muted", agent.instructions || "No instructions yet."),
+    node("h3", "", "Assigned tickets"));
+  const assigned = items.filter(item => item.assigneeID === agent.id);
+  const available = items.filter(item => !item.assigneeID && item.status !== "done");
+  if (assigned.length) {
+    const counts = Object.entries(statuses).map(([status, label]) => {
+      const count = assigned.filter(item => item.status === status).length;
+      return count ? count + " " + label.toLowerCase() : "";
+    });
+    section.append(node("p", "agent-muted", counts.filter(Boolean).join(" · ")));
+  }
+  if (available.length) section.append(assignment(context, agent, available));
+  if (!assigned.length) {
+    section.append(node("p", "agent-muted", available.length ? "No tickets assigned." :
+      "No tickets assigned. Create a ticket or change its assignee in Tickets."));
+  }
+  for (const item of assigned) {
+    const link = node("a", "agent-ticket", node("span", "agent-muted", item.id),
+      node("span", "", item.title), node("span", "agent-status " + item.status, statuses[item.status]));
+    link.href = "#item/" + encodeURIComponent(item.id);
+    section.append(link);
+  }
+  return section;
+}
+
+export function renderAgents(panel, context) {
+  const { agents, items } = context.state;
+  const create = button("New agent", () => editor(panel, context), "primary");
+  const header = node("div", "agent-toolbar", node("h2", "", "Directory"), create);
+  if (!agents?.length) {
+    panel.replaceChildren(header, node("section", "agent-empty",
+      node("h3", "", "Give your first agent a role"),
+      node("p", "agent-muted", "Save instructions and assign tickets to a local profile. No account or provider request is needed.")));
+    return;
+  }
+  const current = agents.find(agent => agent.id === panel.dataset.agentId) || agents[0];
+  panel.dataset.agentId = current.id;
+  const list = node("nav", "agent-list");
+  list.setAttribute("aria-label", "Agent directory");
+  for (const agent of agents) {
+    const entry = button("", () => {
+      panel.dataset.agentId = agent.id;
+      renderAgents(panel, context);
+      panel.querySelector(".agent-title").focus();
+    }, "agent-entry");
+    entry.append(avatar(agent), node("span", "", node("strong", "", agent.name), node("span", "agent-muted", agent.role)));
+    if (current === agent) entry.setAttribute("aria-current", "true");
+    list.append(entry);
+  }
+  panel.replaceChildren(header, node("div", "agent-layout", list, detail(panel, context, current, items ?? [])));
+}

@@ -1,4 +1,4 @@
-// Workngn serves one local Git checkout and its ticket history on loopback.
+// Workngn serves a personal workspace or a Git checkout on loopback.
 package main
 
 import (
@@ -6,6 +6,8 @@ import (
 	"embed"
 	"errors"
 	"flag"
+	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -22,27 +24,40 @@ import (
 var assets embed.FS
 
 func main() {
-	repo := flag.String("repo", "", "absolute path to the root of a Git checkout (required)")
+	repo := flag.String("repo", "", "optional absolute Git checkout path for code review")
 	data := flag.String("data", "", "private data directory outside the checkout (default: user configuration directory per project)")
 	listen := flag.String("listen", "127.0.0.1:8787", "IPv4 loopback address and port")
 	binary := flag.String("codex-bin", "", "opt in with an absolute path to a trusted Codex executable")
 	profile := flag.String("codex-home", "", "absolute path to a dedicated Workngn Codex profile")
 	receipts := flag.Bool("receipts", false, "show a private terminal link for saved GitHub results without enabling Codex")
 	signIn := flag.Bool("codex-login", false, "sign in with ChatGPT through the system browser, then exit")
+	desktop := flag.Bool("desktop", false, "report the personal workspace URL and stop when standard input closes")
 	flag.Parse()
-	if err := start(*repo, *data, *listen, providers.Codex{Binary: *binary, Home: *profile}, *signIn, *receipts); err != nil {
+	if err := start(*repo, *data, *listen, providers.Codex{Binary: *binary, Home: *profile}, *signIn, *receipts, *desktop); err != nil {
+		if *desktop && errors.Is(err, errDataBusy) {
+			fmt.Println("busy")
+		}
 		log.Fatal(err)
 	}
 }
 
 func serve(repo, data, listen string) error {
-	return start(repo, data, listen, providers.Codex{}, false, false)
+	return start(repo, data, listen, providers.Codex{}, false, false, false)
 }
 
-func start(repo, data, listen string, cli providers.Codex, signIn, receipts bool) error {
+func start(repo, data, listen string, cli providers.Codex, signIn, receipts, desktop bool) error {
+	if desktop && repo != "" {
+		return errors.New("-desktop is available only for a personal workspace")
+	}
 	host, _, err := net.SplitHostPort(listen)
 	if err != nil || host != "127.0.0.1" {
 		return errors.New("-listen must use 127.0.0.1 and a port")
+	}
+	if repo == "" && receipts {
+		return errors.New("GitHub receipts require -repo")
+	}
+	if desktop && (signIn || cli.Binary != "" || cli.Home != "") {
+		return errors.New("start the web app in a terminal for optional Codex access")
 	}
 	app, err := openApp(repo, data)
 	if err != nil {
@@ -84,6 +99,14 @@ func start(repo, data, listen string, cli providers.Codex, signIn, receipts bool
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if desktop {
+		// The desktop parent owns this pipe. Its disappearance must not leave
+		// a detached local service holding the private data lock.
+		if _, err := fmt.Printf("http://%s/\n", listener.Addr()); err != nil {
+			return err
+		}
+		go func() { _, _ = io.Copy(io.Discard, os.Stdin); stop() }()
+	}
 	done := make(chan error, 1)
 	go func() {
 		done <- server.Serve(listener)
@@ -108,8 +131,14 @@ func start(repo, data, listen string, cli providers.Codex, signIn, receipts bool
 func (a *app) handler(authority string) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/" || r.URL.Path == "/index.html" {
-			page, err := assets.ReadFile("web/index.html")
+		root := r.URL.Path == "/" || r.URL.Path == "/index.html"
+		workspace := r.URL.Path == "/workspace/" || r.URL.Path == "/workspace/index.html"
+		if root || workspace {
+			path := "web/index.html"
+			if workspace || a.repo == "" {
+				path = "web/workspace/index.html"
+			}
+			page, err := assets.ReadFile(path)
 			if err != nil {
 				http.NotFound(w, r)
 				return
@@ -120,14 +149,23 @@ func (a *app) handler(authority string) http.Handler {
 		}
 		http.ServeFileFS(w, r, assets, "web"+r.URL.Path)
 	})
-	mux.HandleFunc("GET /api/state", a.state)
-	mux.HandleFunc("POST /api/tickets", a.create)
+	mux.HandleFunc("GET /api/workspace", a.workspaceState)
+	mux.HandleFunc("POST /api/workspace/items/{id}/checklist", a.checklist)
+	mux.HandleFunc("POST /api/workspace/{kind}", a.workspaceChange)
+	mux.HandleFunc("POST /api/workspace/{kind}/{id}", a.workspaceChange)
 	mux.HandleFunc("POST /api/codex/check", a.checkCodex)
 	mux.HandleFunc("POST /api/codex/unlock", a.unlock)
-	mux.HandleFunc("POST /api/tickets/{id}/preview", a.preview)
-	mux.HandleFunc("POST /api/tickets/{id}/cancel", a.cancelCodex)
-	mux.HandleFunc("POST /api/tickets/{id}/run", a.run)
-	mux.HandleFunc("POST /api/tickets/{id}/accept", a.accept)
+	if a.repo == "" {
+		mux.HandleFunc("POST /api/workspace/items/{id}/codex", a.personalTask)
+	} else {
+		mux.HandleFunc("GET /api/state", a.state)
+		mux.HandleFunc("POST /api/tickets", a.create)
+		mux.HandleFunc("POST /api/tickets/{id}/preview", a.preview)
+		mux.HandleFunc("POST /api/tickets/{id}/cancel", a.cancelCodex)
+		mux.HandleFunc("POST /api/tickets/{id}/run", a.run)
+		mux.HandleFunc("POST /api/tickets/{id}/accept", a.accept)
+		mux.HandleFunc("POST /api/tickets/{id}/revise", a.revise)
+	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -165,6 +203,10 @@ func sameOrigin(r *http.Request, authority string) bool {
 }
 
 func (a *app) state(w http.ResponseWriter, r *http.Request) {
+	if a.repo == "" {
+		a.workspaceState(w, r)
+		return
+	}
 	project, err := describe(r.Context(), a.repo)
 	if err != nil {
 		problem(w, http.StatusServiceUnavailable, "Cannot read the Git checkout. Check the repository and try again.")

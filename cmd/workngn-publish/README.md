@@ -1,8 +1,8 @@
-# Publish an accepted task brief
+# Publish an accepted brief or single-file edit
 
-This command runs separately from the workspace. Use a trusted Mac or Linux computer and stop the workspace first. Only single-file task briefs created by the demo or Codex are supported. The remote base must still equal the parent of the accepted commit. Keep the local review branch and its Git objects.
+This command runs separately from the workspace. Use a trusted Mac or Linux computer and stop the workspace first. Choose a demo or Codex brief, or an accepted Codex edit to one tracked source file. The remote base must still equal the parent of the accepted commit. Keep the local review branch and its Git objects.
 
-Build from the trusted Workngn Next source tree. Run the command in a private terminal. Preview displays the entire brief.
+Build from the trusted Workngn Next source tree. Run the command in a private terminal. Preview displays the full resulting file, diff, commit metadata, destination, visibility and draft text. Review all of it before sharing the branch. For a source edit, Workngn reconstructs the diff from Git using the exact base, path and original blob recorded on the ticket. It leaves staged and working files out of the publication.
 
 ```sh
 go build -o /path/to/workngn-publish ./cmd/workngn-publish
@@ -33,6 +33,6 @@ Restart the workspace with the same checkout and data directory. To see saved Gi
 go run . -repo /path/to/checkout -data /path/to/tickets -receipts
 ```
 
-Open the private link printed in your terminal within five minutes. Keep it private. This session can view saved publication results for accepted briefs, but cannot read source edits or run a provider. If you already start with Codex, omit `-receipts` and use the regular private link.
+Open the private link printed in your terminal within five minutes. Keep it private. This session can view saved results for accepted briefs. It cannot view source edits, their publication results or run a provider. To view results on a source edit, omit `-receipts`, [start with Codex](../../docs/codex.md) and use its private terminal link. Viewing a saved result does not start a model request.
 
 The ticket shows the last recorded pull request state, check counts, merge commit when available and the time saved. Opening the ticket reads the local file only. To update it, stop the workspace and run the publisher’s `refresh` command before restarting. Unknown checks and zero reported checks do not mean that checks passed.

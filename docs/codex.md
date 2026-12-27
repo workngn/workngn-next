@@ -1,21 +1,24 @@
-# Review a Codex brief or a single-file edit
+# Work with Codex on a personal ticket or a Git review
+
+The browser app can request a plain-text result on a [personal ticket](#run-a-personal-task) without Git. The [Mac app](../desktop/macos/README.md) stays offline. Quit it before starting the personal browser server. They share the default data folder.
 
 Start with the [local demo](../README.md#try-a-local-review) if you want to review a Git change without a provider or account. Codex is optional and off by default.
 
-**What leaves your computer?** Approval sends the displayed instructions and ticket to OpenAI. For a file edit, the request also contains the complete committed file, its path, the base commit and the Git blob ID. Review the entire request for sensitive data. Only share material you’re allowed to send. Workngn gives the CLI an empty working directory without project tools.
+**What leaves your computer?** Approval sends the displayed instructions and ticket to OpenAI. A personal request includes the agent profile, any selected thread messages and, for revisions, the previous result and your feedback. For a file edit, the request also contains the complete committed file, its path, the base commit and the Git blob ID. Review the entire request for sensitive data. Only share material you’re allowed to send. Workngn gives the CLI an empty working directory without project tools.
 
 **What can it cost?** A request can use ChatGPT plan allowance or credits and may incur charges. Workngn cannot estimate your remaining allowance. This workflow refuses API key billing. Stopping after submission cannot undo usage.
 
 ## Prepare a dedicated profile
 
-Use a trusted single-user Mac or Linux desktop with a browser, Go 1.27, Git and a regular checkout with a first commit. Run these commands in an interactive terminal at the root of the Workngn Next checkout. Stop any other Workngn process using the same data directory first.
+Use a trusted single-user Mac or Linux desktop with a browser. Start in an interactive terminal in the directory containing a trusted `workngn-next` binary. If building from source, run `go build -o workngn-next .` with Go 1.27 at the root of the source tree. Only Git review requires Git and a regular checkout with a first commit.
+
+Stop any copy using the same data directory. [Back up the personal workspace](../README.md#personal-data-and-recovery) before switching versions. Use the same `-data` folder each time if you selected a custom location.
 
 Detection on PATH only reports that the executable exists. Workngn uses a separate profile so you can choose the account and review the plan before a run. It does not import your regular CLI sign-in.
 
 Choose a trusted Codex executable outside the checkout. The adapter recognizes `0.180.0` and `0.180.0-alpha.5.1` and checks the CLI protocol and settings. A wrapper that depends on a shell-specific Node installation may fail because the CLI receives a minimal environment. In that case, set `CODEX_BIN` to the absolute path of the native executable.
 
 ```sh
-REPO="$(pwd -P)"
 CODEX_BIN="$(command -v codex)"
 PROFILE="$HOME/.workngn-next-codex"
 printf '%s\n' "$CODEX_BIN"
@@ -30,7 +33,7 @@ If the path is blank, stop and locate a supported executable. Check that you tru
 Keep using the same terminal so the variables stay set. Choose a new profile path with an existing parent, outside both the checkout and the Workngn data directory. Workngn creates the private directory. Never point it at your usual Codex home or copy credentials into it.
 
 ```sh
-go run . -repo "$REPO" -codex-bin "$CODEX_BIN" -codex-home "$PROFILE" -codex-login
+./workngn-next -codex-bin "$CODEX_BIN" -codex-home "$PROFILE" -codex-login
 ```
 
 The CLI opens ChatGPT sign-in in your system browser if needed. Complete it within five minutes. The command exits after confirming the account. Only the CLI manages sign-in data. Keep the profile private and out of Git, shared folders and ticket backups.
@@ -38,12 +41,34 @@ The CLI opens ChatGPT sign-in in your system browser if needed. Complete it with
 ## Start an owner session
 
 ```sh
-go run . -repo "$REPO" -codex-bin "$CODEX_BIN" -codex-home "$PROFILE"
+./workngn-next -listen 127.0.0.1:0 -codex-bin "$CODEX_BIN" -codex-home "$PROFILE"
 ```
 
 Open the **private link** printed in the terminal within five minutes. It works once. Anyone who obtains it before you could approve spending. Keep it out of screen shares, recordings, chat and logs. The ordinary loopback URL cannot unlock Codex. Keep the browser session private.
 
-Choose **New ticket**, then **Codex**. Check the ChatGPT plan and account fingerprint. The fingerprint identifies the connection without displaying an email address. If you see the wrong account, stop here. **Check Codex** refreshes readiness without starting a model request.
+This command starts a personal workspace on a free local port. For Git code review instead, [start with a checkout](#start-a-git-review).
+
+## Run a personal task
+
+1. Open **Agents** and create a profile using Codex. Enter its role and instructions. In a project, write “The book club starts at noon” and create a ticket from that message. Give it a title such as “Draft a short reminder” and assign the open ticket to the Codex agent.
+2. On the ticket, choose **Check connection** if needed, then **Prepare request**. Select up to five messages from the linked thread. You can also choose none. A ticket without a linked conversation can request text, but has no original thread to share it in.
+3. Choose **Preview request**. Check the account fingerprint, plan, model, instructions, title, description, agent identity, role and selected messages. Expand **Exact task JSON**. No files or project tools are included. Cancel if any information should stay private or the account is wrong.
+4. **Approve and run Codex** permits a single attempt within five minutes. A new preview or connection check invalidates the previous approval. Each attempt may incur usage or charges. **Stop run** cancels the local request. If interrupted, check provider usage before trying again.
+5. Review the result. To make a change, choose **Request revision**, enter feedback and check the previous result and selected messages in a new preview. Each revision needs fresh approval. A failed revision leaves the earlier draft available.
+6. **Accept result** records your decision and ends revision on that ticket. **Share in original thread** separately posts the full accepted text as a reply from you, linked to the ticket. Verify the content before sharing.
+
+The separate **Local checklist** tool only formats selected lines on this device. It cannot call Codex or apply agent instructions.
+
+## Start a Git review
+
+Stop the personal server with Ctrl+C. Set `REPO` to the absolute path of a disposable checkout outside your private profiles and data.
+
+```sh
+REPO="/absolute/path/to/checkout"
+./workngn-next -repo "$REPO" -listen 127.0.0.1:0 -codex-bin "$CODEX_BIN" -codex-home "$PROFILE"
+```
+
+Open the new one-time private link. The checkout and its ticket history are separate from the personal workspace. Choose **New ticket**, then **Codex**. Check the ChatGPT plan and account fingerprint. The fingerprint identifies the connection without displaying an email address. If you see the wrong account, stop here. **Check Codex** refreshes readiness without starting a model request.
 
 ## Choose a brief or one file
 
@@ -65,10 +90,12 @@ Choose a regular, non-executable, tracked `.go`, `.js`, `.ts`, `.tsx` or `.css` 
 
 - **Stop run** requests cancellation. Submitted usage can still count. If the connection drops, the run times out or the server stops, inspect the ticket, local branches and provider usage before approving another request. Workngn never retries a model request automatically.
 - If a private link expires or the browser loses access, stop Workngn with Ctrl+C and restart it for a fresh link. If readiness fails, check the CLI version, ensure no process holds the private profile and repeat the sign-in command with the server stopped. Custom profiles, unsupported settings and API key accounts are refused.
-- To disconnect, stop Workngn with Ctrl+C. Restart using `go run . -repo "$REPO"` without Codex flags. This invalidates pending approvals and the old browser session. The CLI retains its dedicated sign-in. Reopen with Codex enabled and use the new private link to review edits or accept a Codex result.
+- To disconnect, stop Workngn with Ctrl+C. Restart using `./workngn-next` for personal work or `./workngn-next -repo "$REPO"` for Git review without Codex flags. This invalidates pending approvals and the old browser session. The CLI retains its dedicated sign-in. Reopen with Codex enabled and use the new private link to review edits or accept a Codex result.
 
 ## What is stored locally?
 
-Local clients can read brief tickets and their diffs. For a file edit, a locked client sees only the ticket ID, status and a locked placeholder. The unlocked owner can inspect the edit. The source and proposed changes live in Git. Workngn rebuilds the edit diff from Git rather than saving it in ticket history. The local ticket data still contains the title, description, path and revision identifiers. Keep it private.
+**Personal workspace.** The unencrypted `personal.json` includes project messages, agent profiles, assignment, selected message references, feedback, results and decisions. Other local clients can read the workspace and see task status. The app requires an unlocked owner session to view unshared Codex output. That restriction does not protect the file from someone with filesystem access. Shared replies become ordinary messages visible throughout the local workspace. Never include the dedicated CLI profile or private links in a workspace backup.
+
+**Git review.** Local clients can read brief tickets and their diffs. For a file edit, a locked client sees only the ticket ID, status and a locked placeholder. The unlocked owner can inspect the edit. The source and proposed changes live in Git. Workngn rebuilds the edit diff from Git rather than saving it in ticket history. The local ticket data still contains the title, description, path and revision identifiers. Keep it private.
 
 Keep generated branches and [back up the checkout and ticket data together](../README.md#try-a-local-review). The browser access check cannot protect a compromised computer, browser or CLI.
