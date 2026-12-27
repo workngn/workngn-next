@@ -26,6 +26,16 @@ func (a *app) workspaceChange(w http.ResponseWriter, r *http.Request) {
 		problem(w, 404, "Unknown workspace action.")
 		return
 	}
+	if kind == "items" && a.repo == "" {
+		allowed = append(allowed, "storyPoints")
+		if id != "" {
+			allowed = append(allowed, "expectedStoryPoints")
+			if fields["storyPoints"] != nil && fields["expectedStoryPoints"] == nil {
+				problem(w, 400, "Check the previous estimate before saving.")
+				return
+			}
+		}
+	}
 	if kind == "items" && id == "" {
 		allowed = append(allowed, "messageID", "projectID")
 	} else if kind == "items" {
@@ -92,7 +102,7 @@ func (w workspaceData) matchesEditor(kind, id string, in map[string]string) bool
 		for _, t := range w.Items {
 			if t.ID == id {
 				return matches("expectedAssigneeID", t.AssigneeID) && matches("expectedStatus", t.Status) &&
-					matches("expectedTitle", t.Title) && matches("expectedDescription", t.Description) && matches("expectedPriority", t.Priority)
+					matches("expectedTitle", t.Title) && matches("expectedDescription", t.Description) && matches("expectedPriority", t.Priority) && matches("expectedStoryPoints", t.StoryPoints)
 			}
 		}
 	case "agents":
@@ -155,6 +165,7 @@ func (w *workspaceData) apply(kind, id string, in map[string]string) (string, bo
 			update("description", &t.Description)
 			update("status", &t.Status)
 			update("priority", &t.Priority)
+			update("storyPoints", &t.StoryPoints)
 			update("assigneeID", &t.AssigneeID)
 			t.Title = strings.TrimSpace(t.Title)
 			w.recordTicket(before, *t, created != "")

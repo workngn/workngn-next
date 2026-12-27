@@ -252,7 +252,7 @@ async function save(form) {
   if (kind === "edit") {
     const previous = state.items.find(t => t.id === id);
     for (const field of Object.keys(values)) {
-      if (previous[field] === values[field]) delete values[field];
+      if ((previous[field] ?? "") === values[field]) delete values[field];
     }
     if (!Object.keys(values).length) return modal.close();
     values.expectedAssigneeID = previous.assigneeID;
@@ -260,6 +260,7 @@ async function save(form) {
     values.expectedTitle = previous.title;
     values.expectedDescription = previous.description;
     values.expectedPriority = previous.priority;
+    if (!state.reviewAvailable) values.expectedStoryPoints = previous.storyPoints ?? "";
   }
   error();
   const route = location.hash;

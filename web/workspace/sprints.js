@@ -1,3 +1,4 @@
+import { estimate, totals } from "./estimates.js";
 import { backlogCounts, openBacklog, scopeHistory } from "./sprint-backlog.js";
 import { html, statuses } from "./ui.js";
 
@@ -6,10 +7,10 @@ function members(sprint, items) {
   return items.filter(t => ids.has(t.id));
 }
 
-function rows(tickets, unfinished) {
+function rows(tickets, unfinished, showPoints = true) {
   return html`<ul class="sprint-rows">${tickets.map(t => html`<li>
     <a href="#item/${t.id}">${t.id} · ${t.title}</a>
-    <span>${unfinished ? (unfinished.has(t.id) ? "Unfinished" : "Done") : statuses[t.status]}</span>
+    <span>${unfinished ? (unfinished.has(t.id) ? "Unfinished" : "Done") : statuses[t.status]}${showPoints ? html`<small>${estimate(t.storyPoints)}</small>` : ""}</span>
   </li>`)}</ul>`;
 }
 
@@ -35,6 +36,7 @@ export function sprintPanel(state, project, items) {
       ${current.target ? html`<time datetime="${current.target}">Target ${current.target}</time>` : ""}
     </div>
     <p>${current.goal}</p>
+    <div class="sprint-estimates">${totals(selected)}</div>
     <progress aria-label="Sprint tickets completed" value="${done}" max="${selected.length || 1}"></progress>
     <details>
       <summary>${done} of ${selected.length} done · Sprint tickets${changes ? " · " + changes + (changes === 1 ? " scope change" : " scope changes") : ""}</summary>
@@ -57,10 +59,10 @@ function editor(current, items) {
   if (current?.state === "active") return html`${fields(current)}<small>Use Backlog to change the remaining tickets.</small>`;
   const selected = new Set(current?.tickets);
   return html`${fields(current)}
-    <fieldset><legend>Project tickets · <span role="status" id="sprint-count">${selected.size} selected</span></legend>
+    <fieldset><legend>Project tickets · <span role="status" id="sprint-count"><span>${selected.size} selected</span><small>${totals(items, selected)}</small></span></legend>
     ${items.length ? html`<div class="sprint-pick">${items.map(t => html`<label class="check-option">
       <input type="checkbox" name="tickets" value="${t.id}" ${selected.has(t.id) ? "checked" : ""}>
-      <span>${t.id} · ${t.title}<small>${statuses[t.status]}</small></span>
+      <span>${t.id} · ${t.title}<small>${statuses[t.status]} · ${estimate(t.storyPoints)}</small></span>
     </label>`)}</div>` : html`<small>Create tickets in this project and add them later.</small>`}
     </fieldset><small>Removing a ticket from the sprint keeps it in the project.</small>`;
 }
@@ -70,6 +72,7 @@ function review(current, items, completing) {
   const unfinished = selected.filter(t => t.status !== "done");
   return html`<p>${current.name} · ${current.goal}</p>
     <strong>${selected.length - unfinished.length} of ${selected.length} done</strong>
+    <small>${totals(selected)}</small>
     ${rows(selected)}
     ${completing && unfinished.length ? html`<fieldset><legend>${unfinished.length} unfinished</legend>
       <label class="check-option"><input type="radio" name="handling" value="release" required>Leave outside a sprint</label>
@@ -81,11 +84,13 @@ function review(current, items, completing) {
 function history(plans, items) {
   return plans.filter(s => s.state === "completed").reverse().map(s => {
     const unfinished = new Set(s.unfinished);
+    const snapshot = members(s, items).map(t => ({ ...t, storyPoints: s.estimates?.[t.id] }));
     const next = plans.find(p => p.id === s.carryTo);
     return html`<section><h3>${s.name}</h3><div>${s.goal}</div>
       <small>${s.target ? "Target " + s.target + " · " : ""}${s.tickets.length - unfinished.size} of ${s.tickets.length} done at completion</small>
       ${unfinished.size ? html`<small>${unfinished.size} unfinished · ${next ? "Moved to " + next.name : "Left outside a sprint"}</small>` : ""}
-      ${rows(members(s, items), unfinished)}${scopeHistory(s, items)}</section>`;
+      <small>${s.estimates ? totals(snapshot) : "Estimates were not recorded for this sprint."}</small>
+      ${rows(snapshot, unfinished, !!s.estimates)}${scopeHistory(s, items)}</section>`;
   });
 }
 
@@ -124,7 +129,11 @@ export function setupSprints({ view, modal, context, error, blocked }) {
     if (reading) return;
     const next = form.querySelector("[data-next-sprint]");
     form.onchange = () => {
-      if (editing && current?.state !== "active") form.querySelector("#sprint-count").textContent = form.querySelectorAll("[name=tickets]:checked").length + " selected";
+      if (editing && current?.state !== "active") {
+        const selected = new Set(new FormData(form).getAll("tickets"));
+        form.querySelector("#sprint-count span").textContent = selected.size + " selected";
+        form.querySelector("#sprint-count small").textContent = totals(items, selected);
+      }
       if (next) next.disabled = next.hidden = form.elements.handling.value !== "carry";
     };
     form.onsubmit = async event => {

@@ -1,3 +1,4 @@
+import { estimate } from "./estimates.js";
 import { html, priorities, statuses } from "./ui.js";
 
 const pageSize = 5;
@@ -13,6 +14,7 @@ function changeText(state, { field, from, to }, created) {
   const fields = {
     assigneeID: ["Assignment", assignee],
     status: ["Status", value => statuses[value]],
+    storyPoints: ["Estimate", estimate],
     priority: ["Priority", value => priorities[value]],
   };
   if (!Object.hasOwn(fields, field)) return "";
