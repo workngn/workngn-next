@@ -11,6 +11,10 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     private var input: Pipe?
     private var origin: Origin?
     private var quitting = false
+    private var repliedToQuit = false
+    private var personalClosed = false
+    private var checkout: Checkout?
+    private let pickCheckout: BackupPicker
     private var nextLaunch: Launch?
     private var owner: Owner?
     private var prompting = false
@@ -39,7 +43,18 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     private let pickBackupFile: BackupPicker
 
     init(home: URL, pickBackupFolder: BackupPicker? = nil, pickBackupFile: BackupPicker? = nil,
-         openBrowser: @escaping (URL) -> Bool) {
+         pickCheckout: BackupPicker? = nil, openBrowser: @escaping (URL) -> Bool) {
+        self.pickCheckout = pickCheckout ?? { window, done in
+            let panel = NSOpenPanel()
+            panel.canChooseDirectories = true
+            panel.canChooseFiles = false
+            panel.resolvesAliases = false
+            panel.prompt = "Review Folder"
+            panel.message = "Choose the root folder of a local Git checkout you trust."
+            panel.beginSheetModal(for: window) { response in
+                done(response == .OK ? panel.url : nil)
+            }
+        }
         self.pickBackupFile = pickBackupFile ?? { window, done in
             let panel = NSOpenPanel()
             panel.allowedContentTypes = [.json]
@@ -71,6 +86,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         installMenu()
         window.title = "Workngn Next"
+        window.delegate = self
         window.minSize = NSSize(width: 480, height: 420)
         window.isReleasedWhenClosed = false
         window.center()
@@ -94,6 +110,10 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         file.addItem(withTitle: "Open Workspace in Browser…", action: #selector(openInBrowser), keyEquivalent: "B").target = self
         file.addItem(withTitle: "Back Up Workspace…", action: #selector(backUpWorkspace), keyEquivalent: "").target = self
         file.addItem(withTitle: "Check Workspace Backup…", action: #selector(checkWorkspaceBackup), keyEquivalent: "").target = self
+        file.addItem(.separator())
+        file.addItem(withTitle: "Open Git Checkout…", action: #selector(openCheckout), keyEquivalent: "o").target = self
+        file.addItem(withTitle: "Show Personal Workspace", action: #selector(showPersonal), keyEquivalent: "").target = self
+        file.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         let edit = NSMenu(title: "Edit")
         menu.addItem(withTitle: "Edit", action: nil, keyEquivalent: "").submenu = edit
         for (title, action, key) in [("Undo", "undo:", "z"), ("Redo", "redo:", "Z"), ("Cut", "cut:", "x"),
@@ -240,7 +260,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     private func exited(_ process: Process) {
         guard child === process else { return }
         if quitting {
-            if !savingBackup { NSApp.reply(toApplicationShouldTerminate: true) }
+            finishQuit()
         } else if let nextLaunch {
             launch(nextLaunch)
         } else if origin != nil {
@@ -250,13 +270,27 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         // During startup the launch pipe reports a locked data folder or EOF.
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        personalClosed && checkout?.closing != false
+    }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard savingBackup || child?.isRunning == true else { return .terminateNow }
+        guard savingBackup || child?.isRunning == true || checkout != nil else { return .terminateNow }
         quitting = true
+        if let checkout, !checkout.closing { checkout.window.close() }
         stop()
+        finishQuit()
         return .terminateLater
+    }
+
+    private func finishQuit() {
+        // Wait for both independent helpers, even if their exit events race.
+        DispatchQueue.main.async {
+            guard self.quitting, !self.repliedToQuit, !self.savingBackup, self.checkout == nil,
+                  self.child?.isRunning != true else { return }
+            self.repliedToQuit = true
+            NSApp.reply(toApplicationShouldTerminate: true)
+        }
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
@@ -300,6 +334,11 @@ extension App: NSMenuItemValidation {
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(showPersonal) { return !quitting }
+        if item.action == #selector(openCheckout) {
+            return !quitting && !prompting && checkout?.closing != true && window.attachedSheet == nil
+        }
+        if personalClosed || checkout?.window.isKeyWindow == true { return false }
         if item.action == #selector(checkWorkspaceBackup) {
             return !quitting && !prompting && window.attachedSheet == nil
         }
@@ -375,10 +414,7 @@ extension App: NSMenuItemValidation {
             savingBackup = false
             prompting = false
             if quitting {
-                if child?.isRunning != true {
-                    child = nil
-                    NSApp.reply(toApplicationShouldTerminate: true)
-                }
+                finishQuit()
                 return
             }
             let alert = NSAlert()
@@ -525,6 +561,70 @@ extension App: WKScriptMessageHandlerWithReply {
         alert.addButton(withTitle: "Sign in with ChatGPT")
         alert.beginSheetModal(for: window) { choice in
             self.launch(choice == .alertSecondButtonReturn ? .signIn(binary) : .offline)
+        }
+    }
+}
+
+extension App: NSWindowDelegate {
+    func windowWillClose(_ notification: Notification) {
+        personalClosed = true
+        nextLaunch = nil
+        returnToAgents = false
+        stop()
+        message("Workspace closed.", retry: false)
+    }
+
+    @objc private func showPersonal() {
+        guard !quitting else { return }
+        if NSApp.activationPolicy() == .regular { window.makeKeyAndOrderFront(nil) }
+        if personalClosed {
+            personalClosed = false
+            start()
+        }
+    }
+
+    @objc private func openCheckout() {
+        guard !quitting, !prompting, window.attachedSheet == nil else { return }
+        if let checkout { checkout.show(); return }
+        if personalClosed { showPersonal() }
+        pickCheckout(window) { [self] selection in
+            guard let selection, selection.isFileURL, (selection.host ?? "").isEmpty,
+                  !self.quitting, !self.personalClosed, self.checkout == nil else { return }
+            // Foundation can shorten /private/var to /var. Display exactly
+            // the POSIX path used to scope the helper's per-checkout history.
+            let alert = NSAlert()
+            guard let resolved = realpath(selection.path, nil) else {
+                alert.messageText = "Choose an accessible Git checkout."
+                alert.beginSheetModal(for: self.window)
+                return
+            }
+            defer { free(resolved) }
+            guard let path = String(validatingUTF8: resolved), path.hasPrefix("/"), !path.unicodeScalars.contains(where: {
+                CharacterSet.controlCharacters.contains($0) || CharacterSet.newlines.contains($0)
+            }) else {
+                alert.messageText = "Choose a local checkout with a readable path."
+                alert.beginSheetModal(for: self.window)
+                return
+            }
+            let repo = URL(fileURLWithPath: path, isDirectory: true)
+            alert.messageText = "Open this trusted Git checkout?"
+            alert.informativeText = repo.path + "\n\nGit review opens in a separate offline window with this checkout’s saved history. Running a ticket creates a local branch and commits a brief with the ticket text. Your current files stay in place. Acceptance records a decision without merging or pushing. No model or personal account is connected."
+            let jobs = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 320, height: 28))
+            jobs.addItems(withTitles: ["1 offline job at a time", "2 offline jobs at a time"])
+            jobs.setAccessibilityLabel("Maximum offline jobs")
+            alert.accessoryView = jobs
+            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: "Open Checkout")
+            alert.beginSheetModal(for: self.window) { choice in
+                guard choice == .alertSecondButtonReturn, !self.quitting, !self.personalClosed,
+                      self.checkout == nil else { return }
+                let review = Checkout { [weak self] in
+                    self?.checkout = nil
+                    self?.finishQuit()
+                }
+                self.checkout = review
+                review.start(home: self.home, repo: repo, jobs: jobs.indexOfSelectedItem == 1 ? 2 : 1)
+            }
         }
     }
 }

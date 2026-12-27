@@ -114,10 +114,25 @@ func openApp(repo, data string) (*app, error) {
 		}
 		return openData("", data, nil, nil)
 	}
-	if !filepath.IsAbs(repo) {
+	return openCheckout(repo, data, false)
+}
+
+var (
+	errMissingGit  = errors.New("Git is unavailable")
+	errInvalidRepo = errors.New("choose a regular Git checkout with at least one commit")
+)
+
+func openCheckout(requested, data string, desktop bool) (*app, error) {
+	if !filepath.IsAbs(requested) {
+		if desktop {
+			return nil, errInvalidRepo
+		}
 		return nil, errors.New("provide -repo with the absolute path of a Git checkout")
 	}
-	repo, err := filepath.EvalSymlinks(repo)
+	repo, err := filepath.EvalSymlinks(requested)
+	if desktop && (err != nil || repo != requested) {
+		return nil, errInvalidRepo
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -126,10 +141,21 @@ func openApp(repo, data string) (*app, error) {
 		return nil, err
 	}
 	gitDir, err := os.Lstat(filepath.Join(repo, ".git"))
+	if desktop {
+		if err != nil || !gitDir.IsDir() {
+			return nil, errInvalidRepo
+		}
+		if _, err := git(context.Background(), repo, "--version"); err != nil {
+			return nil, errMissingGit
+		}
+	}
 	if err != nil {
 		return nil, errors.New("choose a Git checkout with a .git directory")
 	}
 	if _, err := describe(context.Background(), repo); err != nil {
+		if desktop {
+			return nil, errInvalidRepo
+		}
 		return nil, err
 	}
 	if data == "" {
@@ -138,6 +164,15 @@ func openApp(repo, data string) (*app, error) {
 			return nil, err
 		}
 		data = filepath.Join(config, "workngn-next", fmt.Sprintf("%x", sha256.Sum256([]byte(repo))))
+	}
+	if desktop {
+		// A redirected checkout folder must not open personal workspace data.
+		for _, dir := range []string{filepath.Dir(data), data} {
+			info, err := os.Lstat(dir)
+			if !errors.Is(err, os.ErrNotExist) && (err != nil || !info.IsDir()) {
+				return nil, errNativeUnavailable
+			}
+		}
 	}
 	return openData(repo, data, checkout, gitDir)
 }
@@ -430,7 +465,14 @@ func (a *app) snapshot(ctx context.Context, p project, unlocked bool) any {
 	} else if status.Enabled || a.receiptsOnly {
 		access = "locked"
 	}
+	var available []runner.Provider
+	if a.desktop {
+		available = []runner.Provider{{ID: "demo", Name: "Local demo", Available: true}}
+	} else {
+		available = runner.Detect()
+	}
 	return struct {
+		Desktop       bool              `json:"desktop"`
 		LocalJobLimit int               `json:"localJobLimit"`
 		ReceiptAccess string            `json:"receiptAccess"`
 		Codex         readiness         `json:"codex"`
@@ -438,5 +480,5 @@ func (a *app) snapshot(ctx context.Context, p project, unlocked bool) any {
 		Project       project           `json:"project"`
 		Providers     []runner.Provider `json:"providers"`
 		Tickets       []any             `json:"tickets"`
-	}{a.localJobLimit, access, status, a.workspaceID, p, runner.Detect(), visible}
+	}{a.desktop, a.localJobLimit, access, status, a.workspaceID, p, available, visible}
 }

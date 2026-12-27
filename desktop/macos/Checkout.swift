@@ -1,0 +1,163 @@
+import Cocoa
+import WebKit
+
+// Owns one isolated offline server and a web view with no native setup or
+// account handlers. Closing this window never signals the personal helper.
+@MainActor
+final class Checkout: NSObject, NSWindowDelegate, WKNavigationDelegate {
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760),
+                          styleMask: [.titled, .closable, .resizable, .miniaturizable],
+                          backing: .buffered, defer: false)
+    private let process = Process()
+    private let control = Pipe()
+    private let finished: () -> Void
+    private var origin: Origin?
+    private var stopped = false
+    private(set) var closing = false
+
+    init(finished: @escaping () -> Void) {
+        self.finished = finished
+        super.init()
+        window.delegate = self
+        window.isReleasedWhenClosed = false
+        window.minSize = NSSize(width: 480, height: 420)
+        window.center()
+    }
+
+    func start(home: URL, repo: URL, jobs: Int) {
+        window.title = "Git Review — " + repo.lastPathComponent
+        message("Opening Git review…")
+        show()
+        process.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/workngn")
+        process.arguments = ["-desktop", "-listen", "127.0.0.1:0", "-repo", repo.path, "-local-jobs", String(jobs)]
+        process.environment = ["HOME": home.path, "PATH": "/usr/bin:/bin"]
+        process.currentDirectoryURL = Bundle.main.bundleURL
+        let output = Pipe()
+        process.standardInput = control
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        process.terminationHandler = { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if self.closing { self.finished() }
+                else if self.origin != nil { self.fail("Git review stopped. Close this window and reopen the checkout.") }
+                // Startup failures are reported through the launch pipe.
+            }
+        }
+        do { try process.run() } catch {
+            fail("The local helper could not start. Check the app bundle.")
+            return
+        }
+        DispatchQueue.global().async { [self] in
+            let line = launchLine(output.fileHandleForReading)
+            DispatchQueue.main.async { [weak self] in self?.open(line) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in
+            guard let self, !self.stopped, self.origin == nil else { return }
+            self.fail("Git review took too long to open. Close this window and try again.")
+        }
+    }
+
+    func show() {
+        if !closing && NSApp.activationPolicy() == .regular { window.makeKeyAndOrderFront(nil) }
+    }
+
+    private func open(_ line: String?) {
+        guard !stopped else { return }
+        guard let origin = Origin(line ?? ""), process.isRunning else {
+            switch line {
+            case "busy": fail("This checkout is already open. Close the other Workngn server and reopen the checkout.")
+            case "invalid-repo": fail("Choose a regular Git checkout with a commit. Close this window and select the project’s root folder.")
+            case "git-missing": fail("Git is unavailable. Install the Mac command line tools, then reopen the checkout.")
+            default: fail("Couldn’t open Git review. Check the checkout and its saved history, then reopen it.")
+            }
+            return
+        }
+        self.origin = origin
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+        let web = WKWebView(frame: window.contentView!.bounds, configuration: configuration)
+        web.navigationDelegate = self
+        window.contentView = web
+        web.load(URLRequest(url: origin.url))
+    }
+
+    private func message(_ text: String, close: Bool = false) {
+        let view = NSView(frame: window.contentView!.bounds)
+        let label = NSTextField(wrappingLabelWithString: text)
+        label.alignment = .center
+        let stack = NSStackView(views: [label])
+        stack.orientation = .vertical
+        stack.spacing = 16
+        if close {
+            stack.addArrangedSubview(NSButton(title: "Close", target: window, action: #selector(NSWindow.performClose(_:))))
+        }
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(stack)
+        NSLayoutConstraint.activate([stack.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+                                     stack.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+                                     label.widthAnchor.constraint(equalToConstant: 360)])
+        window.contentView = view
+    }
+
+    private func fail(_ text: String) {
+        guard !stopped else { return }
+        stop()
+        message(text, close: true)
+    }
+
+    private func stop() {
+        guard !stopped else { return }
+        stopped = true
+        origin = nil
+        if let web = window.contentView as? WKWebView {
+            web.navigationDelegate = nil
+            web.stopLoading()
+            window.contentView = NSView(frame: web.bounds)
+        }
+        control.fileHandleForWriting.closeFile()
+        guard process.isRunning else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [process] in
+            if process.isRunning { process.terminate() }
+        }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard !closing else { return }
+        closing = true
+        stop()
+        if !process.isRunning { finished() }
+    }
+
+    private func permits(_ url: URL?) -> Bool {
+        guard let origin, process.isRunning, let url else { return false }
+        let project = origin.url.absoluteString + "workspace/"
+        return origin.permits(url) || url.absoluteString == project || url.absoluteString.hasPrefix(project + "#")
+    }
+
+    func webView(_ web: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        let allowed = action.targetFrame?.isMainFrame == true && action.request.httpMethod == "GET"
+            && permits(action.request.url)
+        decisionHandler(allowed ? .allow : .cancel)
+    }
+
+    func webView(_ web: WKWebView, decidePolicyFor response: WKNavigationResponse,
+                 decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        let allowed = response.isForMainFrame && response.response.mimeType == "text/html" && permits(response.response.url)
+        decisionHandler(allowed ? .allow : .cancel)
+    }
+
+    func webView(_ web: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        fail("Couldn’t load Git review. Close this window and try again.")
+    }
+
+    func webView(_ web: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        fail("Couldn’t load Git review. Close this window and try again.")
+    }
+
+    func webViewWebContentProcessDidTerminate(_ web: WKWebView) {
+        fail("Git review stopped. Reopen this checkout to see your saved work.")
+    }
+}
