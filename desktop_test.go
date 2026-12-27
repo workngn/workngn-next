@@ -3,6 +3,8 @@ package main
 import (
 	"bufio"
 	"context"
+	"flag"
+	"io"
 	"net/http"
 	"os/exec"
 	"path/filepath"
@@ -11,10 +13,17 @@ import (
 	"time"
 )
 
+var desktopHelper = flag.String("desktop-helper", "", "absolute path to a freshly built desktop helper for the lifecycle test")
+
 func TestDesktopLifecycle(t *testing.T) {
-	binary := filepath.Join(t.TempDir(), "workngn-next")
-	if out, err := exec.CommandContext(t.Context(), "go", "build", "-o", binary, ".").CombinedOutput(); err != nil {
-		t.Fatalf("build failed: %v %s", err, out)
+	binary := *desktopHelper
+	if binary == "" {
+		binary = filepath.Join(t.TempDir(), "workngn-next")
+		if out, err := exec.CommandContext(t.Context(), "go", "build", "-o", binary, ".").CombinedOutput(); err != nil {
+			t.Fatalf("build failed: %v %s", err, out)
+		}
+	} else if !filepath.IsAbs(binary) {
+		t.Fatal("desktop helper path must be absolute")
 	}
 	data := t.TempDir()
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
@@ -44,6 +53,15 @@ func TestDesktopLifecycle(t *testing.T) {
 	}
 	address := strings.TrimSuffix(line, "\n")
 	client := &http.Client{Timeout: 5 * time.Second}
+	page, err := client.Get(address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := io.ReadAll(io.LimitReader(page.Body, 64<<10))
+	page.Body.Close()
+	if err != nil || page.StatusCode != 200 || !strings.Contains(string(body), "/workspace/workspace.js") {
+		t.Fatal("missing personal workspace page")
+	}
 	response, err := client.Get(address + "api/workspace")
 	if err != nil {
 		t.Fatal(err)

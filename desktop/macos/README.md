@@ -28,7 +28,15 @@ The app shares `~/Library/Application Support/workngn-next/personal` with the pe
 
 Each launch starts the bundled helper on a fresh loopback port and obtains its address through a private pipe. WKWebView uses an ephemeral browser store. Main-frame navigation is limited to that local root and its fragment routes. Closing the app closes the server's input pipe, including when the parent process crashes. This is a single-user workspace. Local processes running as your user are trusted.
 
-## Test the packaged app
+## Run the macOS CI checks locally
+
+```sh
+desktop/macos/test.sh --headless
+```
+
+The macOS job runs this check on pull requests and pushes to main. It tests URL and launch message handling, builds the native app, verifies the ad hoc signatures with strict checking and compiles the WebKit test entry point. It starts the packaged helper with disposable data and an empty tool path to check the workspace page and API, lock conflicts and shutdown when the input pipe closes.
+
+## Test the packaged app in a desktop session
 
 ```sh
 desktop/macos/test.sh

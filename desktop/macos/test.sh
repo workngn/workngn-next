@@ -1,5 +1,9 @@
 #!/bin/sh
 set -eu
+if [ "$#" -gt 1 ] || { [ "$#" -eq 1 ] && [ "$1" != "--headless" ]; }; then
+    echo 'Usage: desktop/macos/test.sh [--headless]' >&2
+    exit 2
+fi
 cd "$(dirname "$0")"
 scratch=$(mktemp -d)
 scratch=$(cd "$scratch" && pwd -P)
@@ -8,6 +12,13 @@ xcrun swiftc -swift-version 5 Origin.swift Tests/OriginTests.swift -o "$scratch/
 "$scratch/check"
 ./build.sh "$scratch"
 contents="$scratch/Workngn Next.app/Contents"
+if [ "${1:-}" = "--headless" ]; then
+    # Compile the desktop test entry point without starting AppKit or WebKit.
+    xcrun swiftc -swift-version 5 App.swift Origin.swift Tests/Smoke.swift -o "$scratch/smoke"
+    cd ../..
+    go test -count=1 -run '^TestDesktopLifecycle$' . -args -desktop-helper "$contents/Helpers/workngn"
+    exit
+fi
 home="$scratch/disposable"
 mkdir "$home"
 touch "$home/qa-only"

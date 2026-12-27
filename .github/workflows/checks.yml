@@ -28,6 +28,9 @@ jobs:
       - run: go vet ./...
       - run: go test -race -count=1 ./...
       - run: go build -o "$RUNNER_TEMP/workngn" .
+      - name: Build and verify the Mac app and test its local server
+        if: runner.os == 'macOS'
+        run: desktop/macos/test.sh --headless
 
   hosted:
     name: Hosted ticket storage
