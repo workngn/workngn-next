@@ -36,18 +36,30 @@ blockquote, .text { background: #f5f6f8; border-radius: 9px; padding: 16px; whit
 .panel button.choice { width: 100%; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; text-align: left; padding: 14px }
 .choice small { flex-basis: 100%; font-weight: 400 }
 .choice span:not(.avatar) { color: var(--muted); text-transform: capitalize }
+.usage-actions { display: flex; flex-wrap: wrap; gap: 10px }
 #usage-summary { display: grid; gap: 12px; background: #f5f6f8; padding: 18px; border-radius: 12px; margin-top: 12px }
+.usage-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap }
+.seat-overview { display: grid; gap: 10px }
 .usage strong { font-size: 22px; line-height: 1.2; letter-spacing: -.5px }
 .usage p { font-size: 14px }
-.usage .capacity { color: #823515; background: #fff0e9; padding: 10px 12px; border-radius: 8px }
-.simulated-invoices { background: white; border: 1px solid var(--line); border-radius: 10px; padding: 14px }
-.simulated-invoices h4 { margin: 0 0 3px }
+.usage .capacity, .usage .availability { padding: 10px 12px; border-radius: 8px }
+.usage .availability { color: #115b40; background: #e6f4ee; font-weight: 600 }
+.usage .capacity { color: #823515; background: #fff0e9 }
+.capacity b { display: block; margin-bottom: 4px }
+.plan-comparison, .simulated-invoices { background: white; border: 1px solid var(--line); border-radius: 10px; padding: 14px }
+.usage h4 { margin: 0 0 3px }
+.plan-comparison table { width: 100%; border-collapse: collapse; margin: 10px 0 6px; text-align: left; font-size: 14px; font-variant-numeric: tabular-nums }
+.plan-comparison :is(th, td) { overflow-wrap: normal; padding: 6px 0; border-bottom: 1px solid var(--line) }
+.plan-comparison thead { color: var(--muted); font-size: 13px }
+.plan-comparison :is(th, td):nth-child(2) { text-align: center; padding-inline: 6px }
+.plan-comparison :is(th, td):last-child { text-align: right }
 .simulated-invoices ul { list-style: none; margin: 12px 0 6px; padding: 0 }
 .simulated-invoices li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; padding-block: 8px; border-top: 1px solid var(--line); font-size: 14px; font-variant-numeric: tabular-nums }
 .usage dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; padding-top: 12px; border-top: 1px solid var(--line); gap: 10px }
 .usage dt { font-size: 13px; color: var(--muted) }
 .usage dd { margin: 0; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums }
 @media(max-width:760px) {
+  #usage-summary { padding: 14px }
   .usage dl { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   body { display: flex; flex-direction: column }
   aside { flex: none }

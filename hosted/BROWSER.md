@@ -64,11 +64,13 @@ The [staging export protocol](HTTP.md#export-your-contributions) describes the f
 
 ## Check workspace usage
 
-As an owner, open **People → View usage**. Use **Refresh usage** to get a new snapshot without clearing your invitation draft. Only owners see this summary. It counts active seats and current records in this workspace. Messages and replies are counted separately.
+As an owner, open **People → View usage**. The summary shows when you checked usage, how many seats are in use and how many channels, messages, replies and tickets the workspace holds. Only owners can see it. Owners, members and viewers use one seat each. Pending invitations reserve no seats.
 
-The [staging plan](README.md#workspace-usage-and-seats) is optional. Without a configured plan, the summary shows the active count alone. If the workspace is full, a pending invitation can be reviewed and accepted again when a seat opens, provided it has not expired or been revoked. No price, checkout or provider charges are included.
+With a [staging plan](README.md#workspace-usage-and-seats), you can see how many seats are available or why new joins are blocked. At or above the limit, nobody new can join. Existing members keep access. Without a configured plan, you see the active count alone.
 
-A workspace in an [operator-enabled exercise](service/SIMULATION.md) may show **Simulation** and **Test invoices**. The status applies to the simulated subscription. A cancellation can leave a previous invoice marked paid or failed. No payment is collected. Use **Hide usage** to clear this snapshot, including during refresh.
+In an [operator-enabled simulation](service/SIMULATION.md), **If the plan changes** compares Test 3, Test 8 and cancellation using the current team size. Everyone keeps their roles, access and work. Cancellation, a failed renewal or a refund sets the limit to one seat. Cancellation leaves earlier test invoices unchanged. Only the staging operator can change the simulated plan. No payment is collected.
+
+After a change, choose **Refresh usage** to check again without clearing your invitation draft. Once a seat opens, invitees can retry a pending invitation if it has not expired or been revoked. **Hide usage** clears the snapshot, even during a refresh.
 
 ## Find a ticket, message or reply
 
