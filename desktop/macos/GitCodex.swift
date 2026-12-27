@@ -146,9 +146,13 @@ final class GitCodexBridge: NSObject, WKScriptMessageHandlerWithReply {
         self.picker = picker
     }
 
-    func invalidate() {
+    func forgetSelection() {
         pending = nil
         selected = nil
+    }
+
+    func invalidate() {
+        forgetSelection()
         origin = nil
         owner.invalidate()
     }
@@ -215,6 +219,7 @@ final class GitCodexBridge: NSObject, WKScriptMessageHandlerWithReply {
         }
         guard self.origin != nil, web === window.contentView, origin.permits(web.url) else { throw Failure.stale }
         var reply = try await owner.perform(request, fields: fields, at: origin)
+        guard self.origin != nil, web === window.contentView else { throw Failure.stale }
         if request.action == "preview", reply["status"] as? Int == 200 {
             guard let text = reply["body"] as? String,
                   var data = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],

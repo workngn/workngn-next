@@ -19,6 +19,10 @@ struct HandoffRequest {
         return path
     }
 
+    static func summary(item: String, ticket: String) -> String {
+        "Project ticket \(item) · Git review \(ticket) accepted locally. No merge or push."
+    }
+
     init?(_ value: Any) {
         guard let message = value as? [String: Any], message.count == 3,
               let id = message["workspaceID"] as? String, !id.isEmpty, id.utf8.count <= 128,
@@ -35,8 +39,14 @@ struct HandoffRequest {
             guard fields.count == 2, let path = fields["path"] as? String, Self.supported(path) else { return nil }
         case "prepare":
             guard fields.count == 3, approved, let approval = fields["approval"] as? String, !approval.isEmpty else { return nil }
-        case "accept":
-            guard fields.count == 4, approved, let commit = fields["commit"] as? String,
+        case "accept", "share":
+            if action == "share" {
+                guard fields.count == 5, let summary = fields["summary"] as? String,
+                      let item = summary.split(separator: " ").dropFirst(2).first,
+                      item.range(of: #"\AWNG-[1-9][0-9]*\z"#, options: .regularExpression) != nil,
+                      summary == Self.summary(item: String(item), ticket: ticket) else { return nil }
+            } else if fields.count != 4 { return nil }
+            guard approved, let commit = fields["commit"] as? String,
                   let digest = fields["patchDigest"] as? String,
                   commit.range(of: #"\A[a-f0-9]{40}([a-f0-9]{24})?\z"#, options: .regularExpression) != nil,
                   digest.range(of: #"\A[a-f0-9]{64}\z"#, options: .regularExpression) != nil else { return nil }
@@ -61,6 +71,12 @@ final class HandoffBridge: NSObject, WKScriptMessageHandlerWithReply {
     private weak var window: NSWindow?
     private var selected: (ticket: String, path: String)?
     private var latest: [String: String] = [:]
+    private struct Review: Decodable {
+        let itemID, ticketID, status, channelID, messageID, threadID, summary: String
+        let replyID: String?
+        let stale, handoff: Bool
+    }
+    private var review: Review?
     private var busy = false
     var origin: Origin?
     private enum Failure: Error { case unavailable }
@@ -80,10 +96,15 @@ final class HandoffBridge: NSObject, WKScriptMessageHandlerWithReply {
         }
     }
 
+    func forgetSelection() {
+        latest = [:]
+        review = nil
+        selected = nil
+    }
+
     func invalidate() {
         origin = nil
-        latest = [:]
-        selected = nil
+        forgetSelection()
         owner.invalidate()
     }
 
@@ -118,8 +139,7 @@ final class HandoffBridge: NSObject, WKScriptMessageHandlerWithReply {
         let cancelled: [String: Any] = ["status": 409, "body": #"{"cancelled":true,"error":"Cancelled."}"#]
         let ticket = request.ticketID
         if request.action == "select" {
-            selected = nil
-            latest = [:]
+            forgetSelection()
             guard let file = await picker(window, repo) else { return cancelled }
             guard let path = HandoffRequest.relative(file, to: repo) else {
                 return ["status": 400, "body": #"{"error":"Choose one supported source file inside this checkout."}"#]
@@ -140,8 +160,9 @@ final class HandoffBridge: NSObject, WKScriptMessageHandlerWithReply {
             guard try await confirm(request, window) else { return cancelled }
         }
         guard self.origin != nil, web === window.contentView, origin.permits(web.url) else { throw Failure.unavailable }
-        latest = [:]
+        forgetSelection()
         let result = try await owner.perform(request, at: origin)
+        guard web === window.contentView, self.origin != nil else { throw Failure.unavailable }
         if result["status"] as? Int == 200 {
             guard let text = result["body"] as? String,
                   let values = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
@@ -149,6 +170,10 @@ final class HandoffBridge: NSObject, WKScriptMessageHandlerWithReply {
                 throw Failure.unavailable
             }
             latest = values.compactMapValues { $0 as? String }
+            if let link = values["review"] as? [String: Any] {
+                let raw = try JSONSerialization.data(withJSONObject: link)
+                review = try? JSONDecoder().decode(Review.self, from: raw)
+            }
         }
         return result
     }
@@ -184,6 +209,20 @@ final class HandoffBridge: NSObject, WKScriptMessageHandlerWithReply {
             alert.informativeText = "Review the full diff below. This records a local decision. Nothing is merged or pushed."
             details += "\nCommit  \(commit)\n\n\(patch)"
             button = "Accept Commit"
+        case "share":
+            guard status == "accepted", let review, review.handoff, !review.stale,
+                  review.status == "accepted", review.ticketID == request.ticketID, review.replyID == nil,
+                  !review.channelID.isEmpty, !review.messageID.isEmpty, !review.threadID.isEmpty,
+                  review.summary == HandoffRequest.summary(item: review.itemID, ticket: review.ticketID),
+                  review.summary == request.fields["summary"] as? String,
+                  let commit = latest["commit"], commit == request.fields["commit"] as? String,
+                  let digest = latest["patchDigest"], digest == request.fields["patchDigest"] as? String else {
+                throw Failure.unavailable
+            }
+            alert.messageText = "Share the decision in the project thread?"
+            alert.informativeText = "Anyone who can open this project can read your reply. Only the message below will be posted. Posting leaves the project ticket’s status unchanged."
+            details = "Channel  \(review.channelID)\nThread  \(review.threadID)\nOriginal message  \(review.messageID)\n\n" + review.summary
+            button = "Share Reply"
         case "cancel":
             alert.messageText = "Cancel this handoff?"
             alert.informativeText = "The ticket keeps the decision. Existing files and Git branches stay on this Mac."

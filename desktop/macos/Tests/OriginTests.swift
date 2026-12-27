@@ -60,6 +60,16 @@ struct OriginTests {
         precondition(!valid(#"{"action":"read"}"#, ticket: "WNG-1/../../codex/check"))
         precondition(!valid(#"{"action":"read"}"#, ticket: "WNG-1\n"))
         precondition(!valid(#"{"action":"run"}"#))
+        let commit = String(repeating: "a", count: 40)
+        let digest = String(repeating: "a", count: 64)
+        let summary = "Project ticket WNG-2 · Git review WNG-1 accepted locally. No merge or push."
+        let share = #"{"action":"share","approved":true,"commit":"\#(commit)","patchDigest":"\#(digest)","summary":"\#(summary)"}"#
+        precondition(valid(share))
+        precondition(!valid(share.replacingOccurrences(of: "true", with: "1")))
+        precondition(!valid(share.replacingOccurrences(of: digest, with: "bad")))
+        precondition(!valid(share.replacingOccurrences(of: summary, with: "")))
+        precondition(!valid(share.replacingOccurrences(of: summary, with: "Unrelated private text")))
+        precondition(!valid(share, ticket: "WNG-3"))
         func allowed(_ path: String, _ body: Any = NSNull(), id: String = "local") -> Bool {
             GitCodexRequest(["workspaceID": id, "path": path, "body": body]) != nil
         }
