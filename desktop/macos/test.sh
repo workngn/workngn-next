@@ -48,9 +48,16 @@ upgrade="$scratch/upgrade"
 mkdir -m 700 "$upgrade"
 env -i HOME="$upgrade" CFFIXED_USER_HOME="$upgrade" PATH=/usr/bin:/bin TMPDIR="$upgrade/" \
     "$scratch/upgrade-check" "$contents/Helpers/workngn" "$upgrade" "$PWD/Tests/Fixtures/personal-before-reads.json"
+xcrun swiftc -swift-version 5 -whole-module-optimization Origin.swift Draft.swift DraftChannel.swift \
+    Owner.swift Handoff.swift TicketCopy.swift GitCodex.swift SessionLimit.swift Backup.swift Recovery.swift \
+    Tests/RecoveryTests.swift -o "$scratch/recovery-check"
+recovery="$scratch/recovery"
+mkdir -m 700 "$recovery"
+env -i HOME="$recovery" CFFIXED_USER_HOME="$recovery" PATH=/usr/bin:/bin TMPDIR="$recovery/" \
+    "$scratch/recovery-check" "$contents/Helpers/workngn" "$recovery"
 if [ "${1:-}" = "--headless" ]; then
     # Compile the desktop test entry point without starting AppKit or WebKit.
-    xcrun swiftc -swift-version 5 App.swift TeamWindow.swift CodexExecutable.swift Backup.swift Checkout.swift DraftBridge.swift Origin.swift Draft.swift DraftChannel.swift Owner.swift Handoff.swift TicketCopy.swift GitCodex.swift SessionLimit.swift Tests/Smoke.swift -o "$scratch/smoke"
+    xcrun swiftc -swift-version 5 App.swift Recovery.swift TeamWindow.swift CodexExecutable.swift Backup.swift Checkout.swift DraftBridge.swift Origin.swift Draft.swift DraftChannel.swift Owner.swift Handoff.swift TicketCopy.swift GitCodex.swift SessionLimit.swift Tests/Smoke.swift -o "$scratch/smoke"
     cd ../..
     go test -count=1 -run '^TestDesktop(Lifecycle|Git|GitCodex|DraftLaunch)$' . -args -desktop-helper "$contents/Helpers/workngn"
     exit
@@ -59,7 +66,7 @@ home="$scratch/disposable"
 mkdir "$home"
 touch "$home/qa-only"
 plutil -replace CFBundleIdentifier -string ai.workngn.next.preview.tests "$contents/Info.plist"
-xcrun swiftc -swift-version 5 App.swift TeamWindow.swift CodexExecutable.swift Backup.swift Checkout.swift DraftBridge.swift Origin.swift Draft.swift DraftChannel.swift Owner.swift Handoff.swift TicketCopy.swift GitCodex.swift SessionLimit.swift Tests/Smoke.swift -o "$contents/MacOS/Workngn"
+xcrun swiftc -swift-version 5 App.swift Recovery.swift TeamWindow.swift CodexExecutable.swift Backup.swift Checkout.swift DraftBridge.swift Origin.swift Draft.swift DraftChannel.swift Owner.swift Handoff.swift TicketCopy.swift GitCodex.swift SessionLimit.swift Tests/Smoke.swift -o "$contents/MacOS/Workngn"
 codesign --force --sign - "$scratch/Workngn Next.app"
 run() {
     env -i HOME="$home" CFFIXED_USER_HOME="$home" PATH=/usr/bin:/bin TMPDIR="$home/" \

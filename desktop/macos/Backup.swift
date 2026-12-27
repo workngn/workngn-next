@@ -158,6 +158,14 @@ enum WorkspaceBackup {
     // name. Neither a failed validation nor a collision replaces existing data.
     static func restore(home: URL, file: URL, to folder: URL,
                         helper: URL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/workngn")) throws -> Copy {
+        try publish(home: home, file: file, folder: folder, helper: helper)
+    }
+
+    static func createEmpty(home: URL, to folder: URL, helper: URL) throws -> Copy {
+        try publish(home: home, file: nil, folder: folder, helper: helper)
+    }
+
+    private static func publish(home: URL, file: URL?, folder: URL, helper: URL) throws -> Copy {
         guard recoveryFolder(folder) else { throw Failure.destination }
         let parent = open(folder.deletingLastPathComponent().path, O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW_ANY)
         guard parent >= 0 else { throw Failure.destination }
@@ -193,10 +201,11 @@ enum WorkspaceBackup {
             close(output)
             if !published { unlinkat(dir, "personal.json", 0) }
         }
-        let copy = try withSource(home: home, file: file) { input in
-            guard acl_set_fd_np(output, acl, ACL_TYPE_EXTENDED) == 0, fchmod(output, 0o600) == 0,
-                  fcopyfile(input, output, nil, copyfile_flags_t(COPYFILE_DATA)) == 0,
-                  fsync(output) == 0, lseek(output, 0, SEEK_SET) == 0 else { throw Failure.destination }
+        guard acl_set_fd_np(output, acl, ACL_TYPE_EXTENDED) == 0, fchmod(output, 0o600) == 0 else {
+            throw Failure.destination
+        }
+        func validateOutput() throws -> Copy {
+            guard fsync(output) == 0, lseek(output, 0, SEEK_SET) == 0 else { throw Failure.destination }
             let pinned = try inspect(output)
             let result = try summary(output, helper: helper)
             var current = stat()
@@ -205,6 +214,18 @@ enum WorkspaceBackup {
                   current.st_mtimespec.tv_sec == pinned.st_mtimespec.tv_sec,
                   current.st_mtimespec.tv_nsec == pinned.st_mtimespec.tv_nsec else { throw Failure.busy }
             return Copy(result, pinned)
+        }
+        let copy: Copy
+        if let file {
+            copy = try withSource(home: home, file: file) { input in
+                guard fcopyfile(input, output, nil, copyfile_flags_t(COPYFILE_DATA)) == 0 else { throw Failure.destination }
+                return try validateOutput()
+            }
+        } else {
+            // A new offline copy uses the same private staging and validator as a restore.
+            let empty = #"{"version":1,"repo":"","projects":[],"channels":[],"messages":[],"items":[],"agents":[],"taskResults":[],"checklists":[]}"#
+            try FileHandle(fileDescriptor: output, closeOnDealloc: false).write(contentsOf: Data(empty.utf8))
+            copy = try validateOutput()
         }
         var current = stat()
         guard fstatat(parent, stage, &current, AT_SYMLINK_NOFOLLOW) == 0,

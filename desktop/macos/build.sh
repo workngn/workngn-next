@@ -32,7 +32,7 @@ cp Info.plist "$contents/"
     go build -tags "$tags" -trimpath -buildvcs=false -o "$contents/Helpers/workngn-publish" ./cmd/workngn-publish
 )
 xcrun swiftc -target "$(uname -m)-apple-macosx13.0" -O -swift-version 5 \
-    App.swift TeamWindow.swift CodexExecutable.swift Backup.swift Checkout.swift DraftBridge.swift Origin.swift Draft.swift DraftChannel.swift Owner.swift Handoff.swift TicketCopy.swift GitCodex.swift SessionLimit.swift Launcher.swift -o "$contents/MacOS/Workngn"
+    App.swift Recovery.swift TeamWindow.swift CodexExecutable.swift Backup.swift Checkout.swift DraftBridge.swift Origin.swift Draft.swift DraftChannel.swift Owner.swift Handoff.swift TicketCopy.swift GitCodex.swift SessionLimit.swift Launcher.swift -o "$contents/MacOS/Workngn"
 codesign --force --sign - -i ai.workngn.next.preview.workspace "$contents/Helpers/workngn"
 codesign --force --sign - -i ai.workngn.next.preview.publisher "$contents/Helpers/workngn-publish"
 codesign --force --sign - "$contents/Helpers/workngn-team-bridge"
