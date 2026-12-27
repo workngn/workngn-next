@@ -81,3 +81,24 @@ func TestWhileOpenMode(t *testing.T) {
 		}
 	}
 }
+
+func TestCoordinatedReadOnly(t *testing.T) {
+	p := publish.Preview{Coordinated: true, Visibility: "private", Files: []publish.PublishedFile{{Path: "a.js", Content: "ok"}, {Path: "b.js", Content: "b\n", Unchanged: true}}}
+	var out bytes.Buffer
+	if err := display(&out, p); err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{"Draft creation is disabled", "Changed file        a.js (2 bytes, no final newline)\nok", "Unchanged context   b.js (2 bytes, ends in a newline)\nb\n"} {
+		if !strings.Contains(out.String(), part) {
+			t.Fatal("missing disclosure", part)
+		}
+	}
+	out.Reset()
+	if confirm(t.Context(), strings.NewReader("PUBLISH abc\n"), &out, p, "abc") || out.Len() != 0 {
+		t.Fatal("unexpected approval prompt")
+	}
+	p.Files[1].Content = "\x1b"
+	if display(&out, p) == nil || out.Len() != 0 {
+		t.Fatal("unsafe context")
+	}
+}
