@@ -1,3 +1,4 @@
+import { taskActivity } from "./task-monitor.js";
 import { desktopHandlers } from "./desktop.js";
 import { statuses } from "./ui.js";
 
@@ -208,6 +209,12 @@ export function renderAgents(panel, context) {
   const header = node("div", "agent-toolbar", node("h2", "", "Directory"), create);
   const desktop = desktopHandlers();
   const top = desktop ? [header, desktopSetup(desktop.setup, context.state.codex)] : [header];
+  const activity = taskActivity(context.state);
+  if (activity) {
+    const template = document.createElement("template");
+    template.innerHTML = activity;
+    top.push(template.content);
+  }
   if (!agents?.length) {
     panel.replaceChildren(...top, node("section", "agent-empty",
       node("h3", "", "Give your first agent a role"),

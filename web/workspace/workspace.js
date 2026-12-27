@@ -1,3 +1,4 @@
+import { monitor } from "./task-monitor.js";
 import { setupMessageSearch } from "./message-search.js";
 import { watchWorkspace, updateHistory } from "./live.js";
 import { setupTriage } from "./triage.js";
@@ -15,7 +16,8 @@ const view = $("#view");
 const agents = $("#agents-panel");
 const modal = $("body > dialog");
 const drafts = new Map();
-const { exchange, takeConnection, changes } = personalSession();
+const { exchange, takeConnection, changes } = personalSession(() => monitor.clear());
+window.addEventListener("pagehide", () => monitor.clear());
 let state, project, busy = false;
 let board = false;
 
@@ -88,6 +90,7 @@ watchWorkspace({
 
 function render(live = false) {
   if (!state) return;
+  monitor.reconcile(state);
   if (!live) error();
   let [page, id, layout] = location.hash.slice(1).split("/");
   if (!page || page === "start") {

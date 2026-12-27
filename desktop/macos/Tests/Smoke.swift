@@ -77,6 +77,9 @@ struct Smoke {
                             if stage == 0 {
                                 delegate.launch(.connect(home.appendingPathComponent("mock")))
                             } else if stage == 1 {
+                                let testCase = home.appendingPathComponent("Library/Application Support/workngn-next/mac-codex/testcase")
+                                try! Data("hang".utf8).write(to: testCase)
+                            } else if stage == 2 {
                                 delegate.launch(.offline)
                             } else {
                                 try! Data().write(to: home.appendingPathComponent("passed-owner"))
@@ -153,14 +156,17 @@ struct Smoke {
 private let ownerTest = """
 if (!document.querySelector('#nav a[href="#agents"]')) return false;
 if (location.hash !== '#agents') { location.hash = 'agents'; return false; }
+const connected = stage === 1 || stage === 2;
 const setupButton = document.getElementById('desktop-setup');
-if (!setupButton || setupButton.textContent !== (stage === 1 ? 'Manage Codex' : 'Set up Codex')) throw Error();
+if (!setupButton || setupButton.textContent !== (connected ? 'Manage Codex' : 'Set up Codex')) throw Error();
 const handlers = window.webkit.messageHandlers;
 if (!handlers.workngnSetup) throw Error();
 const snapshot = await fetch('/api/workspace').then(r => r.json());
 if (snapshot.codex.unlocked || sessionStorage.length || localStorage.length) throw Error();
-if (stage !== 1) {
+if (!connected) {
   if (handlers.workngnOwner || snapshot.codex.enabled) throw Error();
+  if (stage === 3 && (snapshot.taskResults.map(t=>t.status).join() !== 'accepted,failed' ||
+      document.querySelector('.task-activity') || snapshot.taskResults.some(t=>t.text))) throw Error();
   return true;
 }
 const call = (path, body = null, workspaceID = snapshot.workspaceID) =>
@@ -170,15 +176,52 @@ if (!owner.codex.unlocked || !owner.codex.ready) throw Error();
 for (const args of [['/api/codex/unlock',{}], ['/api/workspace/items',{},'stale']]) {
   if (await call(...args).then(() => true, () => false)) throw Error();
 }
-const agent = await call('/api/workspace/agents', {name:'Editor',role:'Reviewer',provider:'codex'});
-const item = await call('/api/workspace/items', {projectID:'P-1',title:'Write a reminder',assigneeID:agent.createdID});
-if (!agent.createdID || !item.createdID) throw Error();
-const path = '/api/workspace/items/' + item.createdID + '/codex';
-const preview = JSON.parse((await call(path, {action:'preview'})).body);
-if (!preview.approval) throw Error();
-const turn = await call(path, {action:'approve', approved:true, approval:preview.approval});
-if (JSON.parse(turn.body).taskResults[0]?.text !== 'Brief text.') throw Error();
+const wait = async selector => {
+  for (let i = 0; i < 100; i++) {
+    const element = document.querySelector(selector);
+    if (element) return element;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  throw Error();
+};
+const click = async selector => (await wait(selector)).click();
+const approve = async id => {
+  await click('.task-activity a[href="#item/' + id + '"]');
+  await click('[data-task=review]');
+  const dialog = await wait('dialog[open]');
+  if (!dialog.textContent.includes(id) || !dialog.querySelector('.cost') ||
+      document.activeElement !== dialog.querySelector('h2')) throw Error();
+  await click('dialog[open] button[type=submit]');
+};
+if (stage === 1) {
+  const agent = await call('/api/workspace/agents', {name:'Editor',role:'Reviewer',provider:'codex'});
+  for (const title of ['Write a reminder', 'Plan a meeting']) {
+    const item = await call('/api/workspace/items', {projectID:'P-1',title,assigneeID:agent.createdID});
+    if (!item.createdID) throw Error();
+  }
+  await click('#refresh');
+  await wait('.agent-ticket[href="#item/WNG-2"]');
+  for (const id of ['WNG-1', 'WNG-2']) {
+    await click('.agent-ticket[href="#item/' + id + '"]');
+    await click('[data-task=select]');
+    await click('dialog[open] button[type=submit]');
+    await click('dialog[open] [data-keep]');
+    if (!window.workngnHasDrafts() || !document.activeElement.matches('[data-task=review]')) throw Error();
+    await click('#nav a[href="#agents"]');
+  }
+  if (document.querySelectorAll('.task-activity a').length !== 2) throw Error();
+  await approve('WNG-1');
+  await wait('[data-task=accept]');
+  if (!document.querySelector('.task .check-text').textContent.includes('Brief text.')) throw Error();
+  await click('[data-task=accept]');
+  await wait('.task:not(:has([data-task=accept]))');
+} else {
+  await approve('WNG-2');
+  await click('[data-task=cancel]');
+  await wait('[data-task=select]');
+  if (!document.querySelector('.task').textContent.includes('Run stopped')) throw Error();
+}
 const locked = await fetch('/api/workspace').then(r => r.json());
-if (locked.taskResults[0]?.text) throw Error();
+if (locked.taskResults.some(t=>t.text)) throw Error();
 return true;
 """

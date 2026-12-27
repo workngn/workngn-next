@@ -1,3 +1,4 @@
+import { monitor } from "./task-monitor.js";
 import { matches, ticketControls } from "./triage.js";
 import { taskPanel } from "./tasks.js";
 import { handoffPanel } from "./handoff.js";
@@ -19,7 +20,7 @@ export function sidebar(state, project, channel, page) {
     ${!project ? link("#start", "project", "Get started", page !== "agents") : ""}
     ${link("#agents", "agent", "Agents", page === "agents")}
     ${state.codex?.enabled ? html`<p class="codex-state">Codex · ${!state.codex.unlocked ? "Locked" :
-      state.codex.ready ? "Ready" : "Check sign-in"}</p>` : ""}
+      monitor.active(state).size ? "1 active" : state.codex.ready ? "Ready" : "Check sign-in"}</p>` : ""}
     ${state.reviewAvailable ? link("/", "code", "Code review", false) : ""}
     ${section("Projects", "project", "New project")}
     ${state.projects.map(p => link("#project/" + p.id, "project", p.name,
