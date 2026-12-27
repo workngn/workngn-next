@@ -97,3 +97,43 @@ test("subtask filters combine with search, assignment, priority and status acros
     assert.match(view({readiness:"ready",status:"done"}), /0 of 6 tickets/);
   }
 });
+
+test("linked goals and dependencies combine with readiness and assignee using the full plan", () => {
+  const planned = {
+    ...state,
+    items: [
+      { ...item, title: "Plant <roses>" },
+      ...state.items.slice(1),
+      { ...item, id: "WNG-6" }, { ...item, id: "WNG-7" },
+      { ...item, id: "WNG-8" }, { ...item, id: "WNG-9", projectID: "P-2" },
+      { ...item, id: "WNG-10", assigneeID: "me" },
+    ],
+    plans: [
+      { parentID: "WNG-1", tasks: [
+        { itemID: "WNG-2", dependsOn: [] }, { itemID: "WNG-3", dependsOn: [] },
+        { itemID: "WNG-6", dependsOn: ["WNG-2"] }, { itemID: "WNG-7", dependsOn: ["WNG-6"] },
+        { itemID: "WNG-10", dependsOn: ["WNG-3"] },
+      ] },
+      { parentID: "WNG-4", existing: true, tasks: [{ itemID: "WNG-8", dependsOn: [] }] },
+      { parentID: "WNG-5", tasks: [{ itemID: "WNG-9", dependsOn: [] }] },
+    ],
+  };
+  for (const board of [false, true]) {
+    const view = filters => String(tickets(planned, project, board, filters));
+    const ids = filters => [...view(filters).matchAll(/class="ticket" href="#item\/(WNG-\d+)"/g)].map(m => m[1]).sort();
+    const goal = { goal: "WNG-1" };
+    assert.match(view(goal), /value="WNG-1" selected>WNG-1 · Plant &lt;roses&gt;/);
+    assert.doesNotMatch(view(goal), /WNG-5|WNG-9|<roses>/);
+    assert.deepEqual(ids(goal), ["WNG-10", "WNG-2", "WNG-3", "WNG-6", "WNG-7"]);
+    assert.deepEqual(ids({ goal: "WNG-4" }), ["WNG-8"]);
+    assert.deepEqual(ids({ ...goal, dependency: "blocking", readiness: "waiting", assignee: "A-1" }), ["WNG-6"]);
+    assert.deepEqual(ids({ ...goal, dependency: "blocking", readiness: "ready", assignee: "unassigned" }), ["WNG-2"]);
+    assert.deepEqual(ids({ ...goal, dependency: "dependent", readiness: "ready", assignee: "me" }), ["WNG-10"]);
+    assert.deepEqual(ids({ ...goal, dependency: "independent" }), ["WNG-2", "WNG-3"]);
+    assert.match(view({ ...goal, assignee: "me", readiness: "waiting" }), /Show all subtasks for WNG-1/);
+    assert.doesNotMatch(String(tickets({ ...planned, reviewAvailable: true }, project, board)), /ticket-goal|ticket-dependency/);
+  }
+  // A completed dependent no longer needs the ticket it once waited on.
+  planned.items.find(t => t.id === "WNG-7").status = "done";
+  assert.match(String(tickets(planned, project, false, { dependency: "blocking" })), /1 of 8 tickets/);
+});

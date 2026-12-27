@@ -26,11 +26,14 @@
 .triage .result-count:has(.ready-note) { flex-wrap: wrap; row-gap: 4px }
 @media (min-width: 1051px) {
   .triage:has(#ticket-readiness) { grid-template-columns: minmax(0, 1.6fr) repeat(4, minmax(0, 1fr)) }
+  .triage:has(#ticket-goal) { grid-template-columns: minmax(0, 1.4fr) repeat(3, minmax(0, 1fr)) }
+  .triage label:has(#ticket-goal) { grid-column: span 2 }
 }
 @media (max-width: 1050px) {
   .triage:has(#ticket-readiness) { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   .triage:has(#ticket-readiness) label:first-child { grid-column: 1 / -1 }
   .list .task-links { padding-left: 0 }
+  #ticket-show-goal { min-height: 44px }
 }
 
 .toolbar { flex-wrap: wrap }

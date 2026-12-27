@@ -15,7 +15,8 @@ async function readiness({ context, page, target, post, snapshot }) {
   await post("items", {projectID:"P-1", title:"Publish archive", assigneeID:"A-1", priority:"high"});
   const route = hash => target.split("#")[0] + hash;
   const editor = await context.newPage();
-  await editor.goto(route("#item/WNG-2"));
+  await editor.goto(route("#project/P-1/list"));
+  await expect(editor.locator("#ticket-count")).toHaveText("6 of 6 tickets");
   async function dependency(status) {
     await editor.locator("[data-action=edit]").click();
     await editor.locator("dialog[open] [name=status]").selectOption(status);
@@ -34,6 +35,11 @@ async function readiness({ context, page, target, post, snapshot }) {
   await fits("#view");
   await select.selectOption("ready");
   await expect(count).toHaveText("2 of 6 tickets");
+  const goal = page.getByRole("combobox", { name: "Linked goal" });
+  const dependencies = page.getByRole("combobox", { name: "Dependencies" });
+  await goal.selectOption("WNG-1");
+  await expect(count).toHaveText("1 of 6 tickets");
+  await dependencies.selectOption("dependent");
   await page.locator("#ticket-assignee").selectOption("A-1");
   await page.locator("#ticket-priority").selectOption("high");
   await page.locator("#ticket-status").selectOption("backlog");
@@ -41,7 +47,7 @@ async function readiness({ context, page, target, post, snapshot }) {
   await expect(count).toHaveText("1 of 6 tickets");
   await page.locator("[data-views=create]").press("Enter");
   const dialog = page.locator("dialog[open]");
-  await expect(dialog).toContainText("Board · Editor · Backlog · High · Ready · “publish”");
+  await expect(dialog).toContainText("Board · Goal WNG-1 · Launch · Editor · Backlog · High · Has dependencies · Ready · “publish”");
   await expect(dialog).toContainText("search text");
   await expect(dialog).toContainText("Anyone with access");
   await fits("dialog[open]");
@@ -50,6 +56,21 @@ async function readiness({ context, page, target, post, snapshot }) {
   await dialog.locator("input").press("Enter");
   await expect(page.locator("[data-views=open]")).toBeFocused();
   await fits("#view");
+  // The preset is shared across windows, but each tab chooses when to apply it.
+  const picker = editor.locator("[data-views=open]");
+  await expect(picker).toBeVisible({timeout: 10000});
+  await expect(editor.locator("#ticket-goal")).toHaveValue("");
+  await editor.reload();
+  await expect(editor.locator("#ticket-count")).toHaveText("6 of 6 tickets");
+  await picker.press("Enter");
+  await editor.locator("[data-open-view]").press("Enter");
+  await expect(editor.locator("#ticket-search")).toBeFocused();
+  await expect(editor.locator("#ticket-goal")).toHaveValue("WNG-1");
+  await expect(editor.locator("#ticket-dependency")).toHaveValue("dependent");
+  await expect(editor.locator("#ticket-assignee")).toHaveValue("A-1");
+  await expect(editor.locator("#ticket-readiness")).toHaveValue("ready");
+  await expect(editor.locator(".board .ticket")).toHaveText(/Publish/);
+  await editor.goto(route("#item/WNG-2"));
   await search.press("Enter");
   await expect(page.locator('.ticket[href="#item/WNG-3"]')).toBeFocused();
   await page.locator('.toolbar [href="#project/P-1/list"]').press("Enter");
@@ -68,7 +89,15 @@ async function readiness({ context, page, target, post, snapshot }) {
   await expect(select).toHaveValue("waiting");
   await page.locator("#ticket-reset").press("Enter");
   await expect(search).toBeFocused();
+  await expect(goal).toHaveValue("");
+  await expect(dependencies).toHaveValue("");
   await expect(count).toHaveText("6 of 6 tickets");
+  await goal.selectOption("WNG-1");
+  await dependencies.selectOption("blocking");
+  await select.selectOption("ready");
+  await page.locator("#ticket-assignee").selectOption("me");
+  await expect(page.locator(".list .ticket")).toHaveAttribute("href", "#item/WNG-2");
+  await page.locator("#ticket-reset").press("Enter");
   await fits("#view");
   await page.locator('.toolbar [href="#project/P-1/board"]').press("Enter");
   await expect(page.locator(".board .waiting")).toHaveCount(1);
@@ -131,16 +160,29 @@ async function savedViews({ context, page, target, snapshot, engine, assertFits 
   await picker.press("Enter");
   await expect(apply).toBeFocused();
   await expect(apply).toHaveText("Ready <drafts>");
+  await expect(apply).toHaveAccessibleDescription(/Goal WNG-1 · Launch.*Has dependencies · Ready/);
   await shot("picker");
   await apply.press("Enter");
   await expect(search).toBeFocused();
   await expect(search).toHaveValue("publish");
   await expect(page.locator(".tickets")).toHaveAttribute("data-layout", "board");
-  for (const [key, value] of Object.entries({ status: "backlog", priority: "high", assignee: "A-1", readiness: "ready" })) {
+  for (const [key, value] of Object.entries({ status: "backlog", priority: "high", assignee: "A-1",
+    goal: "WNG-1", dependency: "dependent", readiness: "ready" })) {
     await expect(page.locator("#ticket-" + key)).toHaveValue(value);
   }
   await expect(page.locator("#ticket-count")).toHaveText("0 of 6 tickets");
+  const showGoal = page.getByRole("button", { name: "Show all subtasks for WNG-1" });
+  await search.press("Enter");
+  await expect(showGoal).toBeFocused();
   await shot("filters");
+  await page.keyboard.press("Enter");
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue("");
+  await expect(page.locator("#ticket-goal")).toHaveValue("WNG-1");
+  await expect(page.locator("#ticket-count")).toHaveText("2 of 6 tickets");
+  await expect(page.locator("#ticket-assignee")).toHaveValue("");
+  await expect(page.locator("#ticket-dependency")).toHaveValue("");
+  await shot("goal");
   await page.locator("#ticket-reset").press("Enter");
   await page.locator('.toolbar a[href$="/list"]').press("Enter");
   await search.fill("Draft");
@@ -199,6 +241,8 @@ async function savedViews({ context, page, target, snapshot, engine, assertFits 
   // A picker held open across deletion must not replace this tab's search,
   // keep a phantom entry, or strand keyboard focus in a closed dialog.
   await search.fill("Keep this search");
+  await search.press("Enter");
+  await expect(page.locator("#ticket-reset")).toBeFocused();
   await picker.press("Enter");
   await second.locator("[data-views=open]").press("Enter");
   await second.locator("[data-edit-view=delete]").press("Enter");
@@ -416,7 +460,7 @@ async function journey(engine, width, tmp, binary, coding) {
         else {
           await page.goto(target.replace("#item/WNG-1", "#project/P-1/list"));
           await expect(page.locator("#ticket-search")).toBeVisible();
-          await expect(page.locator("[data-views]")).toHaveCount(0);
+          await expect(page.locator("[data-views], #ticket-goal, #ticket-dependency")).toHaveCount(0);
         }
         return;
       }

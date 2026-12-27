@@ -12,6 +12,42 @@ import (
 
 const viewsPath = "/projects/P-1/views"
 
+func TestProjectViewGoalFilters(t *testing.T) {
+	a := checklistFixture(t)
+	workspaceRequest(t, a, planPath, planBody(t, a, ""), 200)
+	workspaceRequest(t, a, "/items", `{"projectID":"P-1","title":"Standalone"}`, 200)
+	workspaceRequest(t, a, "/projects", `{"name":"Separate"}`, 200)
+	const create = `{"action":"create","name":"My blockers","layout":"board","filters":{"goal":"WNG-1","dependency":"blocking","assignee":"A-1","readiness":"ready"}}`
+	before := a.workspace.revision
+	workspaceRequest(t, a, "/projects/P-2/views", create, 400)
+	for _, invalid := range []string{"WNG-2", "WNG-4", "WNG-99"} {
+		workspaceRequest(t, a, viewsPath, strings.Replace(create, "WNG-1", invalid, 1), 400)
+	}
+	workspaceRequest(t, a, viewsPath, strings.Replace(create, "blocking", "invalid", 1), 400)
+	if a.workspace.revision != before {
+		t.Fatal("rejected filters changed the workspace")
+	}
+	workspaceRequest(t, a, viewsPath, create, 200)
+	workspaceRequest(t, a, "/items/WNG-1", `{"title":"Revised goal"}`, 200)
+	raw, err := a.root.ReadFile("personal.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := decodeWorkspace(raw, "")
+	if err != nil || len(file.TicketViews) != 1 {
+		t.Fatal("lost view after goal title change", err)
+	}
+	for _, pair := range [][2]string{
+		{`"goal":"WNG-1"`, `"goal":"WNG-2"`},
+		{`"dependency":"blocking"`, `"dependency":"unknown"`},
+	} {
+		bad := bytes.Replace(raw, []byte(pair[0]), []byte(pair[1]), 1)
+		if _, err := decodeWorkspace(bad, ""); err == nil {
+			t.Fatal("accepted an invalid restored filter", pair[1])
+		}
+	}
+}
+
 func TestProjectViews(t *testing.T) {
 	dir := t.TempDir()
 	a, err := openApp("", dir)
