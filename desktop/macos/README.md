@@ -44,6 +44,15 @@ Only one checkout opens at a time. Close its window before choosing another fold
 
 If opening fails, close the Git window and try the checkout root again. For a busy checkout, close the other Workngn session using it first. If Git is unavailable, install Apple’s Command Line Tools and reopen the checkout. The personal workspace works without Git.
 
+### Link a project ticket to Git
+
+1. Open **Project workspace** from Git review. Create a project ticket from a message or reply if you want to report back to that thread. Personal tickets stay separate.
+2. Open the project ticket and check the title and description shown under **Git review**. Anyone with local access can read this text. Choose **Create Git review** to copy it once to a separate backlog ticket. The assignment and project status stay intact. No job starts.
+3. Choose **Open Git review** and check the ID. For example, project ticket WNG-1 can link to Git review WNG-2. Run the demo or [hand off a file](#hand-off-one-file-to-your-own-tool) and review the diff. The **Project ticket** link takes you back to the linked ticket.
+4. After accepting a demo, choose **Preview reply** on the project ticket. For a private handoff, preview the reply in the Mac Git window instead. Confirm **Share in thread** only if you want to post the displayed summary. It includes both IDs and the local decision. It excludes ticket text, file paths and diffs. **View shared reply** takes you to that reply.
+
+Sharing requires an original thread and matching project text. Later edits to the project title or description leave the Git ticket unchanged. Acceptance never merges or pushes.
+
 ### Hand off one file to your own tool
 
 1. In the Git window, create a local brief writer ticket and leave it in the backlog. The original ticket is visible to local clients, so leave out secrets. Choose **Choose a tracked file…** under **Use your own tool** before running the demo. Pick a regular non-executable Go, JavaScript, TypeScript, TSX or CSS file up to 32 KiB.
@@ -76,12 +85,10 @@ Choose a fully downloaded private file on local storage outside the app’s data
 ## Optional Codex text tasks
 
 1. Save or copy your drafts. In **Agents**, choose **Set up Codex**, or use **Workngn Next → Codex…**. Cancel keeps your current window and drafts. Switching modes restarts the local server and discards unsent work.
-2. Select a detected CLI, check its resolved path and choose **Review Selection**. Use **Choose File…** for other installations. [Detection](../../docs/codex.md#connect-in-the-mac-app) checks only file metadata. Optionally set a [request limit for this connection](../../docs/codex.md#limit-requests-for-one-mac-connection). Choose **Trust and Connect** only if you recognize the executable. It runs with your Mac account permissions. Use a supported installation you control.
+2. Select a detected CLI, check its resolved path and choose **Review Selection**. Use **Choose File…** for other installations. [Detection](../../docs/codex.md#connect-in-the-mac-app) checks only file metadata. Choose **Trust and Connect** only if you recognize the executable. It runs with your Mac account permissions. Use a supported installation you control.
 3. If prompted, choose whether to open the browser to sign in with ChatGPT. Workngn uses a separate profile at `~/Library/Application Support/workngn-next/mac-codex`. Connecting checks the account. It sends no task.
 4. Assign a ticket to a Codex agent, preview the request and approve only the text you want to send. A run may use your plan allowance or incur charges. Stopping cannot undo usage or charges.
 5. Use **Manage Codex** to disconnect. Quitting also ends this connection. Reopening starts offline. Disconnecting leaves the dedicated CLI sign-in on disk.
-
-Personal and Git setup both offer **Maximum Codex requests this session**. Leave it blank or enter 1–9999. This counts submissions, including those stopped or failed after sending. Charges and plan usage are separate. Only the owner sees how many requests remain. Disconnecting clears the count and limit.
 
 The dedicated profile runs one request at a time. You can [review other tickets](../../docs/codex.md#supervise-several-tickets) while it runs. Disconnecting stops the active request and clears pending previews. Reconnecting never starts work automatically.
 
@@ -104,6 +111,8 @@ desktop/macos/test.sh
 ```
 
 Run this in a signed-in macOS desktop session. The tests check launch messages and URL restrictions, build and verify the app, then compile a separate test entry point and bundle identifier with disposable data. The invisible test window opens the real embedded page, saves a sample project, checks route restrictions, quits and reopens. The test also checks a busy workspace, retries after lock release and kills the test app before reopening the saved project. A `Killed: 9` diagnostic at the simulated crash is expected. The test also cancels discovery and trust with an unsent draft, checks installation selection, then uses the simulated CLI to connect, run an approved sample task, check isolation and disconnect. It cancels a backup, saves a second attempt to a disposable folder and checks cancellation, a damaged file and the valid counts while preserving a draft. It reopens the copy offline to check the thread, ticket links and decisions. The Git window test cancels opening once, rejects an invalid folder and runs and accepts a real offline brief. It reopens the same checkout with the default limit and verifies its decision, dirty files and the unsent personal draft. With the simulated CLI, it also checks the separate Git opt-in, native approval, targeted stop, retry, accepted edit and privacy of the ordinary workspace view. The final line should be `Passed restore`.
+
+Run `node tools/linked-reviews.cjs` with `@playwright/test`, Chromium and WebKit installed to check project links, concurrent changes and sharing in two windows with a disposable checkout.
 
 To exercise the handoff page separately, run `node tools/file-handoff.cjs` from the source root with `@playwright/test`, Chromium and WebKit installed. It uses disposable Git and a local helper, with simulated native selection and confirmations.
 

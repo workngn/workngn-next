@@ -79,7 +79,7 @@ The built-in brief writer runs one job at a time by default. On Mac you can [ena
 
 Stop with Ctrl+C. Restart with the same checkout to reopen its ticket history. Workngn saves it outside the checkout in the user configuration directory under `workngn-next`. To choose another location, pass `-data` with a private folder outside the checkout.
 
-With `-repo`, the root address opens review. The same address followed by `/workspace/` opens a separate workspace for this checkout. It saves conversations, tickets and agent profiles in `workspace.json` beside the review history. Personal data stays separate. Assigning a workspace ticket does not create or run a review ticket.
+With `-repo`, the root address opens review. The same address followed by `/workspace/` opens a separate workspace for this checkout. It saves conversations, tickets and agent profiles in `workspace.json` beside the review history. Personal data stays separate. Assigning a workspace ticket does not create or run a review ticket. Use **Create Git review** on an open project ticket to copy its title and description to the Git backlog. [Return to the project ticket and share an acceptance summary](desktop/macos/README.md#link-a-project-ticket-to-git) only when you choose.
 
 Keep the generated branches. Back up the checkout with its Git history and the entire matching data folder, including `state.json` and any `workspace.json`, together while the server is stopped. Workngn checks saved reviews against their Git commits on startup. If a commit is missing, restore the matching Git history before reopening the project.
 

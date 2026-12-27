@@ -90,7 +90,7 @@ export function setupReviews({ view, modal, context, error, drafts }) {
       try {
         await context.post(path, { action: "share", ticketID: review.ticketID, approved: true, summary: review.summary });
         modal.close();
-        view.querySelector("#review-reply")?.focus();
+        if (view.querySelector("[data-review]")?.dataset.review === id) view.querySelector("#review-reply")?.focus();
       } catch (err) {
         confirm.disabled = false;
         error(err.message);
