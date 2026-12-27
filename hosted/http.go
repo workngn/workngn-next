@@ -368,6 +368,10 @@ func (a API) execute(ctx context.Context, session Session, path string, in map[s
 			}
 			return a.Store.Activity(ctx, session, target, after, limit)
 		}
+		if path == "/api/tickets/list" && fields(in, "workspaceID", "channelID", "after", "limit") {
+			links, err := a.Store.ChannelTickets(ctx, session, workspace, in["channelID"], in["after"], limit)
+			return map[string]any{"tickets": links}, err
+		}
 		if path != "/api/messages/list" {
 			if !fields(in, "workspaceID", "after", "limit") {
 				return nil, errMalformed

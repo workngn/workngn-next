@@ -90,6 +90,22 @@ func TestTicketFromMessage(t *testing.T) {
 	if src.Message != reply || src.Root != message || src.Channel != c {
 		t.Fatal("wrong reply source")
 	}
+	links, err := s.ChannelTickets(ctx, second, a, c.ID, "", 1)
+	checkOutcome(t, err, nil)
+	if len(links) != 1 || links[0].ID != first.ID || links[0].MessageID != message.ID {
+		t.Fatal("wrong root link")
+	}
+	links, err = s.ChannelTickets(ctx, second, a, c.ID, first.ID, 1)
+	checkOutcome(t, err, nil)
+	if len(links) != 1 || links[0].ID != target.TicketID || links[0].MessageID != reply.ID || links[0].Excerpt != "Reviewed and edited" {
+		t.Fatal("wrong reply link")
+	}
+	for _, pair := range [][2]string{{a, foreign.ID}, {b, c.ID}, {a, other.ID}} {
+		_, err = s.ChannelTickets(ctx, second, pair[0], pair[1], first.ID, 10)
+		checkOutcome(t, err, hosted.ErrDenied)
+	}
+	_, err = s.ChannelTickets(ctx, second, b, c.ID, "", 10)
+	checkOutcome(t, err, hosted.ErrDenied)
 	done := make(chan error, 10)
 	for i := range 10 {
 		go func() {
@@ -107,6 +123,8 @@ func TestTicketFromMessage(t *testing.T) {
 	dump := filepath.Join(dir, "tickets.dump")
 	tool(t, "pg_dump", "-h", dir, "-U", "fixture", "-Fc", "--exclude-table-data=hosted.sessions", "--exclude-table-data=hosted.memberships", "--exclude-table-data=hosted.invitations", "--exclude-table-data=hosted.invite_requests", "--exclude-table-data=hosted.ownership_offers", "-f", dump, "staging")
 	checkOutcome(t, s.RemoveMember(ctx, owner, a, guest), nil)
+	_, err = s.ChannelTickets(ctx, second, a, c.ID, "", 10)
+	checkOutcome(t, err, hosted.ErrDenied)
 	_, err = s.TicketSource(ctx, second, target)
 	checkOutcome(t, err, hosted.ErrDenied)
 	_, err = s.Tickets(ctx, second, a, "", 100)

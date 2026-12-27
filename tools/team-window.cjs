@@ -123,6 +123,23 @@ async function exercise(){
   await click(guest,"Accept invitation");
   await click(guest,"People");
   await guest.locator("#roster li").nth(1).waitFor();
+  phase="linked channel reply";
+  await click(owner,"+ New channel");
+  await fill(owner,"Create channel",{name:"schedule"});
+  await click(owner,"Create channel");
+  await fill(owner,"Send",{body:"Where do we meet?"});
+  await click(owner,"Send");
+  await click(owner,"Reply");
+  await fill(owner,"Send reply",{body:"By the library."});
+  await click(owner,"Send reply");
+  await owner.locator(".reply").getByRole("button",{name:"Make ticket"}).press("Enter");
+  await fill(owner,"Create ticket",{body:"Check library hours"});
+  await click(owner,"Create ticket");
+  await click(owner,"Open conversation");
+  await owner.locator(".reply .linked-ticket").press("Enter");
+  await owner.locator(".text").filter({hasText:"Check library hours"}).waitFor();
+  await click(owner,"Open conversation");
+  await owner.locator(".reply:focus .linked-ticket").waitFor();
   phase="direct conversation";
   for (const p of [owner,guest]) {
     await click(p,"Direct messages");
@@ -135,6 +152,9 @@ async function exercise(){
     for (const p of [sender,recipient]) {
       await p.locator("#messages").getByText(body,{exact:true}).waitFor({timeout:10000});
     }
+  }
+  for (const p of [owner,guest]) {
+    check(await p.locator(".linked-ticket").count()===0 && !(await p.locator("#messages").textContent()).includes("Check library hours"));
   }
   phase="session resume";
   await guest.reload();
