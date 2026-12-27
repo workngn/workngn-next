@@ -23,6 +23,13 @@ struct HandoffRequest {
         "Project ticket \(item) · Git review \(ticket) accepted locally. No merge or push."
     }
 
+    static func validSummary(_ value: Any?, for ticket: String) -> Bool {
+        guard let text = value as? String,
+              let item = text.split(separator: " ").dropFirst(2).first,
+              item.range(of: #"\AWNG-[1-9][0-9]*\z"#, options: .regularExpression) != nil else { return false }
+        return text == summary(item: String(item), ticket: ticket)
+    }
+
     init?(_ value: Any) {
         guard let message = value as? [String: Any], message.count == 3,
               let id = message["workspaceID"] as? String, !id.isEmpty, id.utf8.count <= 128,
@@ -41,10 +48,7 @@ struct HandoffRequest {
             guard fields.count == 3, approved, let approval = fields["approval"] as? String, !approval.isEmpty else { return nil }
         case "accept", "share":
             if action == "share" {
-                guard fields.count == 5, let summary = fields["summary"] as? String,
-                      let item = summary.split(separator: " ").dropFirst(2).first,
-                      item.range(of: #"\AWNG-[1-9][0-9]*\z"#, options: .regularExpression) != nil,
-                      summary == Self.summary(item: String(item), ticket: ticket) else { return nil }
+                guard fields.count == 5, Self.validSummary(fields["summary"], for: ticket) else { return nil }
             } else if fields.count != 4 { return nil }
             guard approved, let commit = fields["commit"] as? String,
                   let digest = fields["patchDigest"] as? String,
@@ -71,12 +75,7 @@ final class HandoffBridge: NSObject, WKScriptMessageHandlerWithReply {
     private weak var window: NSWindow?
     private var selected: (ticket: String, path: String)?
     private var latest: [String: String] = [:]
-    private struct Review: Decodable {
-        let itemID, ticketID, status, channelID, messageID, threadID, summary: String
-        let replyID: String?
-        let stale, handoff: Bool
-    }
-    private var review: Review?
+    private var review: LinkedDecision?
     private var busy = false
     var origin: Origin?
     private enum Failure: Error { case unavailable }
@@ -172,7 +171,7 @@ final class HandoffBridge: NSObject, WKScriptMessageHandlerWithReply {
             latest = values.compactMapValues { $0 as? String }
             if let link = values["review"] as? [String: Any] {
                 let raw = try JSONSerialization.data(withJSONObject: link)
-                review = try? JSONDecoder().decode(Review.self, from: raw)
+                review = try? JSONDecoder().decode(LinkedDecision.self, from: raw)
             }
         }
         return result
@@ -210,19 +209,13 @@ final class HandoffBridge: NSObject, WKScriptMessageHandlerWithReply {
             details += "\nCommit  \(commit)\n\n\(patch)"
             button = "Accept Commit"
         case "share":
-            guard status == "accepted", let review, review.handoff, !review.stale,
-                  review.status == "accepted", review.ticketID == request.ticketID, review.replyID == nil,
-                  !review.channelID.isEmpty, !review.messageID.isEmpty, !review.threadID.isEmpty,
-                  review.summary == HandoffRequest.summary(item: review.itemID, ticket: review.ticketID),
-                  review.summary == request.fields["summary"] as? String,
+            guard status == "accepted", let review, review.handoff, review.edit != true,
+                  review.matches(ticket: request.ticketID, fields: request.fields),
                   let commit = latest["commit"], commit == request.fields["commit"] as? String,
                   let digest = latest["patchDigest"], digest == request.fields["patchDigest"] as? String else {
                 throw Failure.unavailable
             }
-            alert.messageText = "Share the decision in the project thread?"
-            alert.informativeText = "Anyone who can open this project can read your reply. Only the message below will be posted. Posting leaves the project ticket’s status unchanged."
-            details = "Channel  \(review.channelID)\nThread  \(review.threadID)\nOriginal message  \(review.messageID)\n\n" + review.summary
-            button = "Share Reply"
+            return await review.confirm(window)
         case "cancel":
             alert.messageText = "Cancel this handoff?"
             alert.informativeText = "The ticket keeps the decision. Existing files and Git branches stay on this Mac."
@@ -250,4 +243,30 @@ func disclosureView(_ details: String) -> NSScrollView {
     text.string = details
     box.documentView = text
     return box
+}
+
+// Both kinds of private review share only the fixed acceptance message.
+// Source, account, feedback, folder names and the diff stay out of this sheet.
+struct LinkedDecision: Decodable {
+    let itemID, ticketID, status, channelID, messageID, threadID, summary: String
+    let replyID: String?
+    let stale, handoff: Bool
+    let edit: Bool?
+
+    func matches(ticket: String, fields: [String: Any]) -> Bool {
+        !stale && status == "accepted" && ticketID == ticket && replyID == nil
+            && !channelID.isEmpty && !threadID.isEmpty && !messageID.isEmpty
+            && summary == HandoffRequest.summary(item: itemID, ticket: ticket)
+            && summary == fields["summary"] as? String
+    }
+
+    @MainActor func confirm(_ window: NSWindow) async -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "Share the decision in the project thread?"
+        alert.informativeText = "Anyone who can open this project can read your reply. Only the message below will be posted. Posting leaves the project ticket’s status unchanged."
+        alert.accessoryView = disclosureView("Channel  \(channelID)\nThread  \(threadID)\nOriginal message  \(messageID)\n\n" + summary)
+        alert.addButton(withTitle: "Go Back")
+        alert.addButton(withTitle: "Share Reply")
+        return await alert.beginSheetModal(for: window) == .alertSecondButtonReturn
+    }
 }

@@ -13,7 +13,7 @@ export function reviewPanel(state, item) {
   if (!state.reviewAvailable) return "";
   const review = linked(state, item);
   if (!review && item.status === "done") return "";
-  const canShare = review?.status === "accepted" && review.summary && !review.replyID && !review.stale;
+  const canShare = review?.status === "accepted" && review.summary && !review.edit && !review.handoff && !review.replyID && !review.stale;
   return html`<section class="checklist" data-review="${item.id}" aria-labelledby="review-title">
     <header><span class="check-icon">${icon("code")}</span>
       <div><h3 id="review-title">Git review</h3>
@@ -25,11 +25,12 @@ export function reviewPanel(state, item) {
       <small>Your project status and assignment stay the same. This starts no job and posts no reply.</small>
       <button id="review-create">Create Git review</button>` : html`
       ${review.stale ? html`<p>The project ticket changed. This review uses the original title and description.</p>` : ""}
+      ${review.edit ? html`<small>Private edit. Open the latest review in the connected Mac Git window to view changes or share the summary.</small>` : ""}
       ${review.handoff ? html`<small>Private file handoff. Use the Mac Git window to review changes or share the summary.</small>` : ""}
-      ${canShare && !review.handoff ? html`<p>Share just the acceptance summary with the original thread. The diff and ticket contents stay out of the reply.</p>` : ""}
+      ${canShare ? html`<p>Share just the acceptance summary with the original thread. The diff and ticket contents stay out of the reply.</p>` : ""}
       <div class="check-actions">
         <a class="back" id="review-open" href="/#${review.ticketID}">Open Git review ${review.ticketID} ${icon("arrow")}</a>
-        ${canShare && !review.handoff ? html`<button id="review-share">Preview reply</button>` : ""}
+        ${canShare ? html`<button id="review-share">Preview reply</button>` : ""}
         ${review.replyID ? html`<a class="back" id="review-reply" href="#thread/${review.threadID}/${review.replyID}/review">View shared reply ${icon("arrow")}</a>` : ""}
       </div>`}
   </section>`;
@@ -70,7 +71,7 @@ export function setupReviews({ view, modal, context, error, drafts }) {
     }
 
     const review = linked(context.state, item);
-    if (!review?.summary || review.stale || review.handoff || review.replyID) return;
+    if (!review?.summary || review.stale || review.edit || review.handoff || review.replyID) return;
     const channel = context.state.channels.find(c => c.id === review.channelID);
     modal.innerHTML = html`<form class="check-form">
       <h2 id="dialog-title">Share this reply?</h2>

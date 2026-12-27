@@ -50,6 +50,9 @@ func (a *app) revise(w http.ResponseWriter, r *http.Request) {
 	child := ticket{ID: ticketID(len(a.tickets)), Status: "backlog", Provider: t.Provider, Edit: true, Path: t.Path, Base: t.Base, Blob: t.Blob,
 		Title: t.Title, Description: t.Description, RevisionOf: t.ID, PreviousCommit: t.Commit, PreviousBlob: proposed.Blob, Feedback: text}
 	next := slices.Clone(a.tickets)
+	// The project follows only the latest review. Move its link in the
+	// same durable snapshot as both ends of the revision.
+	child.Origin, next[i].Origin = t.Origin, nil
 	next[i].RevisedBy = child.ID
 	err = a.save(append(next, child))
 	a.mu.Unlock()

@@ -10,7 +10,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { createInterface } = require("node:readline");
 
-async function test(engine, home, binary) {
+async function test(engine, home, binary, linked = false) {
   const repo = path.join(home, "checkout");
   const profile = path.join(home, "Library/Application Support/workngn-next/mac-codex");
   const mock = path.join(home, "mock");
@@ -53,13 +53,27 @@ async function test(engine, home, binary) {
     page.setDefaultTimeout(10000);
     let preview, nonce, requests = 0;
     const ticket = "/api/tickets/WNG-1/";
+    const revision = "/api/tickets/WNG-2/";
+    let cancelPicker = true, cancelShare = true;
     await page.exposeFunction("fixture", async message => {
       const { path, body } = message;
       assert(message.workspaceID === workspaceID || (!message.workspaceID && path === "/api/state"));
       if (path === "/api/tickets/select") return { status: 200, body: '{"path":"layout.css"}' };
-      assert(["/api/state", "/api/tickets", ticket+"preview", ticket+"run", ticket+"cancel", ticket+"accept"].includes(path));
+      if (linked && path === ticket+"select") {
+        if (cancelPicker) {
+          cancelPicker = false;
+          return { status: 409, body: '{"cancelled":true}' };
+        }
+        return { status: 200, body: '{"path":"layout.css"}' };
+      }
+      if (linked && path === revision+"share" && cancelShare) {
+        cancelShare = false;
+        return { status: 409, body: '{"cancelled":true,"error":"Cancelled."}' };
+      }
+      const linkedRoutes = linked ? [ticket+"edit", ticket+"revise", revision+"preview", revision+"run", revision+"accept", revision+"share"] : [];
+      assert(["/api/state", "/api/tickets", ticket+"preview", ticket+"run", ticket+"cancel", ticket+"accept", ...linkedRoutes].includes(path));
       const data = JSON.parse(body);
-      if (path === ticket+"run") {
+      if (path.endsWith("/run")) {
         assert(nonce && data.approval === nonce && data.approved === true);
         data.approval = preview.approval;
         nonce = null;
@@ -71,7 +85,7 @@ async function test(engine, home, binary) {
       }
       const r = await request(path, data && JSON.stringify(data));
       let raw = await r.text();
-      if (r.ok && path === ticket+"preview") {
+      if (r.ok && path.endsWith("/preview")) {
         preview = JSON.parse(raw);
         nonce = randomUUID();
         raw = JSON.stringify({ ...preview, approval: nonce });
@@ -89,6 +103,74 @@ async function test(engine, home, binary) {
       await page.keyboard.press("Enter");
     };
     const approve = () => page.locator("#approve").click();
+    if (linked) {
+      const seed = async (path, body) => {
+        const r = await fetch(origin + "api/workspace/" + path, {
+          method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json", "X-Workspace-ID": workspaceID },
+        });
+        assert.equal(r.status, 200);
+      };
+      const workspace = () => fetch(origin + "api/workspace").then(r => r.json());
+      await seed("projects", { name: "Dashboard" });
+      await seed("messages", { channelID: "C-1", body: "Support mobile." });
+      await seed("items", { projectID: "P-1", messageID: "M-1", title: "Wrap titles", description: "Fix overflow." });
+      const observer = await browser.newPage({ viewport: { width: 390, height: 740 } });
+      await observer.goto(origin + "workspace/#item/WNG-1");
+      await observer.locator("#review-create").click();
+      await expect(observer.locator("#review-open")).toHaveAttribute("href", "/#WNG-1");
+      await page.goto(origin + "#WNG-1");
+      await page.locator("#review-edit").press("Enter");
+      await expect(page.locator("#review-edit")).toBeEnabled();
+      assert.equal((await state()).tickets[0].provider, "demo");
+      await page.locator("#review-edit").click();
+      await expect(page.locator("#ticket")).toContainText("Single-file edit");
+      assert(!fs.existsSync(called));
+      mode("edit");
+      await press("Preview request");
+      await expect(page.locator("#ticket-text")).toContainText("Wrap titles");
+      assert.equal(await page.locator("#source-text").textContent(), source);
+      await approve();
+      await expect(page.locator("#ticket .patch")).toContainText("overflow-wrap: anywhere", { timeout: 12000 });
+      await press("Request revision");
+      await page.locator("#feedback").fill("Add focus outline");
+      await press("Save feedback");
+      await expect(page.locator("#ticket")).toContainText("Feedback on WNG-1");
+      await expect(observer.locator("#review-open")).toHaveAttribute("href", "/#WNG-2", { timeout: 10000 });
+      assert.equal(requests, 1);
+      mode("revision");
+      await press("Preview request");
+      await expect(page.locator("#source-text")).toContainText("overflow-wrap: anywhere");
+      await expect(page.locator("#ticket-text")).toContainText("Add focus outline");
+      assert.equal(requests, 1);
+      await approve();
+      await expect(page.locator("#ticket .patch")).toContainText("focus-visible", { timeout: 12000 });
+      await press("Accept result");
+      await page.locator("#confirm").click();
+      await expect(page.locator("#review-edit-share")).toBeVisible();
+      await expect(observer.locator("[data-review]")).toContainText("Accepted locally", { timeout: 10000 });
+      await expect(observer.locator("#review-share")).toHaveCount(0);
+      const saved = await workspace();
+      assert(!saved.reviews[0].summary);
+      assert.equal(saved.messages.length, 1);
+      assert.deepEqual((await state()).tickets, [
+        { id: "WNG-1", edit: true, status: "review" }, { id: "WNG-2", edit: true, status: "accepted" },
+      ]);
+      await page.locator("#review-edit-share").click();
+      await expect(page.locator("#error")).toContainText("Cancelled.");
+      assert.equal((await workspace()).messages.length, 1);
+      await page.locator("#review-edit-share").click();
+      await expect(page.locator("#review-thread")).toHaveAttribute("href", "/workspace/#thread/M-1/M-2/review");
+      await expect(observer.locator("#review-reply")).toBeVisible({ timeout: 10000 });
+      const published = await workspace();
+      assert.equal(published.messages.length, 2);
+      assert.equal(published.messages[1].body, "Project ticket WNG-1 · Git review WNG-2 accepted locally. No merge or push.");
+      assert(!JSON.stringify(published).match(/layout\.css|focus-visible|Add focus outline/));
+      assert.equal(requests, 2);
+      assert.equal(git("rev-parse", "HEAD").trim(), head);
+      assert.equal(fs.readFileSync(file, "utf8"), "unsaved\n");
+      console.log(engine.name() + " linked Git edit and revision passed");
+      return;
+    }
     await page.goto(origin);
     await expect(page.locator("#account")).toContainText("Account fingerprint");
     await expect(page.locator("#account")).toContainText("2 of 2 remaining");
@@ -160,7 +242,10 @@ async function test(engine, home, binary) {
   try {
     const binary = path.join(root, "workngn");
     execFileSync("go", ["build", "-o", binary, "."]);
-    for (const engine of [chromium, webkit]) await test(engine, path.join(root, engine.name()), binary);
+    for (const engine of [chromium, webkit]) {
+      await test(engine, path.join(root, engine.name() + "-linked"), binary, true);
+      await test(engine, path.join(root, engine.name()), binary);
+    }
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

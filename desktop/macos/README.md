@@ -48,8 +48,8 @@ If opening fails, close the Git window and try the checkout root again. For a bu
 
 1. Open **Project workspace** from Git review. Create a project ticket from a message or reply if you want to report back to that thread. Personal tickets stay separate.
 2. Open the project ticket and check the title and description shown under **Git review**. Anyone with local access can read this text. Choose **Create Git review** to copy it once to a separate backlog ticket. The assignment and project status stay intact. No job starts.
-3. Choose **Open Git review** and check the ID. For example, project ticket WNG-1 can link to Git review WNG-2. Run the demo or [hand off a file](#hand-off-one-file-to-your-own-tool) and review the diff. The **Project ticket** link takes you back to the linked ticket.
-4. After accepting a demo, choose **Preview reply** on the project ticket. For a private handoff, preview the reply in the Mac Git window instead. Confirm **Share in thread** only if you want to post the displayed summary. It includes both IDs and the local decision. It excludes ticket text, file paths and diffs. **View shared reply** takes you to that reply.
+3. Choose **Open Git review** and check the ID. For example, project ticket WNG-1 can link to Git review WNG-2. Run the demo or [hand off a file](#hand-off-one-file-to-your-own-tool) and review the diff. In a connected Git window you can also [switch to a supervised Codex edit](../../docs/codex.md#start-from-a-project-ticket) before starting work. The **Project ticket** link takes you back to the linked ticket.
+4. After accepting a demo, choose **Preview reply** on the project ticket. For a private handoff or supervised edit, preview the reply in the Mac Git window instead. Confirm **Share in thread** only if you want to post the displayed summary. It includes both IDs and the local decision. It excludes ticket text, file paths and diffs. **View shared reply** takes you to that reply.
 
 Sharing requires an original thread and matching project text. Later edits to the project title or description leave the Git ticket unchanged. Acceptance never merges or pushes.
 
@@ -116,4 +116,4 @@ Run `node tools/linked-reviews.cjs` with `@playwright/test`, Chromium and WebKit
 
 To exercise the handoff page separately, run `node tools/file-handoff.cjs` from the source root with `@playwright/test`, Chromium and WebKit installed. It uses disposable Git and a local helper, with simulated native selection and confirmations.
 
-Run `node tools/git-codex.cjs` with the same browser prerequisites to check stale approval rejection, disclosure, targeted cancellation and review against a disposable Git checkout and the simulated CLI. It simulates the native bridge. No live sign-in or model request is required.
+Run `node tools/git-codex.cjs` with the same browser prerequisites to check stale approval rejection, disclosure, targeted cancellation, linked revisions and sharing against a disposable Git checkout and the simulated CLI. It simulates the native bridge. No live sign-in or model request is required.

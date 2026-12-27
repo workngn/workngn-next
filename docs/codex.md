@@ -42,6 +42,14 @@ The Git window starts offline. This optional workflow uses the Mac profile you s
 
 Other local browser clients see the edit ticket ID and status. The Git window uses a native connection to see the file and review. Keep the data folder and checkout private because local files and Git history can contain the task and source text.
 
+### Start from a project ticket
+
+In a connected Mac Git window, [create a Git review from a project ticket](../desktop/macos/README.md#link-a-project-ticket-to-git). Open that Git review while the project ticket is open and still matches the copied text. Before starting the demo or preparing a manual copy, choose **Switch to Codex and choose a file…**. Cancel the picker to keep the offline options. A successful selection permanently reserves this ticket for Codex. It sends no model request.
+
+Use **Preview request** and the Mac confirmation above for each proposal. If you request a revision, the project link follows the new ticket. Check the previous proposal and feedback before approving that request separately. The original project conversation and ticket remain visible to local workspace clients. They can follow review IDs and status without seeing the file, diff or revision feedback through the workspace.
+
+After accepting the latest proposal, review the exact reply in the connected Git window. If the project text still matches and the ticket came from a thread, choose **Share in thread…** and confirm on Mac. This posts only the two IDs and the local acceptance decision. You can leave the thread unchanged.
+
 ## Prepare a dedicated profile
 
 The remaining setup commands are for the browser app.

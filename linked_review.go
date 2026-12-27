@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/workngn/workngn-next/internal/runner"
 )
 
 // Each transition writes one snapshot. Creation stores the origin on the Git
@@ -27,6 +29,7 @@ type reviewShare struct {
 
 // This is the whole disclosure, including for private file handoffs.
 type linkedReview struct {
+	Edit      bool   `json:"edit,omitempty"`
 	ItemID    string `json:"itemID"`
 	TicketID  string `json:"ticketID"`
 	Status    string `json:"status"`
@@ -81,7 +84,7 @@ func (idx reviewIndex) view(t ticket) *linkedReview {
 	}
 	item := idx.items[t.Origin.ItemID]
 	m := idx.messages[item.MessageID]
-	v := &linkedReview{ItemID: t.Origin.ItemID, TicketID: t.ID, Status: t.Status, Handoff: t.Handoff != nil, MessageID: m.ID, ChannelID: m.ChannelID, ThreadID: threadRoot(m),
+	v := &linkedReview{ItemID: t.Origin.ItemID, TicketID: t.ID, Status: t.Status, Handoff: t.Handoff != nil, Edit: t.Edit, MessageID: m.ID, ChannelID: m.ChannelID, ThreadID: threadRoot(m),
 		Stale: item.Title != t.Title || item.Description != t.Description, ReplyID: idx.shares[t.ID].ReplyID}
 	if t.Status == "accepted" && m.ID != "" && !v.Stale && v.ReplyID == "" {
 		v.Summary = t.summary()
@@ -96,12 +99,23 @@ func (a *app) validateReviewLinks() error {
 	idx := data.reviewIndex()
 	seen := map[string]bool{}
 	count := 0
+	// A revision inherits the first ticket's immutable project binding. The
+	// Git loader has already checked every parent and child in this chain.
+	roots := map[string]string{}
 	for _, t := range a.tickets {
+		root := t.ID
+		if t.RevisionOf != "" {
+			root = roots[t.RevisionOf]
+		}
+		roots[t.ID] = root
 		if t.Origin == nil {
 			continue
 		}
 		item, ok := idx.items[t.Origin.ItemID]
-		if !ok || seen[item.ID] || t.Provider != "demo" || t.Edit || *t.Origin != idx.origin(item, t) {
+		original := t
+		original.ID = root
+		validSource := t.Provider == "demo" && !t.Edit || t.Provider == "codex" && t.Edit
+		if !ok || !validSource || seen[item.ID] || t.RevisedBy != "" || *t.Origin != idx.origin(item, original) {
 			return errReviewLink
 		}
 		seen[item.ID] = true
@@ -130,6 +144,9 @@ func (a *app) workspaceReviews(data workspaceData) []linkedReview {
 	defer a.mu.RUnlock()
 	for _, t := range a.tickets {
 		if v := idx.view(t); v != nil {
+			if t.Edit {
+				v.Summary = ""
+			}
 			reviews = append(reviews, *v)
 		}
 	}
@@ -168,7 +185,7 @@ func (a *app) projectReview(w http.ResponseWriter, r *http.Request) {
 			t = a.tickets[i]
 		}
 		a.mu.RUnlock()
-		if t.Handoff != nil {
+		if t.Handoff != nil || t.Edit {
 			problem(w, 403, "Share a private file review from the Mac Git window.")
 			return
 		}
@@ -229,6 +246,14 @@ func (a *app) shareReview(ctx context.Context, t ticket, summary, commit, patchD
 			return errReviewLink
 		}
 		patch, err := a.transfer(t).AcceptedPatch(ctx, t.Base, t.Blob, t.Commit, false)
+		if err != nil || patchHash(patch) != patchDigest {
+			return errReviewLink
+		}
+	} else if t.Edit {
+		if t.Commit != commit {
+			return errReviewLink
+		}
+		patch, err := runner.EditPatch(ctx, a.repo, t.ID, t.Path, t.Base, t.Commit, false)
 		if err != nil || patchHash(patch) != patchDigest {
 			return errReviewLink
 		}

@@ -16,7 +16,7 @@ test("only open checkout items can start Git reviews and show the exact source t
 
 test("only current unshared demo acceptances can preview a reply in the project", () => {
   assert.match(panel(review), /review-share/);
-  for (const change of [{ handoff: true }, { stale: true }, { status: "review" }, { summary: "" }, { replyID: "M-3" }]) {
+  for (const change of [{ edit: true }, { handoff: true }, { stale: true }, { status: "review" }, { summary: "" }, { replyID: "M-3" }]) {
     const view = panel({ ...review, ...change });
     assert.match(view, /href="\/#WNG-2"/);
     assert.doesNotMatch(view, /review-share|review-create/);
