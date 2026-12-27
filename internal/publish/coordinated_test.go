@@ -143,3 +143,21 @@ func TestCoordinatedProvenance(t *testing.T) {
 		t.Fatal("stale visibility", err)
 	}
 }
+
+func TestCoordinatedDesktopDraftRefused(t *testing.T) {
+	f, o, _ := coordinatedFixture(t)
+	dir, state := hold(t, o)
+	_, err := o.session(t.Context(), dir, state, func(context.Context, Preview) bool {
+		t.Fatal("unexpected coordinated approval request")
+		return false
+	}, childCommand(t))
+	if err == nil {
+		t.Fatal("unexpected session success")
+	}
+	if refs := git(t, f.remote, "for-each-ref", "refs/heads/workngn"); refs != "" {
+		t.Fatal("unexpected publication")
+	}
+	if _, err := os.Stat(filepath.Join(o.Data, receiptFile(o.Commit))); !os.IsNotExist(err) {
+		t.Fatal("unexpected receipt")
+	}
+}

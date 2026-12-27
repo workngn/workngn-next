@@ -524,13 +524,16 @@ async function accept(ticket) {
 
 function draftPreview(ticket) {
   const bridge = desktopGit && window.webkit?.messageHandlers?.workngnDraft;
-  if (!bridge || ticket.status !== "accepted" || !/^[0-9a-f]{40}$/.test(ticket.commit) || (ticket.edit && ticket.files)) {
+  if (!bridge || ticket.status !== "accepted" || !/^[0-9a-f]{40}$/.test(ticket.commit) ||
+      (ticket.edit && (!gitOwner || !codex.unlocked))) {
     return element("p", "explain", "GitHub preview is unavailable for this ticket here.");
   }
   const button = element("button", "secondary", "Preview GitHub draft…");
   button.id = "draft-preview";
   button.type = "button";
-  const hint = element("p", "explain", "Choose a repository and base on your Mac. Confirm before contacting GitHub. This preview won’t push code or create a draft.");
+  const hint = element("p", "explain", ticket.edit && ticket.files
+    ? "Confirm before contacting GitHub. Review changed files and unchanged context on your Mac. Publishing coordinated edits is disabled."
+    : "Choose a repository and base on your Mac. Confirm before contacting GitHub. This preview won’t push code or create a draft.");
   hint.setAttribute("role", "status");
   button.onclick = async event => {
     if (!event.isTrusted || busy || restarted || button.disabled || selected()?.id !== ticket.id) return;
@@ -549,6 +552,9 @@ function draftPreview(ticket) {
 }
 
 function publication(ticket) {
+  if (ticket.edit && ticket.files && !desktopGit) {
+    return element("p", "explain", "Coordinated edits can be previewed in the Mac Git window or Terminal. Publishing is disabled.");
+  }
   if (desktopGit) return draftPreview(ticket);
   if (receiptAccess !== "unlocked") {
     const hint = receiptAccess === "locked" ?
@@ -619,8 +625,8 @@ function review(ticket, path) {
       return section;
     }
     section.append(scopeList(paths, changed));
-    if (accepted) section.append(element("p", "explain", "GitHub publishing is unavailable for coordinated edits."));
-  } else if (accepted && (!ticket.edit || codex.unlocked)) section.append(publication(ticket));
+  }
+  if (accepted && (!ticket.edit || codex.unlocked)) section.append(publication(ticket));
   section.append(element("div", "patch", element("code", "path", path), diff));
   if (!accepted && ticket.provider === "codex" && !codex.unlocked) {
     section.append(element("p", "explain", accountStatus()));
