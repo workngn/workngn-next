@@ -29,6 +29,7 @@ type workspaceStore struct {
 }
 
 type workspaceData struct {
+	TicketViews    []ticketView             `json:"ticketViews,omitempty"`
 	ReadThrough    map[string]string        `json:"readThrough,omitempty"`
 	Plans          []ticketPlan             `json:"plans,omitempty"`
 	TicketActivity map[string][]ticketEvent `json:"ticketActivity,omitempty"`
@@ -302,6 +303,9 @@ func (w workspaceData) validate() error {
 			linked[t.MessageID] = t.ID
 		}
 	}
+	if err := w.validateViews(projects, assigned); err != nil {
+		return err
+	}
 	if err := w.validateTicketActivity(assigned); err != nil {
 		return err
 	}
@@ -318,7 +322,9 @@ func decodeWorkspace(raw []byte, repo string) (workspaceFile, error) {
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
 	var file workspaceFile
-	if !utf8.Valid(raw) || d.Decode(&file) != nil || d.Decode(new(any)) != io.EOF || file.Version != 1 || file.Repo != repo || (repo != "" && file.ReadThrough != nil) || (repo == "" && len(file.ReviewShares) > 0) || file.validate() != nil {
+	if !utf8.Valid(raw) || d.Decode(&file) != nil || d.Decode(new(any)) != io.EOF || file.Version != 1 || file.Repo != repo ||
+		(repo != "" && (file.ReadThrough != nil || file.TicketViews != nil)) ||
+		(repo == "" && len(file.ReviewShares) > 0) || file.validate() != nil {
 		return workspaceFile{}, errors.New("cannot verify this workspace. Its data was left unchanged")
 	}
 

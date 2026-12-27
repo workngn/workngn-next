@@ -1,3 +1,4 @@
+import { viewControls } from "./project-views.js";
 import { taskIndex } from "./readiness.js";
 import { html, icon, options, priorities, statuses } from "./ui.js";
 
@@ -18,7 +19,10 @@ function active(filters) {
   return Object.values(filters).some(value => value.trim());
 }
 
-export function ticketControls(state, filters, count, total, hasPlans) {
+export function ticketControls(state, project, filters, count, total, hasPlans) {
+  if (!total && !active(filters)) {
+    return state.reviewAvailable ? "" : html`<div class="result-count">${viewControls(state, project)}</div>`;
+  }
   const agents = Object.fromEntries(state.agents.map(agent => [agent.id, agent.name + " (agent)"]));
   const assignees = { [state.user.id]: state.user.name, unassigned: "Unassigned", ...agents };
   function select(name, label, values) {
@@ -35,11 +39,12 @@ export function ticketControls(state, filters, count, total, hasPlans) {
     ${select("assignee", "Assignee", assignees)}
     ${select("status", "Status", statuses)}
     ${select("priority", "Priority", priorities)}
-    ${hasPlans ? select("readiness", "Subtasks", {ready:"Ready", waiting:"Waiting"}) : ""}
+    ${hasPlans || filters.readiness ? select("readiness", "Subtasks", {ready:"Ready", waiting:"Waiting"}) : ""}
     <div class="result-count">
       <span id="ticket-count" role="status" aria-atomic="true">${summary(count, total)}</span>
       <button type="button" id="ticket-reset" ${active(filters) ? "" : "hidden"}>Clear filters</button>
       ${hasPlans ? html`<span class="ready-note">Ready means all dependencies are done. Runs still need approval.</span>` : ""}
+      ${viewControls(state, project)}
     </div>
   </div>`;
 }
@@ -62,7 +67,8 @@ export function setupTriage(view, context, renderResults) {
     const visible = items.filter(item => matches(item, filters, tasks));
     controls.querySelector("#ticket-count").textContent = summary(visible.length, items.length);
     controls.querySelector("#ticket-reset").hidden = !active(filters);
-    view.querySelector(".ticket-results").innerHTML = renderResults(state, visible, layout === "board", tasks);
+    // Preserve the empty project's first-ticket actions while preparing a preset.
+    if (items.length) view.querySelector(".ticket-results").innerHTML = renderResults(state, visible, layout === "board", tasks);
   }
   view.addEventListener("input", event => {
     const controls = event.target.closest(".triage");

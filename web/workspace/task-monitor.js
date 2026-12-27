@@ -116,7 +116,12 @@ export function taskActivity(state) {
   if (state.reviewAvailable || !state.codex?.unlocked) return "";
   const active = monitor.active(state);
   const limit = state.codex.taskLimit ?? 1;
-  const latest = new Map(state.taskResults?.map(result => [result.itemID, result]));
+  const latest = new Map();
+  for (const run of state.taskResults ?? []) {
+    // Accepting a draft also resolves any unsuccessful revisions of it.
+    if (run.status === "failed" && ["accepted", "shared"].includes(latest.get(run.itemID)?.status)) continue;
+    latest.set(run.itemID, run);
+  }
   const rows = [];
   for (const item of state.items) {
     const preview = monitor.get(state, item);

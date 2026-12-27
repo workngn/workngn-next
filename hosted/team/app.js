@@ -423,17 +423,73 @@ function newChannel() {
   sidebar();
 }
 
+// The optional staging exercise has two fixed plans. Current usage always
+// comes from the server, including after a cancellation or failed renewal.
+const testPlans = [["Test 3", 3], ["Test 8", 8]];
+
+function seatCount(count) {
+  return count + (count === 1 ? " seat" : " seats");
+}
+
+function seatCapacity({activeSeats, seatLimit, simulation}) {
+  const remaining = seatLimit - activeSeats;
+  if (remaining > 0) {
+    return node("p", seatCount(remaining) + " available · Invitees can join", "availability");
+  }
+  const reason = remaining === 0 ? "All seats in use" : seatCount(-remaining) + " over the limit";
+  let next = "Current members keep access.";
+  if (simulation?.status === "failed") {
+    next = "Ask the staging operator to check the failed renewal, then refresh usage.";
+  } else if (simulation) {
+    const larger = testPlans.find(([, limit]) => limit > activeSeats);
+    next = larger ? "Ask the staging operator about " + larger[0] + ", then refresh usage." :
+      "Neither test plan has room for another person.";
+  }
+  const warning = node("p", undefined, "capacity");
+  warning.append(node("b", "New joins blocked · " + reason),
+    next + " When a seat opens, invitees can retry an unexpired invitation.");
+  return warning;
+}
+
+function planComparison(activeSeats) {
+  const section = node("section", undefined, "plan-comparison");
+  const table = node("table");
+  table.setAttribute("aria-label", "Seat limits for this team");
+  const header = table.createTHead().insertRow();
+  header.append(node("th", "Plan"), node("th", "Limit"), node("th", "New joins"));
+  const body = table.createTBody();
+  for (const [plan, limit] of [...testPlans, ["Cancelled", 1]]) {
+    const remaining = limit - activeSeats;
+    const row = body.insertRow();
+    row.append(node("th", plan), node("td", String(limit)),
+      node("td", remaining > 0 ? seatCount(remaining) + " available" : "Blocked"));
+  }
+  section.append(node("h4", "If the plan changes"),
+    node("p", "Everyone keeps their access, roles and work, even above the limit."),
+    table, node("small", "A failed renewal or refund also sets the limit to one seat."));
+  return section;
+}
+
 function usagePanel() {
   const panel = node("div", undefined, "usage");
   const summary = node("div");
   summary.id = "usage-summary";
   summary.hidden = true;
-  const toggle = button("View usage", () => summary.hidden ? load() : hide());
+  const toggle = node("button", "View usage");
+  toggle.type = "button";
+  // Hiding private details must also work while a refresh is in flight.
+  toggle.onclick = () => summary.hidden ? action(load) : hide();
   toggle.setAttribute("aria-controls", summary.id);
   toggle.setAttribute("aria-expanded", "false");
-  panel.append(toggle, summary);
+  const update = button("Refresh usage", load);
+  update.hidden = true;
+  const actions = node("div", undefined, "usage-actions");
+  actions.append(toggle, update);
+  panel.append(actions, summary);
 
   function hide() {
+    if (document.activeElement === update) toggle.focus();
+    update.hidden = true;
     summary.hidden = true;
     summary.replaceChildren();
     toggle.textContent = "View usage";
@@ -441,36 +497,69 @@ function usagePanel() {
   }
 
   async function load() {
-    const refreshing = !summary.hidden;
     const stamp = generation;
+    const overview = node("div", undefined, "seat-overview");
+    overview.setAttribute("role", "status");
+    overview.append(node("p", "Checking usage…"));
+    summary.replaceChildren(overview);
+    summary.hidden = false;
+    toggle.textContent = "Hide usage";
+    toggle.setAttribute("aria-expanded", "true");
     let data;
     try {
       data = await post("workspaces/usage", { workspaceID: space });
     } catch (error) {
-      hide();
-      if (stamp === generation && error === 403) await choose();
-      throw error;
+      if (stamp !== generation) return;
+      if (error === 403) {
+        await choose();
+        throw error;
+      }
+      if (!summary.hidden) {
+        hide();
+        notice("Could not check usage. Choose View usage to try again.", true);
+      }
+      return;
     }
-    const { activeSeats, seatLimit } = data;
-    const full = seatLimit !== null && activeSeats >= seatLimit;
-    const plan = seatLimit === null ? "No plan configured" : data.plan + " · Staging plan";
-    const seats = seatLimit === null ? String(activeSeats) : activeSeats + " of " + seatLimit;
-    const seatLabel = (seatLimit ?? activeSeats) === 1 ? " seat in use" : " seats in use";
+    if (summary.hidden) return;
+    const { activeSeats, seatLimit, simulation } = data;
+    const labels = {paid:"Paid", failed:"Failed", refunded:"Refunded", cancelled:"Cancelled"};
+    let plan = seatLimit === null ? "No plan configured" : data.plan + " · Staging plan";
+    if (simulation) {
+      plan = "Simulation · " + labels[simulation.status];
+      if (simulation.status === "paid") plan += " · " + data.plan;
+    }
+    let seats = seatCount(activeSeats) + " in use";
+    if (seatLimit !== null) {
+      seats = activeSeats > seatLimit ? seats + " · Limit " + seatLimit :
+        activeSeats + " of " + seatCount(seatLimit) + " in use";
+    }
     const counts = node("dl");
     for (const [field, name] of [["channels", "Channels"], ["messages", "Messages"], ["replies", "Replies"], ["tickets", "Tickets"]]) {
       const stat = node("div");
       stat.append(node("dt", name), node("dd", String(data[field])));
       counts.append(stat);
     }
-    const update = button("Refresh usage", load);
-    summary.replaceChildren(node("h3", plan), node("strong", seats + seatLabel),
-      node("p", "Owners, members and viewers each use one seat. Pending invitations do not reserve seats."));
-    if (full) summary.append(node("p", "New members cannot join until a seat opens. They can retry a pending invitation before it expires.", "capacity"));
-    summary.append(counts, node("small", "Stored records only. Provider usage and charges are separate."), update);
-    summary.hidden = false;
-    toggle.textContent = "Hide usage";
-    toggle.setAttribute("aria-expanded", "true");
-    if (refreshing) update.focus();
+    const heading = node("div", undefined, "usage-heading");
+    heading.append(node("h3", plan), node("small", "Checked " + new Date().toLocaleTimeString()));
+    overview.replaceChildren(heading, node("strong", seats));
+    if (seatLimit !== null) overview.append(seatCapacity(data));
+    summary.append(node("p", "Owners, members and viewers each use one seat. Pending invitations do not reserve seats."));
+    if (simulation) {
+      summary.append(planComparison(activeSeats));
+      const recent = node("section", undefined, "simulated-invoices");
+      recent.append(node("h4", "Test invoices"), node("small", "Synthetic events only. No payment is collected."));
+      if (simulation.status === "cancelled") recent.append(node("p", "Cancellation leaves earlier invoices unchanged."));
+      const entries = node("ul");
+      for (const invoice of simulation.invoices) {
+        const row = node("li");
+        row.append(node("span", invoice.id + " · " + invoice.plan), node("b", labels[invoice.status]));
+        entries.append(row);
+      }
+      recent.append(entries, node("small", "Up to five test invoices, most recently updated first."));
+      summary.append(recent);
+    }
+    summary.append(counts, node("small", "Stored records only. Model usage is excluded."));
+    update.hidden = false;
   }
   return panel;
 }

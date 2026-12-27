@@ -1,3 +1,5 @@
+import { setupFirstProject } from "./onboarding.js";
+import { setupProjectViews } from "./project-views.js";
 import { setupReadPosition } from "./channel-read.js";
 import { setupLocalTeam } from "./team-setup.js";
 import { setupGoalJobs } from "./goal-jobs.js";
@@ -7,7 +9,7 @@ import { setupReviews } from "./reviews.js";
 import { inbox, inboxGroups } from "./inbox.js";
 import { monitor } from "./task-monitor.js";
 import { setupMessageSearch } from "./message-search.js";
-import { watchWorkspace, updateHistory } from "./live.js";
+import { watchWorkspace, updateHistory, preserveView } from "./live.js";
 import { setupTriage } from "./triage.js";
 import { desktopHandlers, hasDrafts } from "./desktop.js";
 import { personalSession } from "./task-request.js";
@@ -48,6 +50,8 @@ async function request(path, payload) {
   if (busy) throw new Error("Wait for the previous request to finish.");
   busy = true;
   $("#refresh").disabled = true;
+  const viewButtons = view.querySelectorAll("[data-views]");
+  viewButtons.forEach(button => button.disabled = true);
   try {
     const { next, createdID } = await exchange(path, payload);
     if (payload?.action === "preview") return next;
@@ -61,6 +65,7 @@ async function request(path, payload) {
   } finally {
     busy = false;
     $("#refresh").disabled = false;
+    viewButtons.forEach(button => button.disabled = false);
   }
 }
 
@@ -68,7 +73,9 @@ async function refresh() {
   try {
     const opening = !state;
     await request("/api/workspace");
-    render(false, opening);
+    // A keyboard user can move into the Inbox while Refresh is in flight.
+    if (!opening && document.activeElement.closest(".inbox")) preserveView(() => render());
+    else render(false, opening);
   } catch (err) {
     error(err.message);
   }
@@ -85,6 +92,7 @@ const context = {
 
 const messageSearch = setupMessageSearch(view, context);
 const filters = setupTriage(view, context, ticketResults);
+setupProjectViews({ view, modal, context, filters, request, render, navigate, error });
 setupPlans({ view, modal, context, error });
 setupReadPosition({ view, request, render, error });
 setupGoalJobs({ view, modal, context, exchange, error });
@@ -133,7 +141,7 @@ function render(live = false, entering = false) {
     body = inbox(groups, id, state);
   } else if (page === "start") {
     heading = "Get started";
-    body = welcome();
+    body = welcome(state);
   } else if (channel) {
     heading = root ? "Thread" : "#" + channel.name;
     const target = layout && state.messages.find(m => m.id === layout && m.channelID === channel.id &&
@@ -188,7 +196,10 @@ function render(live = false, entering = false) {
     } else history.scrollTop = history.scrollHeight;
   }
   const starter = $(".welcome input");
-  if (starter) starter.value = drafts.get("project") || "";
+  if (starter) {
+    starter.value = drafts.get("project") || "";
+    if (!state.reviewAvailable) setupFirstProject(starter);
+  }
   observeTask();
 }
 
@@ -248,8 +259,10 @@ async function save(form) {
       render();
       return;
     }
-    if (kind === "project") navigate("#channel/" + state.channels.find(c => c.projectID === created).id);
-    else if (kind === "channel") navigate("#channel/" + created);
+    if (kind === "project") {
+      navigate("#channel/" + state.channels.find(c => c.projectID === created).id);
+      if (form.id === "first-project") $(".composer textarea")?.focus();
+    } else if (kind === "channel") navigate("#channel/" + created);
     else if (kind === "ticket") navigate("#item/" + created);
     else {
       if (kind === "message" && route.split("/").length >= 3) {

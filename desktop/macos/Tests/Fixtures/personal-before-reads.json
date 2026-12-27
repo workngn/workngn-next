@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "repo": "",
+  "plans": [
+    {"parentID":"WNG-1","checklistID":"IZR2CISWWW5RGFUXX4WN3VHQLH","tasks":[{"itemID":"WNG-2","dependsOn":["WNG-3"]},{"itemID":"WNG-3","dependsOn":[]}]}
+  ],
+  "ticketActivity": {
+    "WNG-1": [
+      {"at":"2026-12-27T19:58:32.42332Z","created":true,"changes":[{"field":"assigneeID","to":"A-1"},{"field":"status","to":"backlog"},{"field":"priority","to":"normal"}]}
+    ],
+    "WNG-2": [
+      {"at":"2026-12-27T19:58:32.455333Z","created":true,"changes":[{"field":"assigneeID","to":"me"},{"field":"status","to":"backlog"},{"field":"priority","to":"normal"}]},
+      {"at":"2026-12-27T19:58:32.481097Z","changes":[{"field":"status","from":"backlog","to":"in_progress"},{"field":"priority","from":"normal","to":"high"}]}
+    ],
+    "WNG-3": [
+      {"at":"2026-12-27T19:58:32.455334Z","created":true,"changes":[{"field":"assigneeID","to":"A-1"},{"field":"status","to":"backlog"},{"field":"priority","to":"normal"}]},
+      {"at":"2026-12-27T19:58:32.47293Z","changes":[{"field":"status","from":"backlog","to":"done"}]}
+    ]
+  },
+  "taskResults": [
+    {"id":"venue-review","itemID":"WNG-3","status":"accepted","agentID":"A-1","agentName":"Planner","model":"fixture","messageIDs":["M-2"],"text":"Try the accessible reading room.","createdAt":"2026-12-27T19:58:32.463066Z","acceptedAt":"2026-12-27T19:58:32.463066Z"}
+  ],
+  "checklists": [
+    {"id":"IZR2CISWWW5RGFUXX4WN3VHQLH","input":{"item":{"id":"WNG-1","projectID":"P-1","messageID":"M-2","title":"Library","description":"","priority":"normal","status":"backlog","assigneeID":"A-1"},"agent":{"id":"A-1","name":"Planner","role":"Review","provider":"codex","instructions":"Check accessibility"},"messageIDs":["M-1","M-2"],"note":"","previousID":""},"text":"Local checklist · WNG-1\nLibrary\n\nTo do\n☐ Choose a venue\n\nOpen questions\n• Is there a ramp?","createdAt":"2026-12-27T19:58:32.435259Z","acceptedAt":"2026-12-27T19:58:32.443189Z"}
+  ],
+  "projects": [
+    {"id":"P-1","name":"Book club"}
+  ],
+  "channels": [
+    {"id":"C-1","projectID":"P-1","name":"general"},
+    {"id":"C-2","projectID":"P-1","name":"books"},
+    {"id":"C-3","projectID":"P-1","name":"travel"}
+  ],
+  "messages": [
+    {"id":"M-1","channelID":"C-1","parentID":"","authorID":"me","body":"Choose a venue","createdAt":"2026-12-27T19:58:32.36388Z"},
+    {"id":"M-2","channelID":"C-1","parentID":"M-1","authorID":"me","body":"Is there a ramp?","createdAt":"2026-12-27T19:58:32.378849Z"},
+    {"id":"M-3","channelID":"C-2","parentID":"","authorID":"me","body":"Choose a novel","createdAt":"2026-12-27T19:58:32.391835Z"}
+  ],
+  "items": [
+    {"id":"WNG-1","projectID":"P-1","messageID":"M-2","title":"Library","description":"","priority":"normal","status":"backlog","assigneeID":"A-1"},
+    {"id":"WNG-2","projectID":"P-1","messageID":"M-2","title":"Confirm room","description":"","priority":"high","status":"in_progress","assigneeID":"me"},
+    {"id":"WNG-3","projectID":"P-1","messageID":"M-2","title":"Find venue","description":"","priority":"normal","status":"done","assigneeID":"A-1"}
+  ],
+  "agents": [
+    {"id":"A-1","name":"Planner","role":"Review","provider":"codex","instructions":"Check accessibility"}
+  ]
+}

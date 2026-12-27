@@ -99,7 +99,9 @@ async function usage(page, seats, counts) {
   const summary = page.locator("#usage-summary");
   await expect(summary).toContainText("Example");
   await expect(summary).toContainText(seats);
-  await expect(summary.locator(".capacity")).toHaveCount(seats === "2 of 2" ? 1 : 0);
+  await expect(summary).toContainText(seats === "2 of 2" ?
+    "New joins blocked · All seats in use" : "1 seat available · Invitees can join");
+  await expect(summary.locator("table, .simulated-invoices")).toHaveCount(0);
   await expect(summary.locator("dd")).toHaveText(counts.map(String));
   await click(page,"Refresh usage");
   await expect(summary.locator("dd")).toHaveText(counts.map(String));

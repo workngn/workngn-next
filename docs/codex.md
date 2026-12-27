@@ -109,6 +109,12 @@ This command starts a personal workspace on a free local port. For Git code revi
 5. Review the result. To make a change, choose **Request revision**, enter feedback and check the previous result and selected messages in a new preview. Each revision needs fresh approval. A failed revision leaves the earlier draft available.
 6. **Accept result** records your decision and ends revision on that ticket. **Share in original thread** separately posts the full accepted text as a reply from you, linked to the ticket. Verify the content before sharing.
 
+### Review run history
+
+On a personal ticket, open **Run history** with the owner connection unlocked. Runs are numbered within that ticket, newest first. Expand a run to see its start time, agent, model, selected messages, feedback and any result. A revision names the run it was based on. You can read earlier drafts even when the session has no requests left.
+
+If a revision stops, check usage before trying again. You can still accept the last successful result. **View in thread** opens its exact reply after you share it. The unsuccessful attempts stay in the history.
+
 ### Start from Goals
 
 Open **Goals** in a personal project with subtasks assigned to Codex agents. The owner can see which ticket holds the profile and any remaining session requests. For an open goal with all dependencies for a subtask done, choose **Prepare Codex request…** on that subtask. Select any messages and preview the request. Only **Approve and run Codex** starts the task. The separate **Prepare checklist…** tool works offline.
@@ -127,7 +133,7 @@ Drafts stay in memory in the current window. Checking the connection, disconnect
 
 The dedicated CLI profile handles one operation at a time, including previews and connection checks. There is no queue. If you try to approve another ticket while the profile is busy, wait for the active request to finish, then preview and approve that ticket again.
 
-After an interruption, check usage first. If the stopped request included messages or revision feedback, **Recover stopped request** opens those choices from its saved history, even after a restart. This requires an unlocked connection, the same assigned agent and a matching previous result. Check the current ticket and agent details before creating a new preview. No approval is restored.
+If the last run stopped with selected messages or revision feedback, **Recover stopped request** opens those choices, even after a restart. For an earlier attempt, open **Run history**, expand the run and choose **Recover choices from run**. Recovery needs an open ticket, an available request, the same assigned agent and a matching previous result. If you already have a draft or preview, review or discard it first. Check the current ticket and agent details in a fresh preview. Each attempt needs separate approval and may incur charges.
 
 While a request runs, you can review, accept or share a saved result on another ticket. **Stop run** targets the specific running request. It leaves other tickets and their unexpired previews alone. Workngn records interrupted requests as failed and never restarts them automatically. Parallel runs would require separate isolated profiles and are not available in this version.
 

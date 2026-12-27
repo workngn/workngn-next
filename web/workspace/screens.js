@@ -1,3 +1,4 @@
+import { firstMessage, firstProject, firstTicket } from "./onboarding.js";
 import { newMessages, readBar } from "./channel-read.js";
 import { goals } from "./goals.js";
 import { taskIndex, taskLinks } from "./readiness.js";
@@ -23,7 +24,7 @@ export function sidebar(state, project, channel, page, inboxCount) {
     ${icon(symbol)}<span>${name}</span>${count ? html`<span class="channel-count">${count} new</span>` : ""}</a>`;
   const section = (name, action, label) => html`<div class="group-title">${name}
     <button class="icon-button" aria-label="${label}" title="${label}" data-action="${action}">${icon("plus")}</button></div>`;
-  return html`
+  const navigation = html`
     ${!project ? link("#start", "project", "Get started", page === "start") : ""}
     <a href="#inbox" ${page === "inbox" ? "aria-current=page" : ""}>
       ${icon("inbox")}<span>Inbox</span>${inboxCount ? html`<span class="inbox-count">${inboxCount}</span>` : ""}
@@ -31,7 +32,9 @@ export function sidebar(state, project, channel, page, inboxCount) {
     ${link("#agents", "agent", "Agents", page === "agents")}
     ${state.codex?.enabled ? html`<p class="codex-state">Codex · ${!state.codex.unlocked ? "Locked" :
       monitor.active(state).size ? "1 active" : state.codex.ready ? "Ready" : "Check sign-in"}</p>` : ""}
-    ${state.reviewAvailable ? link("/", "code", "Code review", false) : ""}
+    ${state.reviewAvailable ? link("/", "code", "Code review", false) : ""}`;
+  if (!project && page === "start" && !state.reviewAvailable) return navigation;
+  return html`${navigation}
     ${section("Projects", "project", "New project")}
     ${state.projects.map(p => link("#project/" + p.id, "project", p.name,
       p === project && (page === "project" || page === "item")))}
@@ -50,7 +53,8 @@ function nameField(kind) {
       placeholder="${kind === "project" ? "e.g. Website redesign" : "e.g. design"}"></label>`;
 }
 
-export function welcome() {
+export function welcome(state = {}) {
+  if (!state.reviewAvailable) return firstProject();
   return html`<div class="welcome"><div class="intro">
     <img alt="" src="/workspace/flow.svg" width="380" height="320">
     <div><p class="eyebrow">Welcome to Workngn</p>
@@ -100,7 +104,7 @@ export function conversation(state, channel, root, draft, target, fromReview = f
     ${readBar(state, channel, target, catchup)}
     <div class="history" role="region" tabindex="0" aria-label="Messages">
       ${root ? html`${messageRow(state, root, true, target)}<h2 class="divider">${messages.length} ${messages.length === 1 ? "reply" : "replies"}</h2>` :
-        html`<div class="channel-intro">
+        !messages.length && !state.reviewAvailable ? firstMessage(channel) : html`<div class="channel-intro">
           <span class="tile">${icon("hash")}</span>
           <h2>${messages.length ? "#" + channel.name : "Start a conversation"}</h2>
           <p>${messages.length ? "This is the beginning of #" + channel.name + "." :
@@ -141,14 +145,21 @@ export function tickets(state, project, board, filters = {}, goalGroups) {
   if (goalGroups) return html`<div class="tickets" data-project="${project.id}" data-layout="goals">
     ${toolbar}${goals(state, project.id, tasks, goalGroups)}</div>`;
   const visible = items.filter(item => matches(item, filters, tasks));
+  const hasPlans = items.some(t => tasks.has(t.id));
   return html`<div class="tickets" data-project="${project.id}" data-layout="${board ? "board" : "list"}">
     ${toolbar}
-    ${items.length ? ticketControls(state, filters, visible.length, items.length, items.some(t => tasks.has(t.id))) : ""}
-    <div class="ticket-results">${!items.length && !board ?
-      html`<div class="empty"><span class="tile">${icon("ticket")}</span><h2>No tickets yet</h2>
-        <p>Create a ticket here or start with a message.</p>
-        <a class="back" href="#channel/${state.channels.find(c => c.projectID === project.id)?.id}">Open conversation ${icon("arrow")}</a>
-      </div>` : ticketResults(state, visible, board, tasks, !items.length)}</div>
+    ${ticketControls(state, project.id, filters, visible.length, items.length, hasPlans)}
+    <div class="ticket-results">${!items.length && !board ? emptyList(state, project) :
+      ticketResults(state, visible, board, tasks, !items.length)}</div>
+  </div>`;
+}
+
+function emptyList(state, project) {
+  const channel = state.channels.find(c => c.projectID === project.id);
+  if (!state.reviewAvailable) return firstTicket(channel);
+  return html`<div class="empty"><span class="tile">${icon("ticket")}</span><h2>No tickets yet</h2>
+    <p>Create a ticket here or start with a message.</p>
+    <a class="back" href="#channel/${channel?.id}">Open conversation ${icon("arrow")}</a>
   </div>`;
 }
 

@@ -203,4 +203,32 @@ func TestOIDCServiceBrowser(t *testing.T) {
 		t.Fatal("restart")
 	}
 	stop()
+	executeSQL(t, owner, "UPDATE workngn_service.approval SET simulate=true")
+	reject("missing simulation")
+	if _, err := owner.Exec(ctx, subscriptionFixture); err == nil {
+		t.Fatal("installed while approved")
+	}
+	executeSQL(t, owner, "UPDATE workngn_service.approval SET enabled=false")
+	executeSQL(t, owner, subscriptionFixture)
+	executeSQL(t, owner, "UPDATE workngn_service.approval SET enabled=true,simulate=false")
+	reject("unapproved simulation")
+	executeSQL(t, owner, "UPDATE workngn_service.approval SET simulate=true")
+	var space string
+	if err := owner.QueryRow(ctx, "SELECT id FROM hosted.workspaces LIMIT 1").Scan(&space); err != nil {
+		t.Fatal(err)
+	}
+	fixtureEvent{space, "e1", 1, "paid", "i1", "Test 3"}.expect(t, owner, "applied")
+	stop = start()
+	executeSQL(t, owner, "GRANT SELECT ON sandbox.events TO app")
+	if status("/readyz") != 503 {
+		t.Fatal("ledger grant accepted")
+	}
+	stop()
+	executeSQL(t, owner, "REVOKE SELECT ON sandbox.events FROM app; ALTER TABLE hosted.workspaces DISABLE TRIGGER simulation_limit")
+	reject("missing seat guard")
+	executeSQL(t, owner, "UPDATE hosted.workspaces SET seat_limit=100 WHERE plan_name='Test 3'; ALTER TABLE hosted.workspaces ENABLE TRIGGER simulation_limit")
+	reject("seat drift")
+	executeSQL(t, owner, "UPDATE hosted.workspaces SET seat_limit=3 WHERE plan_name='Test 3'")
+	stop = start()
+	stop()
 }

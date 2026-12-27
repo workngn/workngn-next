@@ -48,6 +48,10 @@ You can save one plan of 1–20 tasks per open parent ticket in a personal or ch
 
 **Find independent work.** In a project with a plan, choose **List** or **Board** and set **Subtasks** to **Ready** or **Waiting**. Ready shows unfinished subtasks with no open dependencies. Waiting shows the tickets that still need to finish. Use the ticket IDs to open a blocker or the parent. Combine this filter with search, assignee, priority and status. Choose **Any** to include ordinary tickets and finished tasks. In **Agents**, check the same links under **Assigned tickets**. Reopening a dependency updates other open views without starting or approving a run.
 
+**Save a ticket view.** In a personal project, choose **Board** or **List**, set the filters and choose **Save view…**. Review the search text before naming the view. Anyone with access to the local workspace or its backups can read it. Open **Saved views** in the same project to apply, rename or delete a view, including after a restart. Opening a view changes only this tab. To keep different filters, save a new view. Deleting a view leaves tickets and current filters in place.
+
+Back up your personal workspace before upgrading. Earlier builds may reject files containing saved views.
+
 **Catch up across projects.** Open **Inbox → Messages** to find channels with new posts or replies. Each channel shows up to three links, covering the first new message, first new thread reply and latest activity. Follow a link to that exact post or reply. Use **Next new** to keep reading and **Back to messages** to return. **Mark channel read** covers all posts and replies in that channel through the displayed count, including ones between the previews. The Inbox sidebar badge still counts ticket decisions only.
 
 **Follow work across projects.** Open **Inbox** for reviews, stopped tasks and accepted results awaiting a reply. Running tasks appear separately. Choose the result to open the relevant part of its ticket or **Thread** to see the original message. Accepting and sharing still happen on the ticket. To open a private Git review, use **Project workspace** in the Mac Git window for that checkout.
