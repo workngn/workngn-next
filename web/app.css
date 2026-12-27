@@ -181,3 +181,8 @@ aside { overflow-y: auto }
 #consent #source-text { max-height: 33dvh; color: #263448; background: #f0f5fb }
 #consent #ticket-text { max-height: 14dvh }
 #consent pre, .patch pre { unicode-bidi: plaintext }
+
+.publication { margin-top: 16px; padding: 16px; border: 1px solid var(--border); border-radius: 11px; background: #f8f9fa; font-size: 14px; overflow-wrap: anywhere }
+.publication .row { flex-wrap: wrap; margin: 8px 0 }
+.publication a { color: #2050a4; text-underline-offset: 3px; text-decoration: underline }
+.publication .explain { font-size: 13px }

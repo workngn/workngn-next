@@ -27,18 +27,19 @@ func main() {
 	listen := flag.String("listen", "127.0.0.1:8787", "IPv4 loopback address and port")
 	binary := flag.String("codex-bin", "", "opt in with an absolute path to a trusted Codex executable")
 	profile := flag.String("codex-home", "", "absolute path to a dedicated Workngn Codex profile")
+	receipts := flag.Bool("receipts", false, "show a private terminal link for saved GitHub results without enabling Codex")
 	signIn := flag.Bool("codex-login", false, "sign in with ChatGPT through the system browser, then exit")
 	flag.Parse()
-	if err := start(*repo, *data, *listen, providers.Codex{Binary: *binary, Home: *profile}, *signIn); err != nil {
+	if err := start(*repo, *data, *listen, providers.Codex{Binary: *binary, Home: *profile}, *signIn, *receipts); err != nil {
 		log.Fatal(err)
 	}
 }
 
 func serve(repo, data, listen string) error {
-	return start(repo, data, listen, providers.Codex{}, false)
+	return start(repo, data, listen, providers.Codex{}, false, false)
 }
 
-func start(repo, data, listen string, cli providers.Codex, signIn bool) error {
+func start(repo, data, listen string, cli providers.Codex, signIn, receipts bool) error {
 	host, _, err := net.SplitHostPort(listen)
 	if err != nil || host != "127.0.0.1" {
 		return errors.New("-listen must use 127.0.0.1 and a port")
@@ -48,7 +49,11 @@ func start(repo, data, listen string, cli providers.Codex, signIn bool) error {
 		return err
 	}
 	defer app.close()
+	app.receiptsOnly = receipts
 	if signIn || cli.Binary != "" || cli.Home != "" {
+		if receipts {
+			return errors.New("use -receipts alone or start with Codex to see saved GitHub results")
+		}
 		if err := app.configure(cli); err != nil {
 			return err
 		}
@@ -63,6 +68,8 @@ func start(repo, data, listen string, cli providers.Codex, signIn bool) error {
 	defer listener.Close()
 	if app.codex.cli.Binary != "" {
 		app.refresh(context.Background())
+	}
+	if app.receiptsOnly || app.codex.cli.Binary != "" {
 		if err := app.launchLink(listener.Addr().String()); err != nil {
 			return err
 		}
@@ -163,7 +170,7 @@ func (a *app) state(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusServiceUnavailable, "Cannot read the Git checkout. Check the repository and try again.")
 		return
 	}
-	writeJSON(w, http.StatusOK, a.snapshot(r.Context(), project, a.owner(r)))
+	writeJSON(w, http.StatusOK, a.snapshot(r.Context(), project, a.unlocked(r)))
 }
 
 func problem(w http.ResponseWriter, status int, message string) {

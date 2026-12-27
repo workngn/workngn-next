@@ -34,6 +34,7 @@ const editing = $("#edit");
 const filePath = $("#file-path");
 let projectHead;
 let codex = {};
+let receiptAccess = "off";
 let pendingRun;
 let watch;
 let navigation = 0;
@@ -209,6 +210,7 @@ async function api(url, data, key = owner, verified = false) {
       restarted = true;
       owner = undefined;
       codex = {};
+      receiptAccess = "off";
       tickets = tickets.map(visibleTicket);
       consent.close();
       dialog.close();
@@ -224,12 +226,12 @@ async function api(url, data, key = owner, verified = false) {
 async function unlock(code) {
   const key = crypto.randomUUID();
   const { state } = await api("/api/codex/unlock", { code }, key, true);
-  if (!state.codex?.unlocked) throw new Error("Codex is still locked. Check the local server terminal.");
+  if (state.receiptAccess !== "unlocked") throw new Error("The session is still locked. Check the local server terminal.");
   owner = key;
   try {
     sessionStorage.setItem(ownerKey, JSON.stringify({ workspaceID, key }));
   } catch {
-    showError(new Error("Session storage is unavailable. Reloading will lock Codex."));
+    showError(new Error("Session storage is unavailable. Reloading will lock this session."));
   }
   return state;
 }
@@ -254,6 +256,10 @@ function element(tag, className, ...children) {
 }
 
 function visibleTicket(t) {
+  if (receiptAccess !== "unlocked") {
+    delete t.receipt;
+    delete t.receiptInvalid;
+  }
   if (t.edit && !codex.unlocked) {
     return { id: t.id, status: t.status, edit: true, title: "Locked edit", description: "" };
   }
@@ -310,6 +316,45 @@ async function accept(ticket) {
   if (selected() === ticket) request("/api/tickets/" + ticket.id + "/accept", data);
 }
 
+function publication(ticket) {
+  if (receiptAccess !== "unlocked") {
+    const hint = receiptAccess === "locked" ?
+      "Use the private terminal link to see saved GitHub results." :
+      "To see saved GitHub results without Codex, restart Workngn with -receipts and open the private terminal link.";
+    return element("p", "explain", hint);
+  }
+  const r = ticket.receipt;
+  if (!r && !ticket.receiptInvalid) return element("p", "explain", "No GitHub result saved for this commit.");
+  const target = /^https:\/\/github\.com\/([A-Za-z0-9-]+\/[A-Za-z0-9_.-]+)\/pull\/([1-9][0-9]*)$/.exec(r?.url);
+  const states = { draft: "Draft", open: "Open", closed: "Closed without merge", merged: "Merged" };
+  const date = new Date(r?.updatedAt);
+  if (!target || target[1] !== r.repository || /\/\.{1,2}$/.test(target[1]) ||
+      r.ticketID !== ticket.id || r.commit !== ticket.commit ||
+      !Object.hasOwn(states, r.state) || !Number.isFinite(date.getTime())) {
+    return element("p", "explain", "The saved GitHub result could not be verified.");
+  }
+  const link = element("a", "", r.repository + " #" + target[2] + " ↗");
+  link.href = r.url;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  const saved = element("time", "", date.toLocaleString());
+  saved.dateTime = r.updatedAt;
+  saved.title = r.updatedAt;
+  const checks = r.checks;
+  const counts = ["failed", "pending", "passed", "other"]
+    .filter(key => checks[key] > 0).map(key => checks[key] + " " + key);
+  const summary = checks.known ? counts.join(" · ") || "No checks reported" : "Unavailable";
+  const box = element("section", "publication",
+    element("h3", "", "GitHub · Saved result"),
+    element("div", "row", link, element("strong", "", states[r.state])),
+    element("p", "", element("strong", "", "Checks "), summary));
+  if (r.state === "merged") {
+    box.append(element("p", "", "Merge commit ", element("code", "", r.mergeCommit)));
+  }
+  box.append(element("p", "explain", "Saved ", saved, " · This snapshot may be out of date."));
+  return box;
+}
+
 function review(ticket, path) {
   const accepted = ticket.status === "accepted";
   const diff = element("pre", "");
@@ -322,12 +367,13 @@ function review(ticket, path) {
   }
   const section = element("section", "section",
     element("h2", "", accepted ? "Accepted locally" : "Review changes"),
-    element("p", "explain", accepted ? "The commit stays on its own branch. Nothing was merged or pushed." :
+    element("p", "explain", accepted ? "Acceptance records your review. It does not merge or push the commit." :
       ticket.edit ? "Check the proposed change before accepting. No project commands were run." :
       "Check the local brief before accepting. Your checkout stays unchanged."),
     element("p", "explain", "Base ", element("code", "", ticket.base.slice(0, 8)),
-      " → Commit ", element("code", "", ticket.commit.slice(0, 8))),
-    element("div", "patch", element("code", "path", path), diff));
+      " → Commit ", element("code", "", ticket.commit.slice(0, 8))));
+  if (accepted && !ticket.edit) section.append(publication(ticket));
+  section.append(element("div", "patch", element("code", "path", path), diff));
   if (!accepted && ticket.provider === "codex" && !codex.unlocked) {
     section.append(element("p", "explain", accountStatus()));
     return section;
@@ -433,17 +479,18 @@ async function request(url, data, watching = false, code) {
       if (page === navigation) previewRequest(state);
       return;
     }
-    if (code && state.codex?.enabled) {
+    if (code && state.receiptAccess === "locked") {
       try {
         state = await unlock(code);
       } catch (error) {
         showError(error);
       }
     }
-    if (!code && firstLoad && state.codex?.enabled) {
+    if (!code && firstLoad && state.receiptAccess === "locked") {
       owner = restoreOwner();
       if (owner) state = (await api("/api/state", undefined, owner, true)).state;
     }
+    receiptAccess = state.receiptAccess;
     codex = state.codex || {};
     updateAccount();
     connection.textContent = "Local workspace";

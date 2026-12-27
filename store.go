@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/workngn/workngn-next/internal/publish"
 	"github.com/workngn/workngn-next/internal/runner"
 )
 
@@ -79,6 +80,7 @@ type history struct {
 }
 
 type app struct {
+	receiptsOnly      bool
 	codex             codexConnection
 	repo, workspaceID string
 	checkout, gitDir  os.FileInfo
@@ -319,7 +321,16 @@ func (t ticket) verify(ctx context.Context, repo string, requireBranch bool) err
 	return runner.VerifyHistory(ctx, repo, t.ID, t.Base, t.Commit, t.Patch)
 }
 
-func (a *app) snapshot(ctx context.Context, p project, owner bool) any {
+// Receipts are local snapshots. Keep them out of persisted tickets and out
+// of responses to clients that have not redeemed the private terminal link.
+type briefView struct {
+	ticket
+	Receipt        *publish.Receipt `json:"receipt,omitempty"`
+	ReceiptInvalid bool             `json:"receiptInvalid,omitempty"`
+}
+
+func (a *app) snapshot(ctx context.Context, p project, unlocked bool) any {
+	owner := unlocked && !a.receiptsOnly
 	a.mu.RLock()
 	tickets := slices.Clone(a.tickets)
 	status := a.codex.status
@@ -344,13 +355,31 @@ func (a *app) snapshot(ctx context.Context, p project, owner bool) any {
 				t.Log = "Could not verify the source change. Check the local Git history."
 			}
 		}
+		if unlocked && !t.Edit && t.Status == "accepted" {
+			view := briefView{ticket: t}
+			result, err := publish.ReadReceipt(a.root, t.ID, t.Commit)
+			if err == nil {
+				view.Receipt = &result
+			} else if !errors.Is(err, os.ErrNotExist) {
+				view.ReceiptInvalid = true
+			}
+			visible = append(visible, view)
+			continue
+		}
 		visible = append(visible, t)
 	}
+	access := "off"
+	if unlocked {
+		access = "unlocked"
+	} else if status.Enabled || a.receiptsOnly {
+		access = "locked"
+	}
 	return struct {
-		Codex       readiness         `json:"codex"`
-		WorkspaceID string            `json:"workspaceID"`
-		Project     project           `json:"project"`
-		Providers   []runner.Provider `json:"providers"`
-		Tickets     []any             `json:"tickets"`
-	}{status, a.workspaceID, p, runner.Detect(), visible}
+		ReceiptAccess string            `json:"receiptAccess"`
+		Codex         readiness         `json:"codex"`
+		WorkspaceID   string            `json:"workspaceID"`
+		Project       project           `json:"project"`
+		Providers     []runner.Provider `json:"providers"`
+		Tickets       []any             `json:"tickets"`
+	}{access, status, a.workspaceID, p, runner.Detect(), visible}
 }

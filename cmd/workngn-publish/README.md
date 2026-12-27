@@ -24,3 +24,15 @@ Replace the example paths and values. Use the checkout and data folder that the 
 - **status** reads the last local snapshot offline. Supply only `-repo`, `-data`, `-ticket` and `-commit`. Check the displayed timestamp. A snapshot does not certify current checks or merge eligibility.
 
 The private receipt is `publication-<commit>.json` beside `state.json`. It contains the PR URL, repository, branches, ticket ID, commit, state, merge commit when available, check counts and timestamp. The first draft receipt has no check results until refresh. The command does not edit ticket history, merge, publish a release or follow a different PR head.
+
+## View a saved result on the ticket
+
+Restart the workspace with the same checkout and data directory. To see saved GitHub results without enabling Codex, run this from the Workngn Next source directory in an interactive terminal.
+
+```sh
+go run . -repo /path/to/checkout -data /path/to/tickets -receipts
+```
+
+Open the private link printed in your terminal within five minutes. Keep it private. This session can view saved publication results for accepted briefs, but cannot read source edits or run a provider. If you already start with Codex, omit `-receipts` and use the regular private link.
+
+The ticket shows the last recorded pull request state, check counts, merge commit when available and the time saved. Opening the ticket reads the local file only. To update it, stop the workspace and run the publisher’s `refresh` command before restarting. Unknown checks and zero reported checks do not mean that checks passed.
