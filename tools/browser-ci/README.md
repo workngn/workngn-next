@@ -1,20 +1,25 @@
 # Browser checks
 
-Use a disposable non-root worker with Node.js 24.24.0, npm, Go from [go.mod](../../go.mod), a C compiler for race detection and matching PostgreSQL client and server tools. Put the intended `pg_config` on your path first. No database service, accounts or credentials are needed. The team check starts a temporary PostgreSQL cluster and an HTTPS server on loopback.
+Use a disposable non-root Mac worker with Homebrew, Node.js 24.24.0, npm, Go from [go.mod](../../go.mod), a C compiler for race detection and matching PostgreSQL client and server tools. Use `brew install postgresql@19` if no PostgreSQL server tools are installed. No database service, accounts or credentials are needed. The team check starts a temporary PostgreSQL cluster and an HTTPS server on loopback.
 
-From the repository root, run these commands in Bash. On Ubuntu 24.04 the install command can request administrator access to install browser system packages. On macOS, omit `--with-deps`.
+The Mac Go job runs both browser steps after checking the desktop app. To reproduce them from the repository root, run these commands in Bash.
 
 ```bash
 set -eo pipefail
-export PATH="$(pg_config --bindir):$PATH"
-test -x "$(pg_config --bindir)/initdb"
+prefix="$(brew --prefix)"
+for formula in postgresql@19 postgresql@18 postgresql@17 postgresql; do
+  bindir="$prefix/opt/$formula/bin"
+  if test -x "$bindir/initdb"; then break; fi
+done
+test -x "$bindir/pg_ctl"
+export PATH="$bindir:$PATH"
 postgres --version
 
 scratch="$(mktemp -d)"
 export NODE_PATH="$PWD/tools/browser-ci/node_modules"
 export PLAYWRIGHT_BROWSERS_PATH="$scratch/browsers"
 npm ci --prefix tools/browser-ci --include=dev --ignore-scripts --no-audit --no-fund
-"$NODE_PATH/.bin/playwright" install --with-deps chromium webkit
+"$NODE_PATH/.bin/playwright" install chromium webkit
 
 node tools/workspace-windows.cjs
 (
