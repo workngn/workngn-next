@@ -111,3 +111,57 @@ func TestSprintPersonalOnly(t *testing.T) {
 		t.Fatal("loaded personal sprint in checkout")
 	}
 }
+
+func TestSprintScope(t *testing.T) {
+	a := checklistFixture(t)
+	for _, title := range []string{"Plan", "Draft", "Proof"} {
+		workspaceRequest(t, a, "/items", `{"projectID":"P-1","title":"`+title+`"}`, 200)
+	}
+	workspaceRequest(t, a, "/projects", `{"name":"Other"}`, 200)
+	workspaceRequest(t, a, "/items", `{"projectID":"P-2","title":"Other"}`, 200)
+	change := func(fields string, status int) {
+		t.Helper()
+		rev := a.workspace.data.sprintRevisions()["P-1"]
+		workspaceRequest(t, a, "/projects/P-1/sprints", `{"revision":"`+rev+`",`+fields+`}`, status)
+	}
+	const scope = `"action":"scope","approved":true,"tickets":["WNG-1","WNG-3"]`
+	change(`"action":"create","name":"First","goal":"Prepare","tickets":["WNG-1","WNG-2"]`, 200)
+	change(scope, 400)
+	change(`"action":"start"`, 200)
+	workspaceRequest(t, a, "/items/WNG-1", `{"status":"done"}`, 200)
+	workspaceRequest(t, a, "/items/WNG-4", `{"status":"done"}`, 200)
+	for _, bad := range []string{
+		`"action":"scope","tickets":["WNG-1","WNG-3"]`,
+		`"action":"edit","name":"First","goal":"Prepare","tickets":["WNG-1"]`,
+		`"action":"scope","approved":true,"tickets":["WNG-2"]`,
+		`"action":"scope","approved":true,"tickets":["WNG-1","WNG-4"]`,
+		`"action":"scope","approved":true,"tickets":["WNG-1","WNG-5"]`,
+		`"action":"scope","approved":true,"tickets":["WNG-1","WNG-2"]`,
+	} {
+		change(bad, 400)
+	}
+	prior := a.workspace.data
+	change(scope, 200)
+	change(`"action":"scope","approved":true,"tickets":["WNG-1","WNG-2","WNG-3"]`, 200)
+	change(`"action":"complete","handling":"release","approved":true`, 200)
+	change(scope, 400)
+	raw, err := a.root.ReadFile("personal.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(raw, []byte(`"removed":["WNG-2"]`)) || !bytes.Contains(raw, []byte(`"added":["WNG-3"]`)) {
+		t.Fatal("missing scope changes")
+	}
+	if _, err := decodeWorkspace(raw, ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"WNG-5", "WNG-1", "WNG-3"} {
+		bad := bytes.Replace(raw, []byte(`"removed":["WNG-2"]`), []byte(`"removed":["`+id+`"]`), 1)
+		if _, err := decodeWorkspace(bad, ""); err == nil {
+			t.Fatal("invalid restored scope", id)
+		}
+	}
+	if prior.Sprints[0].Tickets[1] != "WNG-2" || prior.Sprints[0].State != "active" {
+		t.Fatal("modified earlier snapshot")
+	}
+}
