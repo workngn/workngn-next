@@ -3,8 +3,10 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
@@ -52,9 +54,10 @@ func (a *app) decode(w http.ResponseWriter, r *http.Request, target any) bool {
 
 func (a *app) create(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Title       string `json:"title"`
-		Description string `json:"description"`
-		Provider    string `json:"provider"`
+		Title       string  `json:"title"`
+		Description string  `json:"description"`
+		Provider    string  `json:"provider"`
+		Path        *string `json:"path"`
 	}
 	if !a.decode(w, r, &in) {
 		return
@@ -84,8 +87,21 @@ func (a *app) create(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	item := ticket{Title: in.Title, Description: in.Description, Status: "backlog", Provider: in.Provider}
+	if in.Path != nil {
+		if in.Provider != "codex" {
+			problem(w, 400, "Source selection requires Codex.")
+			return
+		}
+		source, err := runner.SelectSource(r.Context(), a.repo, *in.Path)
+		if err != nil {
+			problem(w, 400, "Choose a tracked, non-sensitive UTF-8 source file of up to 32 KiB.")
+			return
+		}
+		item.Edit, item.Path, item.Base, item.Blob = true, source.Path, source.Base, source.Blob
+	}
 	a.mu.Lock()
-	item := ticket{ID: ticketID(len(a.tickets)), Title: in.Title, Description: in.Description, Status: "backlog", Provider: in.Provider}
+	item.ID = ticketID(len(a.tickets))
 	err := a.save(append(a.tickets, item))
 	a.mu.Unlock()
 	if err != nil {
@@ -181,7 +197,8 @@ func (a *app) run(w http.ResponseWriter, r *http.Request) {
 
 func (a *app) accept(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Commit string `json:"commit"`
+		Commit      string `json:"commit"`
+		PatchDigest string `json:"patchDigest"`
 	}
 	i, t, ok := a.action(w, r, &in, "review")
 	if !ok {
@@ -194,7 +211,13 @@ func (a *app) accept(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
 	defer cancel()
-	if err := t.verify(ctx, a.repo, true); err != nil {
+	if t.Edit {
+		patch, err := runner.EditPatch(ctx, a.repo, t.ID, t.Path, t.Base, t.Commit, true)
+		if err != nil || in.PatchDigest != fmt.Sprintf("%x", sha256.Sum256([]byte(patch))) {
+			problem(w, 409, "The source review changed. Refresh and check the exact diff before accepting.")
+			return
+		}
+	} else if err := t.verify(ctx, a.repo, true); err != nil {
 		problem(w, http.StatusConflict, err.Error())
 		return
 	}

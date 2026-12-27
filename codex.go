@@ -44,7 +44,7 @@ type approval struct {
 	id, workspace, base string
 	expires             time.Time
 	ticket              ticket
-	preview             providers.Preview
+	model, scope        string
 }
 
 type activeRun struct {
@@ -207,6 +207,24 @@ func brief(t ticket) providers.Brief {
 	return providers.Brief{TicketID: t.ID, Title: t.Title, Description: t.Description}
 }
 
+// Resolve the committed source anew for both preview and generation. The
+// approval retains a digest, never a copy of the prompt or source.
+func (t ticket) input(ctx context.Context, repo string) (runner.Source, error) {
+	if !t.Edit {
+		base, err := runner.BriefBase(ctx, repo, t.ID)
+		return runner.Source{Base: base}, err
+	}
+	source, err := runner.SelectSource(ctx, repo, t.Path)
+	if err != nil || source.Base != t.Base || source.Blob != t.Blob {
+		return runner.Source{}, errors.New("source changed")
+	}
+	return source, nil
+}
+
+func (t ticket) editRequest(source runner.Source) providers.Edit {
+	return providers.Edit{Brief: brief(t), Path: source.Path, Base: source.Base, Blob: source.Blob, Content: source.Content}
+}
+
 func (a *app) preview(w http.ResponseWriter, r *http.Request) {
 	_, t, ok := a.action(w, r, &struct{}{}, "backlog", "failed")
 	if !ok {
@@ -222,20 +240,33 @@ func (a *app) preview(w http.ResponseWriter, r *http.Request) {
 		problem(w, 409, "The Codex executable or profile changed. Restart Workngn.")
 		return
 	}
-	base, err := runner.BriefBase(r.Context(), a.repo, t.ID)
+	source, err := t.input(r.Context(), a.repo)
 	if err != nil {
-		problem(w, 409, "Check the project and confirm that the task brief path is free.")
+		if t.Edit {
+			problem(w, 409, "The selected revision or source changed. Create a new ticket for the current file.")
+		} else {
+			problem(w, 409, "Check the project and confirm that the task brief path is free.")
+		}
 		return
 	}
-	p, err := a.codex.cli.Prepare(r.Context(), brief(t))
+	var p providers.Preview
+	if t.Edit {
+		p, err = a.codex.cli.PrepareEdit(r.Context(), t.editRequest(source))
+	} else {
+		p, err = a.codex.cli.Prepare(r.Context(), brief(t))
+	}
 	if err != nil || !p.Ready {
 		problem(w, 409, "Check Codex and your ChatGPT sign-in, then preview the ticket again.")
 		return
 	}
-	pending := &approval{id: rand.Text(), workspace: a.workspaceID, base: base, expires: time.Now().Add(5 * time.Minute), ticket: t, preview: p}
+	pending := &approval{id: rand.Text(), workspace: a.workspaceID, base: source.Base, expires: time.Now().Add(5 * time.Minute), ticket: t, scope: p.Scope, model: p.Model}
 	a.codex.pending = pending
-	writeJSON(w, 200, map[string]any{"ticketID": t.ID, "approval": pending.id, "expiresAt": pending.expires, "base": base,
-		"prompt": p.Prompt, "instructions": p.Instructions, "version": p.Version, "model": p.Model, "account": p.Account, "plan": p.Plan})
+	response := map[string]any{"ticketID": t.ID, "approval": pending.id, "expiresAt": pending.expires, "base": source.Base,
+		"prompt": p.Prompt, "instructions": p.Instructions, "version": p.Version, "model": p.Model, "account": p.Account, "plan": p.Plan}
+	if t.Edit {
+		response["source"] = source
+	}
+	writeJSON(w, 200, response)
 }
 
 type confirmation struct {
@@ -254,8 +285,8 @@ func (a *app) runCodex(w http.ResponseWriter, r *http.Request, i int, t ticket, 
 		problem(w, 409, "The Codex executable or profile changed. Restart Workngn.")
 		return
 	}
-	base, err := runner.BriefBase(r.Context(), a.repo, t.ID)
-	if err != nil || base != p.base || !time.Now().Before(p.expires) {
+	source, err := t.input(r.Context(), a.repo)
+	if err != nil || source.Base != p.base || !time.Now().Before(p.expires) {
 		problem(w, 409, "The project or approval changed. Preview the ticket again.")
 		return
 	}
@@ -268,13 +299,22 @@ func (a *app) runCodex(w http.ResponseWriter, r *http.Request, i int, t ticket, 
 		cancel()
 	}
 	a.mu.Unlock()
+	if t.Edit {
+		t.Log = "Waiting for Codex to propose a source edit."
+	}
 	if !a.replace(w, i, t) {
 		a.mu.Lock()
 		a.codex.active = nil
 		a.mu.Unlock()
 		return
 	}
-	text, err := a.codex.cli.Generate(ctx, brief(t), providers.Consent{Scope: p.preview.Scope, Approved: true})
+	var text string
+	consent := providers.Consent{Scope: p.scope, Approved: true}
+	if t.Edit {
+		text, err = a.codex.cli.GenerateEdit(ctx, t.editRequest(source), consent)
+	} else {
+		text, err = a.codex.cli.Generate(ctx, brief(t), consent)
+	}
 	a.mu.Lock()
 	a.codex.active = nil
 	stopped := ctx.Err()
@@ -290,13 +330,21 @@ func (a *app) runCodex(w http.ResponseWriter, r *http.Request, i int, t ticket, 
 		// After generation, record the text even if the browser closes during Git work.
 		saveCtx, done := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Second)
 		defer done()
-		t.Log = "Codex returned a brief but the local change could not be saved. Check Git and your usage before retrying."
+		t.Log = "Codex returned text but the local change could not be saved. Check Git and your usage before retrying."
 		if a.sameFolders() {
-			result, err := runner.RecordCodex(saveCtx, a.repo, t.ID, p.base, text)
+			var result runner.Result
+			if t.Edit {
+				result, err = runner.RecordEdit(saveCtx, a.repo, t.ID, source, text)
+			} else {
+				result, err = runner.RecordCodex(saveCtx, a.repo, t.ID, p.base, text)
+			}
 			if err == nil {
 				t.Status = "review"
-				t.Log = "Generated by Codex using " + p.preview.Model + ". " + result.Log
-				t.Base, t.Commit, t.Patch = result.Base, result.Commit, result.Patch
+				t.Log = "Generated by Codex using " + p.model + ". " + result.Log
+				t.Base, t.Commit = result.Base, result.Commit
+				if !t.Edit {
+					t.Patch = result.Patch
+				}
 			}
 		}
 	}
