@@ -8,6 +8,75 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
+// Exercise restored plans in two windows. An ordinary ticket with matching
+// metadata must never be counted as a ready or waiting subtask.
+async function readiness({ context, page, target, post, snapshot }) {
+  await post("items/WNG-5", {title:"Proofread " + "X".repeat(180), assigneeID:"A-1"});
+  await post("items", {projectID:"P-1", title:"Publish archive", assigneeID:"A-1", priority:"high"});
+  const route = hash => target.split("#")[0] + hash;
+  const editor = await context.newPage();
+  await editor.goto(route("#item/WNG-2"));
+  async function dependency(status) {
+    await editor.locator("[data-action=edit]").click();
+    await editor.locator("dialog[open] [name=status]").selectOption(status);
+    await editor.locator("dialog[open] [type=submit]").press("Enter");
+    await expect(editor.locator("dialog[open]")).toHaveCount(0);
+  }
+  async function fits(selector) {
+    assert(await page.locator(selector).evaluate(el => el.scrollWidth <= el.clientWidth));
+  }
+  await page.goto(route("#project/P-1/board"));
+  await page.reload();
+  const select = page.locator("#ticket-readiness");
+  const count = page.locator("#ticket-count");
+  const search = page.locator("#ticket-search");
+  await expect(count).toHaveText("6 of 6 tickets");
+  await fits("#view");
+  await select.selectOption("ready");
+  await expect(count).toHaveText("2 of 6 tickets");
+  await page.locator("#ticket-assignee").selectOption("A-1");
+  await page.locator("#ticket-priority").selectOption("high");
+  await page.locator("#ticket-status").selectOption("backlog");
+  await search.fill("publish");
+  await expect(count).toHaveText("1 of 6 tickets");
+  await search.press("Enter");
+  await expect(page.locator('.ticket[href="#item/WNG-3"]')).toBeFocused();
+  await page.locator('.toolbar [href="#project/P-1/list"]').press("Enter");
+  await expect(select).toHaveValue("ready");
+  await select.focus();
+  await dependency("in_progress");
+  await expect(count).toHaveText("0 of 6 tickets", {timeout: 10000});
+  await expect(select).toBeFocused();
+  await select.selectOption("waiting");
+  await expect(count).toHaveText("1 of 6 tickets");
+  await expect(search).toHaveValue("publish");
+  await expect(page.locator(".list .task-links")).toContainText("Waiting on WNG-2");
+  await page.locator(".waiting a").press("Enter");
+  await expect(page.locator(".detail-top .number")).toHaveText("WNG-2");
+  await page.goBack();
+  await expect(select).toHaveValue("waiting");
+  await page.locator("#ticket-reset").press("Enter");
+  await expect(search).toBeFocused();
+  await expect(count).toHaveText("6 of 6 tickets");
+  await fits("#view");
+  await page.locator('.toolbar [href="#project/P-1/board"]').press("Enter");
+  await expect(page.locator(".board .waiting")).toHaveCount(1);
+  await page.locator('[data-task-for="WNG-3"][href="#item/WNG-1"]').press("Enter");
+  await expect(page.locator("#plan-title")).toHaveText("Subtasks · 0 of 2 done");
+
+  await page.goto(route("#agents"));
+  const agentTask = page.locator('.agent-ticket[href="#item/WNG-3"] + .task-links');
+  await expect(agentTask).toContainText("Waiting on WNG-2");
+  await expect(page.locator(".agent-profile .task-links")).toHaveCount(2);
+  await fits("#agents-panel");
+  await agentTask.locator('[href="#item/WNG-1"]').focus();
+  await dependency("done");
+  await expect(agentTask).toContainText("Ready", {timeout: 10000});
+  await expect(agentTask.locator('[href="#item/WNG-1"]')).toBeFocused();
+  assert.equal((await snapshot()).taskResults?.length || 0, 0);
+  await editor.close();
+}
+
 async function journey(engine, width, tmp, binary, coding) {
   const browser = await engine.launch({ headless: true });
   const home = path.join(tmp, engine.name() + (coding ? "-git" : "-personal"));
@@ -53,6 +122,7 @@ async function journey(engine, width, tmp, binary, coding) {
         await expect(page.locator(".plan-task").last()).toContainText("Ready");
         await expect(page.locator(".plan")).toContainText("Who reviews?");
         assert.equal((await snapshot()).plans.length, 2);
+        if (!coding) await readiness({ context, page, target, post, snapshot });
         return;
       }
       await post("projects", {name: coding ? "Release" : "Magazine"});

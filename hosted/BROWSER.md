@@ -14,7 +14,23 @@ mux.Handle("/team/", hosteddb.TeamBrowser(api.Gate.Host, signInModule))
 
 An empty module disables sign-in. The operator supplies a reviewed JavaScript module exporting a default async function. On a sign-in click it obtains a fresh, single-use proof via the operator’s same-origin integration. The API verifier must validate identity, issuer, audience, expiry and replay protections independently. This code runs with access to the whole client. Never build it from request data, embed secrets in it or use the test verifier in a deployment.
 
-The client keeps drafts, workspace data and the CSRF value in memory. Reloading requires signing in again. The API also sets a secure HTTP-only cookie for up to one hour. Sign out before leaving a shared device. Each protected operation checks permission on the server. The active view refreshes about every four seconds and when returning to a tab. It clears the workspace if access cannot be verified. Removal cannot retract content already seen or copied.
+## Return to a session
+
+Reloading brings you back to the workspace chooser while your [browser session](HTTP.md#browser-session) is valid. No identity prompt is needed and the one-hour limit stays the same. Unsaved text is discarded. Sign in again after expiry or if an older session lacks the recovery cookie. Allow cookies for this site.
+
+Use **Check session** after an outage or when another tab changes the account. This reads the current session without replaying a save. Signing out or replacing the account in another tab clears the old view and drafts. Sign out before leaving a shared device. If sign-out could not be confirmed, check the session and try signing out again.
+
+The client keeps drafts, workspace data and the CSRF value in memory. Each protected operation checks permission on the server. The active view refreshes about every four seconds and when returning to a tab. It clears the workspace if access cannot be verified. Removal cannot retract content already seen or copied.
+
+## Request an invitation
+
+1. The owner opens **People → Manage access** and shares the workspace ID privately with the prospective teammate.
+2. The teammate signs in, opens **Workspaces → Request an invitation**, enters that workspace ID and chooses **Create request**. Send only the request code to the owner. Keep this page open to compare the reference or revoke the request.
+3. In **People**, the owner enters the code and selects **Review request**. Compare the entire confirmation reference directly with the requester through a separate trusted channel. A reference ties the request to a signed-in account. It cannot verify someone's name. If anything differs, cancel.
+4. The owner confirms the comparison, chooses **Viewer** or **Member** and selects **Confirm invitation**. Send both invitation IDs privately. Workngn sends nothing automatically.
+5. The teammate returns to **Workspaces**, enters both IDs under **Have an invitation?** and checks the workspace and role. Only **Accept invitation** joins the workspace.
+
+Requests expire after at most 15 minutes and end on sign-out. A new request replaces the previous one across all workspaces for that account. Once the owner creates an invitation, the request is spent. The invitation is separate and the owner can revoke it. If you already know the exact verified provider and recipient IDs, **Invite by identity provider** remains available.
 
 ## Choose a display name
 

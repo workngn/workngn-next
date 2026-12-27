@@ -87,11 +87,33 @@ func (a API) dispatch(w http.ResponseWriter, r *http.Request) (any, error) {
 		if !fields(in, "proof") || in["proof"] == "" {
 			return nil, errMalformed
 		}
-		cookie, csrf, err := a.Issuer.SignIn(ctx, in["proof"])
+		recovery := nonce()
+		csrf := requestProof(recovery)
+		cookie, err := a.Issuer.issue(ctx, in["proof"], csrf)
 		if err != nil {
 			return nil, err
 		}
 		http.SetCookie(w, cookie)
+		http.SetCookie(w, sessionCookie(recoveryName, recovery, cookie.MaxAge))
+		return map[string]string{"csrf": csrf}, nil
+	}
+
+	// Only this read-only bootstrap can recover the in-memory proof.
+	// The same HTTPS, exact-origin and JSON checks above always apply.
+	if r.URL.Path == "/api/session/resume" {
+		if !fields(in) {
+			return nil, errMalformed
+		}
+		marker := r.Header.Values("X-Workngn-Resume")
+		cookies, recovery := r.CookiesNamed(cookieName), r.CookiesNamed(recoveryName)
+		if len(marker) != 1 || marker[0] != "1" || len(r.Header.Values("X-Workngn-CSRF")) != 0 ||
+			len(cookies) != 1 || len(cookies[0].Value) != 43 || len(recovery) != 1 || len(recovery[0].Value) != 43 {
+			return nil, hosted.ErrDenied
+		}
+		csrf := requestProof(recovery[0].Value)
+		if err := a.Store.withSession(ctx, reference(cookies[0].Value, csrf), nil); err != nil {
+			return nil, err
+		}
 		return map[string]string{"csrf": csrf}, nil
 	}
 
@@ -106,7 +128,8 @@ func (a API) dispatch(w http.ResponseWriter, r *http.Request) (any, error) {
 		if err := a.Store.SignOut(ctx, session); err != nil {
 			return nil, err
 		}
-		http.SetCookie(w, &http.Cookie{Name: cookieName, Path: "/", MaxAge: -1, Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+		http.SetCookie(w, sessionCookie(cookieName, "", -1))
+		http.SetCookie(w, sessionCookie(recoveryName, "", -1))
 		return nil, nil
 	}
 	return a.execute(ctx, session, r.URL.Path, in)
@@ -191,6 +214,26 @@ func (a API) execute(ctx context.Context, session Session, path string, in map[s
 		}
 		id, err := a.Store.CreateWorkspace(ctx, session, in["name"])
 		return map[string]string{"workspaceID": id}, err
+	case "/api/invite-requests/create":
+		if !fields(in, "workspaceID") || !validUUID.MatchString(workspace) {
+			return nil, errMalformed
+		}
+		return a.Store.RequestInvite(ctx, session, workspace)
+	case "/api/invite-requests/read", "/api/invite-requests/revoke":
+		if !fields(in, "workspaceID", "code") || !validUUID.MatchString(workspace) || !validRequestCode(in["code"]) {
+			return nil, errMalformed
+		}
+		if path == "/api/invite-requests/read" {
+			return a.Store.ReadRequest(ctx, session, workspace, in["code"])
+		}
+		return nil, a.Store.RevokeRequest(ctx, session, workspace, in["code"])
+	case "/api/invite-requests/confirm":
+		role := hosted.Role(in["role"])
+		if !fields(in, "workspaceID", "code", "confirmation", "role") || !validUUID.MatchString(workspace) || !validRequestCode(in["code"]) || !validUUID.MatchString(in["confirmation"]) || (role != hosted.Member && role != hosted.Viewer) {
+			return nil, errMalformed
+		}
+		id, err := a.Store.ConfirmRequest(ctx, session, workspace, in["code"], in["confirmation"], role)
+		return map[string]string{"inviteID": id}, err
 	case "/api/invites/create":
 		if !fields(in, "workspaceID", "recipientIssuer", "recipientID", "role") {
 			return nil, errMalformed

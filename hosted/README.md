@@ -28,7 +28,7 @@ Neither login may own the schema, inherit the other role or bypass row security.
 
 ### Initialize or upgrade
 
-For an empty database, `Migrate` applies all twelve migrations in one transaction. It runs once during setup. Never call it at request time or against an existing schema.
+For an empty database, `Migrate` applies all thirteen migrations in one transaction. It runs once during setup. Never call it at request time or against an existing schema.
 
 1. [001](migrations/001_tickets.sql) creates the workspace and ticket tables.
 2. [002](migrations/002_runtime.sql) separates runtime and identity access and invalidates legacy sessions.
@@ -42,6 +42,7 @@ For an empty database, `Migrate` applies all twelve migrations in one transactio
 10. [010](migrations/010_ticket_activity.sql) adds triage fields, workspace-specific assignment references and ticket activity. Existing tickets start unassigned with normal priority in the backlog. No earlier history is inferred.
 11. [011](migrations/011_member_names.sql) adds voluntary names and replaces existing message author IDs with workspace-specific references.
 12. [012](migrations/012_contributions.sql) adds an author index and a lookup restricted to the current member. Allow time for indexing message history before reopening writes.
+13. [013](migrations/013_invite_requests.sql) adds temporary workspace-specific invitation requests. Exclude `hosted.invite_requests` data from recovery exports along with sessions, memberships and invitations.
 
 For an existing staging database, pause writes and take a protected backup. Check the full history in `hosted.schema_version` against the sequence above. Stop and investigate any gaps or unexpected versions. As the migration owner, apply only the remaining scripts once in numerical order, each in a transaction. Allow for locks, ticket rewrites in 008 and message updates in 011. Verify old message and linked ticket authors against the new directory. Verify the history and test access, ticket links and conflict handling before reopening writes with matching service and browser builds.
 
@@ -51,13 +52,16 @@ There are no reverse migrations. A failed transaction leaves earlier committed m
 
 ## Staging request flow
 
-1. A trusted server calls `Issuer.SignIn` with evidence validated by its configured verifier. The verifier must check issuer, signature, audience, expiry and replay protection. Only the issuer and subject pair identifies a user. The test verifier recognizes invented identities only. No real verifier, browser callback or deployment is included.
-2. The HTTPS handler sets the returned host-only, secure, HTTP-only, strict SameSite cookie. It returns the separate request value to same-origin code with caching disabled. Keep this value in memory. Never log either value or put them in URLs. The database stores a digest of the pair. Sessions last at most one hour.
-3. Call `Gate.Resolve` on every same-origin HTTPS POST, including reads. Configure the exact trusted host and require the separate value in `X-Workngn-CSRF`. The resulting reference grants nothing on its own. Store methods bind it to one transaction, resolve current server records and hold row locks across the operation. The database enforces membership and ticket scope as well as the Go checks.
+1. The trusted server’s issuer uses its configured verifier to validate sign-in evidence. The verifier must check issuer, signature, audience, expiry and replay protection. Only the issuer and subject pair identifies a user. The test verifier recognizes invented identities only. No real verifier, browser callback or deployment is included.
+2. The HTTPS handler sets separate host-only, Secure, HTTP-only, strict SameSite session and recovery cookies. It returns the separate request value to same-origin code with caching disabled. Keep this value in memory. Never log these values or put them in URLs. The database stores only a digest of the session cookie and request value. Sessions last at most one hour.
+3. Use `Gate.Resolve` on ordinary same-origin HTTPS requests, including reads and sign-out. Configure the exact trusted host and require the separate value in `X-Workngn-CSRF`. The resulting reference grants nothing on its own. Store methods bind it to one transaction, resolve current server records and hold row locks across the operation. The database enforces membership and ticket scope as well as the Go checks.
 4. `CreateWorkspace` creates a new workspace and its initial owner together. Only the display name comes from the client. Equal names produce separate tenants. Ticket keys always include the workspace. Each edit requires the version the editor read. Only the first save for that version succeeds. Reconcile uncertain commits before retrying.
-5. On sign-out, call `Store.SignOut` to invalidate the server session before clearing both browser values. If a reload loses the in-memory request value, return to verified sign-in and replace the cookie and request value together. A cookie alone cannot resume access. The abandoned pair expires at its original deadline. There is no recovery from local storage or an unverified client claim.
+5. On reload use the [browser session protocol](HTTP.md#browser-session) to verify both cookies against the existing session before asking for the current workspace list. Never extend the lifetime on resume. A session created before recovery was enabled or via the single-cookie `Issuer.SignIn` helper needs a new sign-in after reload.
+6. On sign-out call `Store.SignOut` to revoke the session before expiring both browser cookies. A failed sign-out may leave the session usable until its original deadline.
 
 ## Joining a workspace
+
+The [invitation request flow](BROWSER.md#request-an-invitation) lets an owner invite a signed-in person without exchanging sign-in subjects. The server stores a digest of the random code, its confirmation reference, workspace scope, expiry and private session and user references. A request lasts at most 15 minutes. One row per account is replaced on the next request, including expired rows. The runtime cannot list or edit this table directly. Keep request data out of diagnostics, backups and restored grants.
 
 Owners can invite an exact identity provider issuer and subject pair, including before first sign-in. A new invitation replaces the previous pending invitation for that identity in this workspace. The returned invitation ID locates the record. Acceptance requires a live session for the exact identity and the matching workspace. The invitation expires after seven days, can be revoked and works only once. The database assigns the invited role. An existing active member cannot use an invitation to change roles.
 
@@ -126,7 +130,7 @@ cd hosted
 go test -race -count=1 -v -run '^TestIndependentClusterRecovery$' .
 ```
 
-1. The test creates a private, socket-only PostgreSQL cluster. It backs up a channel, message, reply and linked ticket with `pg_dump`, excluding session, membership and invitation rows. It then removes one member, demotes another to viewer and revokes a pending invitation.
+1. The test creates a private, socket-only PostgreSQL cluster. It backs up a channel, message, reply and linked ticket with `pg_dump`, excluding session, membership, invitation and invitation request rows. It then removes one member, demotes another to viewer and revokes a pending invitation.
 2. The test shuts down and removes the source cluster. It initializes a second cluster with a different system identifier and fresh database roles, then uses `pg_restore` in a single transaction. The archive includes the schema, so this step skips `Migrate`.
 3. It checks role restrictions and verifies that old sessions fail and new sign-ins have no workspace access. An unresolved identity or a missing owner must roll back the whole roster import.
 4. The test applies a separate synthetic roster by exact issuer and subject. It verifies that the owner can edit, the viewer can only read, and the removed member and a second issuer’s user with the same subject stay locked out. The old invitation must fail. It compares the restored conversation, ticket version and source link with the originals and rejects a stale edit.
