@@ -19,7 +19,7 @@ function expectedVersion(sha, channel, version) {
     plan({ event: 'schedule', channel, sha, created }) === version
 }
 
-function compare(path, file, expected) {
+export function compare(path, file, expected) {
   const info = lstatSync(path)
   if (!info.isFile() || info.nlink !== 1) throw Error('Expected a regular, unlinked file for ' + file)
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
@@ -34,6 +34,10 @@ function compare(path, file, expected) {
 }
 
 export function verify(repo, sha, channel, version, folder) {
+  return verifyCandidate(repo, sha, channel, version, folder).report
+}
+
+export function verifyCandidate(repo, sha, channel, version, folder) {
   if (!expectedVersion(sha, channel, version)) throw Error('Unexpected channel or version for this commit')
   const dir = resolve(folder)
   if (!lstatSync(dir).isDirectory()) throw Error('Expected a candidate directory without a link')
@@ -46,13 +50,15 @@ export function verify(repo, sha, channel, version, folder) {
     const reference = join(scratch, 'reference')
     pack(repo, reference, sha, version)
     const report = ['Source-only handoff verified', version, 'Commit ' + sha]
+    let source
     for (const file of assets) {
       const expected = readFileSync(join(reference, file))
       compare(join(dir, file), file, expected)
+      if (file === 'source.tar') source = expected
       report.push(createHash('sha256').update(expected).digest('hex') + '  ' + file)
     }
     report.push('CI status, publisher identity and release approval require separate evidence.')
-    return report.join('\n')
+    return { report: report.join('\n'), source }
   } finally {
     rmSync(scratch, { recursive: true, force: true })
   }

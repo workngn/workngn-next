@@ -1,6 +1,6 @@
 // Draft only from a verified source handoff. Keep free-form Git text out of Markdown.
 import { git } from './channels.mjs'
-import { verify } from './verify.mjs'
+import { verifyCandidate } from './verify.mjs'
 
 const fullID = /^[a-f0-9]{40}$/
 const areas = [
@@ -49,25 +49,28 @@ function changes(repo, base, tip) {
     ? ['| ' + areas[i][1] + ' | ' + values.join(' | ') + ' |'] : [])
 }
 
-export function draft(repo, base, tip, channel, version, folder) {
+export function reviewNotes(repo, base, tip, channel, version, folder) {
   const commits = revisions(repo, base, tip)
-  let rows
+  let rows, source
   try {
-    verify(repo, tip, channel, version, folder)
+    source = verifyCandidate(repo, tip, channel, version, folder).source
     rows = changes(repo, base, tip)
   } catch {
     throw Error('Cannot verify the source range. Check local HEAD and run the offline candidate verifier.')
   }
   const merges = commits.filter(commit => commit.merge).length
-  return [
-    '# Workngn Next release notes — local draft', '',
-    'Source candidate `' + version + '`',
-    '', 'Reviewed baseline `' + base + '`', '',
+  const summary = [
     '## Changes since the baseline', '',
     commits.length + ' commit' + (commits.length === 1 ? '' : 's') + ' including ' +
       merges + ' merge' + (merges === 1 ? '' : 's') + '.', '',
     ...(rows.length ? ['| Area | Added | Modified | Removed |', '| --- | ---: | ---: | ---: |', ...rows]
-      : ['The two source trees are identical.']), '',
+      : ['The two source trees are identical.'])
+  ].join('\n')
+  const text = [
+    '# Workngn Next release notes — local draft', '',
+    'Source candidate `' + version + '`',
+    '', 'Reviewed baseline `' + base + '`', '',
+    summary, '',
     '## Operator review', '',
     '- Describe user-visible changes after reviewing the full diff.',
     '- Check compatibility, upgrade steps and known issues.',
@@ -75,6 +78,11 @@ export function draft(repo, base, tip, channel, version, folder) {
     '## Revision list', '',
     ...commits.map(({ id, merge }) => '- `' + id + '`' + (merge ? ' (merge)' : ''))
   ].join('\n')
+  return { text, summary, source }
+}
+
+export function draft(repo, base, tip, channel, version, folder) {
+  return reviewNotes(repo, base, tip, channel, version, folder).text
 }
 
 if (import.meta.main) {
