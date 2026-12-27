@@ -35,6 +35,7 @@ type Edit struct {
 type request struct {
 	Brief
 	edit *Edit
+	task *Task
 }
 
 type Preview struct {
@@ -162,7 +163,10 @@ var revision = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 func (s *session) preview(b request) (Preview, string, error) {
 	operation, base, developer := "workngn-brief-v1", baseInstructions, developerInstructions
 	var payload any = b.Brief
-	if e := b.edit; e != nil {
+	if b.task != nil {
+		operation, base, developer = "workngn-task-v1", taskInstructions, taskRules
+		payload = b.task
+	} else if e := b.edit; e != nil {
 		if e.Brief != b.Brief || e.Path == "" || !utf8.ValidString(e.Path) || len(e.Path) > 240 || !revision.MatchString(e.Base) || !revision.MatchString(e.Blob) || len(e.Base) != len(e.Blob) || len(e.Content) > 32<<10 || strings.TrimSpace(e.Content) == "" || !utf8.ValidString(e.Content) || strings.ContainsRune(e.Content, 0) {
 			return Preview{}, "", errConsent
 		}
@@ -178,7 +182,7 @@ func (s *session) preview(b request) (Preview, string, error) {
 		}
 		payload = e
 	}
-	if !ticketID.MatchString(b.TicketID) || strings.TrimSpace(b.Title) == "" || utf8.RuneCountInString(b.Title) > 300 || len(b.Description) > 32<<10 || !utf8.ValidString(b.Title) || !utf8.ValidString(b.Description) || strings.ContainsAny(b.Title, "\n\r\x00") || strings.ContainsRune(b.Description, 0) {
+	if b.task == nil && (!ticketID.MatchString(b.TicketID) || strings.TrimSpace(b.Title) == "" || utf8.RuneCountInString(b.Title) > 300 || len(b.Description) > 32<<10 || !utf8.ValidString(b.Title) || !utf8.ValidString(b.Description) || strings.ContainsAny(b.Title, "\n\r\x00") || strings.ContainsRune(b.Description, 0)) {
 		return Preview{}, "", errConsent
 	}
 	if err := s.account(); err != nil {

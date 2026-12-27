@@ -35,6 +35,9 @@ while read -r line;do
  fi
  answer='Brief text.'
  case "$mode" in
+  task) answer='Reminder: our meeting starts at noon.';;
+  longtask) answer=$(head -c 15001 /dev/zero | tr '\000' x);;
+  controltask) answer='unsafe\u0001text';;
   edit) answer='.ticket { min-width: 0; overflow-wrap: anywhere; }\n';;
   revision) answer='.ticket { min-width: 0; overflow-wrap: anywhere; }\n.ticket:focus-visible { outline: 2px solid currentColor; }\n';;
   hang) sleep 30;;
