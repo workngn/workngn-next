@@ -15,6 +15,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     private var personalClosed = false
     private var checkout: Checkout?
     private let pickCheckout: BackupPicker
+    private let pickSource: HandoffBridge.Picker?
     private var nextLaunch: Launch?
     private var owner: Owner?
     private var prompting = false
@@ -43,7 +44,9 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     private let pickBackupFile: BackupPicker
 
     init(home: URL, pickBackupFolder: BackupPicker? = nil, pickBackupFile: BackupPicker? = nil,
-         pickCheckout: BackupPicker? = nil, openBrowser: @escaping (URL) -> Bool) {
+         pickCheckout: BackupPicker? = nil, pickSource: HandoffBridge.Picker? = nil,
+         openBrowser: @escaping (URL) -> Bool) {
+        self.pickSource = pickSource
         self.pickCheckout = pickCheckout ?? { window, done in
             let panel = NSOpenPanel()
             panel.canChooseDirectories = true
@@ -608,7 +611,7 @@ extension App: NSWindowDelegate {
             }
             let repo = URL(fileURLWithPath: path, isDirectory: true)
             alert.messageText = "Open this trusted Git checkout?"
-            alert.informativeText = repo.path + "\n\nGit review opens in a separate offline window with this checkout’s saved history. Running a ticket creates a local branch and commits a brief with the ticket text. Your current files stay in place. Acceptance records a decision without merging or pushing. No model or personal account is connected."
+            alert.informativeText = repo.path + "\n\nGit review opens in a separate offline window with this checkout’s saved history. Running a ticket creates a local branch and commits a brief with the ticket text. Your current files stay in place. Acceptance records a decision without merging or pushing. Only this window can prepare and review one-file copies after your approval. No model or personal account is connected."
             let jobs = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 320, height: 28))
             jobs.addItems(withTitles: ["1 offline job at a time", "2 offline jobs at a time"])
             jobs.setAccessibilityLabel("Maximum offline jobs")
@@ -623,7 +626,7 @@ extension App: NSWindowDelegate {
                     self?.finishQuit()
                 }
                 self.checkout = review
-                review.start(home: self.home, repo: repo, jobs: jobs.indexOfSelectedItem == 1 ? 2 : 1)
+                review.start(home: self.home, repo: repo, picker: self.pickSource, jobs: jobs.indexOfSelectedItem == 1 ? 2 : 1)
             }
         }
     }

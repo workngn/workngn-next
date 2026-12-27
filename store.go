@@ -58,6 +58,8 @@ func describe(ctx context.Context, repo string) (project, error) {
 }
 
 type ticket struct {
+	Handoff *fileBinding `json:"handoff,omitempty"`
+
 	AgentID        string `json:"agentID,omitempty"`
 	LocalRunID     string `json:"localRunID,omitempty"`
 	RevisionOf     string `json:"revisionOf,omitempty"`
@@ -87,6 +89,8 @@ type history struct {
 }
 
 type app struct {
+	handoffKey        [32]byte
+	filePreview       *filePreview // protected by worker
 	desktop           bool
 	workspace         workspaceStore
 	receiptsOnly      bool
@@ -309,6 +313,16 @@ func (a *app) load() error {
 		if t.ID != ticketID(i) || (t.Provider != "demo" && t.Provider != "codex") {
 			return errors.New("invalid ticket in project history")
 		}
+		if t.Handoff != nil {
+			if !a.validFileTicket(*t) {
+				return errors.New("cannot verify the saved file handoff. Restore matching Git history and private data")
+			}
+			if t.Status == "running" {
+				t.Status = "interrupted"
+				changed = true
+			}
+			continue
+		}
 		if t.Edit && (t.Provider != "codex" || t.Path == "" || t.Base == "" || t.Blob == "" || t.Patch != "") || !t.Edit && (t.Path != "" || t.Blob != "") {
 			return errors.New("invalid source ticket in project history")
 		}
@@ -427,6 +441,10 @@ func (a *app) snapshot(ctx context.Context, p project, unlocked bool) any {
 	a.mu.RUnlock()
 	visible := make([]any, 0, len(tickets))
 	for _, t := range tickets {
+		if t.Handoff != nil {
+			visible = append(visible, map[string]any{"id": t.ID, "status": t.Status, "handoff": true})
+			continue
+		}
 		if t.Provider == "demo" {
 			// The publisher requires the stored active run ID to be empty on
 			// acceptance. Keep local history separate from provider run IDs.
@@ -472,13 +490,14 @@ func (a *app) snapshot(ctx context.Context, p project, unlocked bool) any {
 		available = runner.Detect()
 	}
 	return struct {
-		Desktop       bool              `json:"desktop"`
-		LocalJobLimit int               `json:"localJobLimit"`
-		ReceiptAccess string            `json:"receiptAccess"`
-		Codex         readiness         `json:"codex"`
-		WorkspaceID   string            `json:"workspaceID"`
-		Project       project           `json:"project"`
-		Providers     []runner.Provider `json:"providers"`
-		Tickets       []any             `json:"tickets"`
-	}{a.desktop, a.localJobLimit, access, status, a.workspaceID, p, available, visible}
+		DesktopHandoff bool              `json:"desktopHandoff,omitempty"`
+		Desktop        bool              `json:"desktop"`
+		LocalJobLimit  int               `json:"localJobLimit"`
+		ReceiptAccess  string            `json:"receiptAccess"`
+		Codex          readiness         `json:"codex"`
+		WorkspaceID    string            `json:"workspaceID"`
+		Project        project           `json:"project"`
+		Providers      []runner.Provider `json:"providers"`
+		Tickets        []any             `json:"tickets"`
+	}{a.desktop && a.handoffKey != [32]byte{}, a.desktop, a.localJobLimit, access, status, a.workspaceID, p, available, visible}
 }

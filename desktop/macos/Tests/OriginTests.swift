@@ -49,6 +49,17 @@ struct OriginTests {
         change["workspaceID"] = "sample"
         change["body"] = String(repeating: " ", count: 256 * 1024) + "{}"
         precondition(OwnerRequest(change) == nil)
+        func valid(_ input: String, ticket: String = "WNG-1") -> Bool {
+            HandoffRequest(["body": input, "workspaceID": "local", "ticketID": ticket]) != nil
+        }
+        precondition(valid(#"{"action":"select"}"#))
+        precondition(valid(#"{"action":"preview","path":"web/index.js"}"#))
+        precondition(!valid(#"{"action":"preview","path":"../web/index.js"}"#))
+        precondition(!valid(#"{"action":"prepare","approval":"x","approved":1}"#))
+        precondition(!valid(#"{"action":"read","path":"/api/state"}"#))
+        precondition(!valid(#"{"action":"read"}"#, ticket: "WNG-1/../../codex/check"))
+        precondition(!valid(#"{"action":"read"}"#, ticket: "WNG-1\n"))
+        precondition(!valid(#"{"action":"run"}"#))
         print("Loopback, launch pipe and owner request tests passed")
     }
 }

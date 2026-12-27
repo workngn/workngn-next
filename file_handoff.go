@@ -1,0 +1,255 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"fmt"
+	"net/http"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"time"
+
+	"github.com/workngn/workngn-next/internal/runner"
+)
+
+// Only the folder suffix and immutable scope accompany the existing Git
+// metadata on disk. Read the patch from Git, never from the editable copy.
+type fileBinding struct {
+	ID    string `json:"id"`
+	Scope string `json:"scope"`
+}
+
+type filePreview struct {
+	ticket  ticket
+	id      string
+	expires time.Time
+}
+
+type fileAction struct {
+	Action      string `json:"action"`
+	Path        string `json:"path"`
+	Approval    string `json:"approval"`
+	Approved    bool   `json:"approved"`
+	Commit      string `json:"commit"`
+	PatchDigest string `json:"patchDigest"`
+}
+
+func (t ticket) taskText() string {
+	text := t.Title + "\n"
+	if t.Description != "" {
+		text += "\n" + t.Description + "\n"
+	}
+	return text
+}
+
+func (a *app) transfer(t ticket) runner.Handoff {
+	return runner.Handoff{Repo: a.repo, TicketID: t.ID, Path: t.Path, ExpectedScope: t.Handoff.Scope,
+		Dir: filepath.Join(a.root.Name(), "handoff-"+t.ID+"-"+t.Handoff.ID)}
+}
+
+var folderSuffix = regexp.MustCompile(`^[A-Z2-7]{26}$`)
+
+func (a *app) validFileTicket(t ticket) bool {
+	if t.Provider != "demo" || t.Edit || t.RunID != "" || t.LocalRunID != "" || t.AgentID != "" || t.Patch != "" || t.Log != "" ||
+		!folderSuffix.MatchString(t.Handoff.ID) || t.Handoff.Scope == "" {
+		return false
+	}
+	h := a.transfer(t)
+	if h.TicketScope(t.Base, t.Blob, t.taskText()) != t.Handoff.Scope {
+		return false
+	}
+	switch t.Status {
+	case "prepared":
+		return t.Commit == ""
+	case "running", "interrupted", "cancelled":
+		if t.Commit == "" {
+			return true
+		}
+	case "review", "accepted":
+	default:
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_, err := h.TicketPatch(ctx, t.Base, t.Commit)
+	return err == nil
+}
+
+func (a *app) fileHandoff(w http.ResponseWriter, r *http.Request) {
+	keys := r.Header.Values("X-Workngn-Handoff")
+	if len(keys) != 1 || len(keys[0]) != 64 {
+		problem(w, 403, "Use the Mac checkout window.")
+		return
+	}
+	digest := sha256.Sum256([]byte(keys[0]))
+	if subtle.ConstantTimeCompare(a.handoffKey[:], digest[:]) != 1 {
+		problem(w, 403, "Use the Mac checkout window.")
+		return
+	}
+	var in fileAction
+	if !a.decode(w, r, &in) {
+		return
+	}
+	if !a.worker.TryLock() {
+		problem(w, 409, "Wait for the other Git operation to finish, then try again.")
+		return
+	}
+	defer a.worker.Unlock()
+	a.mu.RLock()
+	i := slices.IndexFunc(a.tickets, func(t ticket) bool { return t.ID == r.PathValue("id") })
+	var t ticket
+	if i >= 0 && !a.codex.stopping {
+		t = a.tickets[i]
+	}
+	a.mu.RUnlock()
+	if t.Provider != "demo" || t.Edit {
+		problem(w, 409, "Select a built-in ticket that has never run.")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
+	defer cancel()
+	if in.Action == "preview" || in.Action == "prepare" {
+		if t.Status != "backlog" || t.Handoff != nil {
+			problem(w, 409, "This ticket has already started. Create a new ticket.")
+			return
+		}
+		a.prepareFile(ctx, w, i, t, in)
+		return
+	}
+	if t.Handoff == nil {
+		problem(w, 409, "Prepare a file handoff first.")
+		return
+	}
+	h := a.transfer(t)
+	if in.Action == "read" {
+		a.showFile(ctx, w, t)
+		return
+	}
+	if t.Status != "prepared" && t.Status != "review" {
+		problem(w, 409, "This handoff is closed. Check its folder before starting a new ticket.")
+		return
+	}
+	switch in.Action {
+	case "cancel":
+		if !in.Approved {
+			problem(w, 409, "Confirm cancellation first.")
+			return
+		}
+		t.Status = "cancelled"
+	case "review":
+		if !a.reserveFile(w, i, t) {
+			return
+		}
+		result, err := h.Review(ctx)
+		if err != nil {
+			if a.replace(w, i, t) {
+				problem(w, 409, "Check the original checkout, task and file. Edit only the selected file and review again.")
+			}
+			return
+		}
+		t.Status, t.Commit = "review", result.Commit
+	case "accept":
+		if !in.Approved || t.Status != "review" || in.Commit != t.Commit {
+			problem(w, 409, "Confirm the latest reviewed commit.")
+			return
+		}
+		patch, err := h.TicketPatch(ctx, t.Base, t.Commit)
+		if err != nil || patchHash(patch) != in.PatchDigest {
+			problem(w, 409, "Review the exact diff again.")
+			return
+		}
+		if !a.reserveFile(w, i, t) {
+			return
+		}
+		if err := h.Accept(ctx, t.Commit); err != nil {
+			if a.replace(w, i, t) {
+				problem(w, 409, "The checkout, branch or handoff changed. Review again before accepting.")
+			}
+			return
+		}
+		t.Status = "accepted"
+	default:
+		problem(w, 400, "Unknown handoff action.")
+		return
+	}
+	if a.replace(w, i, t) {
+		a.showFile(ctx, w, t)
+	}
+}
+
+// Save an interruption marker before touching the private copy or Git.
+// A process exit cannot convert an unfinished write into an acceptance.
+func (a *app) reserveFile(w http.ResponseWriter, i int, t ticket) bool {
+	t.Status = "running"
+	return a.replace(w, i, t)
+}
+
+func (a *app) prepareFile(ctx context.Context, w http.ResponseWriter, i int, t ticket, in fileAction) {
+	p := a.filePreview
+	a.filePreview = nil
+	if in.Action == "preview" {
+		s, err := runner.SelectSource(ctx, a.repo, in.Path)
+		if err != nil {
+			problem(w, 400, "Choose a supported non-sensitive committed source file up to 32 KiB.")
+			return
+		}
+		t.Path, t.Base, t.Blob = s.Path, s.Base, s.Blob
+		t.Handoff = &fileBinding{ID: rand.Text()}
+		h := a.transfer(t)
+		t.Handoff.Scope = h.TicketScope(t.Base, t.Blob, t.taskText())
+		if t.Handoff.Scope == "" {
+			problem(w, 400, "Use a non-sensitive task of up to 32 KiB.")
+			return
+		}
+		t.Status = "preview"
+		p = &filePreview{t, rand.Text(), time.Now().Add(5 * time.Minute)}
+		a.filePreview = p
+		out := a.fileDetails(t)
+		out["content"], out["approval"], out["expiresAt"] = s.Content, p.id, p.expires.UTC().Format(time.RFC3339Nano)
+		writeJSON(w, 200, out)
+		return
+	}
+	if p == nil || !in.Approved || p.id != in.Approval || p.ticket.ID != t.ID || p.ticket.taskText() != t.taskText() || !time.Now().Before(p.expires) {
+		problem(w, 409, "Preview the file and destination again.")
+		return
+	}
+	t = p.ticket
+	h := a.transfer(t)
+	if !a.reserveFile(w, i, t) {
+		return
+	}
+	if err := h.Prepare(ctx, t.taskText()); err != nil {
+		t.Status = "interrupted"
+		if a.replace(w, i, t) {
+			problem(w, 409, "Preparation stopped. Inspect any partial folder and use a new ticket.")
+		}
+		return
+	}
+	t.Status = "prepared"
+	if a.replace(w, i, t) {
+		a.showFile(ctx, w, t)
+	}
+}
+
+func (a *app) fileDetails(t ticket) map[string]string {
+	return map[string]string{"workspaceID": a.workspaceID, "ticketID": t.ID, "status": t.Status, "title": t.Title,
+		"task": t.taskText(), "path": t.Path, "base": t.Base, "blob": t.Blob, "dir": a.transfer(t).Dir}
+}
+
+func patchHash(patch string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(patch))) }
+
+func (a *app) showFile(ctx context.Context, w http.ResponseWriter, t ticket) {
+	out := a.fileDetails(t)
+	if t.Status == "review" || t.Status == "accepted" {
+		patch, err := a.transfer(t).TicketPatch(ctx, t.Base, t.Commit)
+		if err != nil {
+			problem(w, 409, "The saved Git review could not be verified.")
+			return
+		}
+		out["commit"], out["patch"], out["patchDigest"] = t.Commit, patch, patchHash(patch)
+	}
+	writeJSON(w, 200, out)
+}

@@ -1,0 +1,205 @@
+import Cocoa
+import WebKit
+
+struct HandoffRequest {
+    let workspaceID: String
+    let ticketID: String
+    let action: String
+    let fields: [String: Any]
+
+    static func supported(_ path: String) -> Bool {
+        let pattern = #"\A([a-zA-Z][a-zA-Z0-9_-]*/)*[a-zA-Z][a-zA-Z0-9_-]*(\.[a-zA-Z0-9_-]+)*\.(go|js|ts|tsx|css)\z"#
+        return path.utf8.count <= 240 && path.range(of: pattern, options: .regularExpression) != nil
+    }
+
+    init?(_ value: Any) {
+        guard let message = value as? [String: Any], message.count == 3,
+              let id = message["workspaceID"] as? String, !id.isEmpty, id.utf8.count <= 128,
+              let ticket = message["ticketID"] as? String, ticket.utf8.count <= 32,
+              ticket.range(of: #"\AWNG-[1-9][0-9]*\z"#, options: .regularExpression) != nil,
+              let text = message["body"] as? String, text.utf8.count <= 2048,
+              let fields = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
+              let action = fields["action"] as? String else { return nil }
+        let consent = fields["approved"] as? NSNumber
+        let approved = consent.map { CFGetTypeID($0) == CFBooleanGetTypeID() && $0.boolValue } ?? false
+        switch action {
+        case "select", "read", "review": guard fields.count == 1 else { return nil }
+        case "preview":
+            guard fields.count == 2, let path = fields["path"] as? String, Self.supported(path) else { return nil }
+        case "prepare":
+            guard fields.count == 3, approved, let approval = fields["approval"] as? String, !approval.isEmpty else { return nil }
+        case "accept":
+            guard fields.count == 4, approved, let commit = fields["commit"] as? String,
+                  let digest = fields["patchDigest"] as? String,
+                  commit.range(of: #"\A[a-f0-9]{40}([a-f0-9]{24})?\z"#, options: .regularExpression) != nil,
+                  digest.range(of: #"\A[a-f0-9]{64}\z"#, options: .regularExpression) != nil else { return nil }
+        case "cancel": guard fields.count == 2, approved else { return nil }
+        default: return nil
+        }
+        workspaceID = id
+        ticketID = ticket
+        self.fields = fields
+        self.action = action
+    }
+}
+
+// This bridge belongs to one checkout window. The page never chooses a URL,
+// header, source location outside the picker, or destination directory.
+@MainActor
+final class HandoffBridge: NSObject, WKScriptMessageHandlerWithReply {
+    typealias Picker = (NSWindow, URL) async -> URL?
+    private let owner: Owner
+    private let repo: URL
+    private let picker: Picker
+    private weak var window: NSWindow?
+    private var selected: (ticket: String, path: String)?
+    private var latest: [String: String] = [:]
+    private var busy = false
+    var origin: Origin?
+    private enum Failure: Error { case unavailable }
+
+    init(owner: Owner, window: NSWindow, repo: URL, picker: Picker?) {
+        self.owner = owner
+        self.window = window
+        self.repo = repo
+        self.picker = picker ?? { window, repo in
+            let panel = NSOpenPanel()
+            panel.directoryURL = repo
+            panel.canChooseDirectories = false
+            panel.resolvesAliases = false
+            panel.prompt = "Preview Committed File"
+            panel.message = "Choose one tracked Go, JavaScript, TypeScript or CSS file in this checkout. The preview uses the committed version, excluding unsaved and staged edits."
+            return await panel.beginSheetModal(for: window) == .OK ? panel.url : nil
+        }
+    }
+
+    func invalidate() {
+        origin = nil
+        latest = [:]
+        selected = nil
+        owner.invalidate()
+    }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
+                               replyHandler: @escaping (Any?, String?) -> Void) {
+        let source = message.frameInfo.securityOrigin
+        guard !busy, let origin, let window, window.attachedSheet == nil,
+              let web = message.webView, web === window.contentView, origin.permits(web.url),
+              message.name == "workngnHandoff", message.frameInfo.isMainFrame,
+              source.protocol == "http", source.host == "127.0.0.1", source.port == origin.url.port,
+              let request = HandoffRequest(message.body) else {
+            replyHandler(nil, "Open the ticket in the Git review window.")
+            return
+        }
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                let result = try await perform(request, window, origin, web)
+                guard self.origin != nil, web === window.contentView, origin.permits(web.url) else {
+                    throw Failure.unavailable
+                }
+                replyHandler(result, nil)
+            } catch {
+                replyHandler(nil, "Couldn’t verify the handoff. Reopen the ticket before trying again.")
+            }
+        }
+    }
+
+    private func perform(_ request: HandoffRequest, _ window: NSWindow, _ origin: Origin,
+                         _ web: WKWebView) async throws -> [String: Any] {
+        let cancelled: [String: Any] = ["status": 409, "body": #"{"cancelled":true,"error":"Cancelled."}"#]
+        let ticket = request.ticketID
+        if request.action == "select" {
+            selected = nil
+            latest = [:]
+            guard let file = await picker(window, repo) else { return cancelled }
+            let prefix = repo.path + "/"
+            let path = String(file.path.dropFirst(prefix.count))
+            guard file.isFileURL, (file.host ?? "").isEmpty, file.path.hasPrefix(prefix),
+                  HandoffRequest.supported(path) else {
+                return ["status": 400, "body": #"{"error":"Choose one supported source file inside this checkout."}"#]
+            }
+            selected = (ticket, path)
+            let data = try JSONSerialization.data(withJSONObject: ["path": path])
+            return ["status": 200, "body": String(decoding: data, as: UTF8.self)]
+        }
+        if request.action == "preview" {
+            guard let pick = selected, pick.ticket == ticket, pick.path == request.fields["path"] as? String else {
+                throw Failure.unavailable
+            }
+            selected = nil
+        } else if request.action != "read" {
+            guard latest["ticketID"] == ticket, latest["workspaceID"] == request.workspaceID else {
+                throw Failure.unavailable
+            }
+            guard try await confirm(request, window) else { return cancelled }
+        }
+        guard self.origin != nil, web === window.contentView, origin.permits(web.url) else { throw Failure.unavailable }
+        latest = [:]
+        let result = try await owner.perform(request, at: origin)
+        if result["status"] as? Int == 200 {
+            guard let text = result["body"] as? String,
+                  let values = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
+                  values["workspaceID"] as? String == request.workspaceID, values["ticketID"] as? String == ticket else {
+                throw Failure.unavailable
+            }
+            latest = values.compactMapValues { $0 as? String }
+        }
+        return result
+    }
+
+    private func confirm(_ request: HandoffRequest, _ window: NSWindow) async throws -> Bool {
+        guard let path = latest["path"], let dir = latest["dir"], let base = latest["base"],
+              let status = latest["status"] else { throw Failure.unavailable }
+        let alert = NSAlert()
+        let button: String
+        var details = "Checkout  \(repo.path)\nTicket  \(request.ticketID)\nBase  \(base)\nFile  \(path)\nFolder  \(dir)/files"
+        switch request.action {
+        case "prepare":
+            guard status == "preview", let task = latest["task"], let source = latest["content"],
+                  let approval = latest["approval"], approval == request.fields["approval"] as? String else {
+                throw Failure.unavailable
+            }
+            alert.messageText = "Prepare a local copy for \(request.ticketID)?"
+            alert.informativeText = "Check the full task and committed file below. The folder is private and unencrypted. No tool is launched. Another tool may send data or incur charges if you use it."
+            details += "\n\nTask\n\(task)\n\nCommitted file\n\(source)"
+            button = "Prepare Copy"
+        case "review":
+            guard status == "prepared" || status == "review" else { throw Failure.unavailable }
+            alert.messageText = "Review the edited copy?"
+            alert.informativeText = "Import the change as a local Git commit on a separate branch. Your working files stay in place."
+            button = "Review Changes"
+        case "accept":
+            guard status == "review", let patch = latest["patch"], !patch.isEmpty,
+                  let commit = latest["commit"], commit == request.fields["commit"] as? String,
+                  let digest = latest["patchDigest"], digest == request.fields["patchDigest"] as? String else {
+                throw Failure.unavailable
+            }
+            alert.messageText = "Accept this exact commit?"
+            alert.informativeText = "Review the full diff below. This records a local decision. Nothing is merged or pushed."
+            details += "\nCommit  \(commit)\n\n\(patch)"
+            button = "Accept Commit"
+        case "cancel":
+            alert.messageText = "Cancel this handoff?"
+            alert.informativeText = "The ticket keeps the decision. Existing files and Git branches stay on this Mac."
+            button = "Cancel Handoff"
+        default: throw Failure.unavailable
+        }
+        let box = NSScrollView(frame: NSRect(x: 0, y: 0, width: 490, height: 250))
+        box.hasVerticalScroller = true
+        let text = NSTextView(frame: box.contentView.bounds)
+        text.isEditable = false
+        text.isRichText = false
+        text.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        text.isVerticallyResizable = true
+        text.autoresizingMask = [.width]
+        text.textContainer?.widthTracksTextView = true
+        text.string = details
+        box.documentView = text
+        alert.accessoryView = box
+        alert.addButton(withTitle: "Go Back")
+        alert.addButton(withTitle: button)
+        return await alert.beginSheetModal(for: window) == .alertSecondButtonReturn
+    }
+}

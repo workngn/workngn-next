@@ -39,13 +39,16 @@ private final class LocalOnly: NSObject, URLSessionTaskDelegate {
 
 @MainActor
 final class Owner {
+    enum Scope { case personal, handoff }
+    private let scope: Scope
     private let process: Process
     private let session: URLSession
     private var key: String
     private var workspaceID: String?
     private enum Failure: Error { case unavailable }
 
-    init(process: Process, input: FileHandle) throws {
+    init(process: Process, input: FileHandle, scope: Scope = .personal) throws {
+        self.scope = scope
         var bytes = [UInt8](repeating: 0, count: 32)
         guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess,
               fcntl(input.fileDescriptor, F_SETNOSIGPIPE, 1) == 0 else { throw Failure.unavailable }
@@ -67,6 +70,17 @@ final class Owner {
     }
 
     func perform(_ operation: OwnerRequest, at origin: Origin) async throws -> [String: Any] {
+        guard scope == .personal else { throw Failure.unavailable }
+        return try await send(operation.path, operation.workspaceID, operation.body, origin)
+    }
+
+    func perform(_ operation: HandoffRequest, at origin: Origin) async throws -> [String: Any] {
+        guard scope == .handoff, operation.action != "select" else { throw Failure.unavailable }
+        let body = try JSONSerialization.data(withJSONObject: operation.fields)
+        return try await send("/api/tickets/" + operation.ticketID + "/handoff", operation.workspaceID, body, origin)
+    }
+
+    private func send(_ path: String, _ expected: String, _ payload: Data?, _ origin: Origin) async throws -> [String: Any] {
         guard !key.isEmpty, process.isRunning else { throw Failure.unavailable }
         let root = origin.url.absoluteString
         let probe = URL(string: root + "api/workspace?changes")!
@@ -76,20 +90,20 @@ final class Owner {
               let fields = try JSONSerialization.jsonObject(with: identity) as? [String: Any],
               let id = fields["workspaceID"] as? String, !id.isEmpty,
               workspaceID == nil || workspaceID == id,
-              operation.workspaceID.isEmpty || operation.workspaceID == id else { throw Failure.unavailable }
+              expected.isEmpty || expected == id else { throw Failure.unavailable }
         workspaceID = id
 
-        let url = URL(string: root + operation.path.dropFirst())!
+        let url = URL(string: root + path.dropFirst())!
         var request = URLRequest(url: url)
         request.timeoutInterval = 130
-        if let body = operation.body {
+        if let body = payload {
             request.httpMethod = "POST"
             request.httpBody = body
             request.setValue(String(root.dropLast()), forHTTPHeaderField: "Origin")
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.setValue(id, forHTTPHeaderField: "X-Workspace-ID")
         }
-        request.setValue(key, forHTTPHeaderField: "X-Workngn-Owner")
+        request.setValue(key, forHTTPHeaderField: scope == .personal ? "X-Workngn-Owner" : "X-Workngn-Handoff")
         let (data, response) = try await session.data(for: request)
         guard !key.isEmpty, process.isRunning, let http = response as? HTTPURLResponse,
               http.url == url, http.mimeType == "application/json",

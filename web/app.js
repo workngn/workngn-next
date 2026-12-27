@@ -3,7 +3,7 @@
 const $ = selector => document.querySelector(selector);
 const form = $("#create");
 const dialog = $('dialog[aria-labelledby="confirm-title"]');
-const statuses = { backlog: "Backlog", running: "Running", review: "Needs review", accepted: "Accepted", failed: "Failed" };
+const statuses = { backlog: "Backlog", running: "Running", review: "Needs review", accepted: "Accepted", failed: "Failed", prepared: "Prepared", interrupted: "Interrupted", cancelled: "Cancelled" };
 let tickets = [];
 let filter = "all";
 let busy = false;
@@ -292,6 +292,7 @@ function element(tag, className, ...children) {
 }
 
 function visibleTicket(t) {
+  if (t.handoff) return { id: t.id, status: t.status, handoff: true, title: "Manual file handoff", description: "" };
   if (receiptAccess !== "unlocked") {
     delete t.receipt;
     delete t.receiptInvalid;
@@ -519,6 +520,11 @@ function localRunner(ticket, path) {
 
 function renderTicket(t) {
   const article = $("#ticket");
+  if (t.handoff) {
+    article.replaceChildren(element("div", "ticket-meta", element("code", "", t.id), badge(t)),
+      element("h1", "", t.title), filePanel(t));
+    return;
+  }
   if (t.edit && !codex.unlocked) {
     article.replaceChildren(element("div", "ticket-meta", element("code", "", t.id), badge(t)),
       element("h1", "", "Locked edit"), element("p", "explain", accountStatus()));
@@ -551,6 +557,7 @@ function renderTicket(t) {
     article.append(codexActions(t));
   } else if (t.provider === "demo") {
     article.append(localRunner(t, path));
+    if (fileBridge && !restarted && t.status === "backlog" && !jobs.starting.has(t.id)) article.append(filePanel(t));
   }
   if (t.log) {
     const hashes = t.commit ? "\n\nBase    " + t.base + "\nCommit  " + t.commit : "";
@@ -572,6 +579,7 @@ function render(watching = false) {
         jobs.stopping.has(ticket.runID), tickets.some(t => t.status === "running")]]);
   if (watching && ticket === shownTicket && shownControls === controls) return;
   const sameRun = ticket && ticket.id === shownTicket?.id && ticket.runID === shownTicket?.runID;
+  clearTimeout(previewTimeout);
   shownTicket = ticket;
   shownControls = controls;
   if (!ticket) $("#ticket").replaceChildren();
@@ -637,6 +645,7 @@ async function request(url, data, watching = false, code) {
     const prior = selected();
     jobs.configure(state.localJobLimit);
     desktopGit = state.desktop === true;
+    fileBridge = desktopGit && state.desktopHandoff === true && window.webkit?.messageHandlers?.workngnHandoff;
     receiptAccess = state.receiptAccess;
     codex = state.codex || {};
     updateAccount();

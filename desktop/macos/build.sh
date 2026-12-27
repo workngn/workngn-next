@@ -22,7 +22,7 @@ cp Info.plist "$contents/"
     CGO_ENABLED=0 GOPROXY=off GOTOOLCHAIN=local go build -trimpath -buildvcs=false -o "$contents/Helpers/workngn" .
 )
 xcrun swiftc -target "$(uname -m)-apple-macosx13.0" -O -swift-version 5 \
-    App.swift Backup.swift Checkout.swift Origin.swift Owner.swift Launcher.swift -o "$contents/MacOS/Workngn"
+    App.swift Backup.swift Checkout.swift Origin.swift Owner.swift Handoff.swift Launcher.swift -o "$contents/MacOS/Workngn"
 codesign --force --sign - "$contents/Helpers/workngn"
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"

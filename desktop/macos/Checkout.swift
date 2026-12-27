@@ -12,6 +12,7 @@ final class Checkout: NSObject, NSWindowDelegate, WKNavigationDelegate {
     private let control = Pipe()
     private let finished: () -> Void
     private var origin: Origin?
+    private var handoff: HandoffBridge?
     private var stopped = false
     private(set) var closing = false
 
@@ -24,12 +25,12 @@ final class Checkout: NSObject, NSWindowDelegate, WKNavigationDelegate {
         window.center()
     }
 
-    func start(home: URL, repo: URL, jobs: Int) {
+    func start(home: URL, repo: URL, picker: HandoffBridge.Picker?, jobs: Int) {
         window.title = "Git Review — " + repo.lastPathComponent
         message("Opening Git review…")
         show()
         process.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/workngn")
-        process.arguments = ["-desktop", "-listen", "127.0.0.1:0", "-repo", repo.path, "-local-jobs", String(jobs)]
+        process.arguments = ["-desktop", "-desktop-handoff", "-listen", "127.0.0.1:0", "-repo", repo.path, "-local-jobs", String(jobs)]
         process.environment = ["HOME": home.path, "PATH": "/usr/bin:/bin"]
         process.currentDirectoryURL = Bundle.main.bundleURL
         let output = Pipe()
@@ -46,6 +47,13 @@ final class Checkout: NSObject, NSWindowDelegate, WKNavigationDelegate {
         }
         do { try process.run() } catch {
             fail("The local helper could not start. Check the app bundle.")
+            return
+        }
+        do {
+            let owner = try Owner(process: process, input: control.fileHandleForWriting, scope: .handoff)
+            handoff = HandoffBridge(owner: owner, window: window, repo: repo, picker: picker)
+        } catch {
+            fail("Couldn’t open a private connection. Close this window and reopen the checkout.")
             return
         }
         DispatchQueue.global().async { [self] in
@@ -77,6 +85,10 @@ final class Checkout: NSObject, NSWindowDelegate, WKNavigationDelegate {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+        if let handoff {
+            handoff.origin = origin
+            configuration.userContentController.addScriptMessageHandler(handoff, contentWorld: .page, name: "workngnHandoff")
+        }
         let web = WKWebView(frame: window.contentView!.bounds, configuration: configuration)
         web.navigationDelegate = self
         window.contentView = web
@@ -110,6 +122,8 @@ final class Checkout: NSObject, NSWindowDelegate, WKNavigationDelegate {
     private func stop() {
         guard !stopped else { return }
         stopped = true
+        handoff?.invalidate()
+        handoff = nil
         origin = nil
         if let web = window.contentView as? WKWebView {
             web.navigationDelegate = nil

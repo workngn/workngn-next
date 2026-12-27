@@ -29,12 +29,17 @@ type nativeHelper struct {
 
 func startNative(t *testing.T, binary, data string, cli providers.Codex, owner string, login bool) *nativeHelper {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	t.Cleanup(cancel)
 	args := []string{"-desktop", "-listen", "127.0.0.1:0", "-data", data, "-codex-bin", cli.Binary, "-codex-home", cli.Home}
 	if login {
 		args = append(args, "-codex-login")
 	}
+	return startPrivateHelper(t, binary, owner, args...)
+}
+
+func startPrivateHelper(t *testing.T, binary, owner string, args ...string) *nativeHelper {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	t.Cleanup(cancel)
 	cmd := exec.CommandContext(ctx, binary, args...)
 	cmd.Dir = t.TempDir()
 	cmd.Env = []string{"HOME=" + cmd.Dir, "PATH=/usr/bin:/bin"}
