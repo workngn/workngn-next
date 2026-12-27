@@ -210,3 +210,14 @@ aside { overflow-y: auto }
   .top #head, .top .project > .icon { display: none }
   .top .project { padding-inline: 10px }
 }
+
+.filters { flex-wrap: wrap; gap: 2px }
+.filters button { padding-inline: 8px }
+.job-count, .job-label { font-size: 13px; color: var(--muted); display: block; margin-top: 8px }
+.job-details { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 14px; padding: 14px 16px; border-radius: 10px; background: #f6f7f9; font-size: 13px }
+.job-details dt { font-weight: 550 }
+.job-details dd { margin: 0; overflow-wrap: anywhere }
+.local-runner { margin-top: 18px }
+.local-runner .runner { overflow-wrap: anywhere }
+.local-runner .explain { margin-top: 10px }
+.ticket-meta { flex-wrap: wrap }

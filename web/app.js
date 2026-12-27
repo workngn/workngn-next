@@ -37,8 +37,10 @@ const filePath = $("#file-path");
 let projectHead;
 let codex = {};
 let receiptAccess = "off";
+const jobs = new LocalJobs();
 let pendingRun;
 let watch;
+let shownTicket, shownControls;
 let navigation = 0;
 let revision = 0;
 
@@ -88,7 +90,7 @@ function codexActions(t) {
       return section;
     }
   }
-  if (pendingRun || tickets.some(ticket => ticket.status === "running")) {
+  if (pendingRun || jobs.starting.size || tickets.some(ticket => ticket.status === "running")) {
     section.append(element("p", "explain", "Wait for the current run to finish before previewing this ticket."));
   } else if (codex.ready && codex.unlocked) {
     section.append(element("p", "explain", t.edit ?
@@ -186,9 +188,34 @@ async function runCodex(id, approval) {
   }
 }
 
+async function localAction(ticket, stop = false) {
+  if (busy || restarted || ticket !== selected()) return;
+  if (stop ? !jobs.canStop(ticket) : pendingRun || !jobs.canStart(ticket, tickets)) return;
+  const pending = stop ? jobs.stopping : jobs.starting;
+  const key = stop ? ticket.runID : ticket.id;
+  pending.add(key);
+  $("#error").hidden = true;
+  render();
+  $("main").focus({ preventScroll: true });
+  observeRun();
+  try {
+    // Never attach an owner credential to a built-in job. Concurrent replies
+    // can arrive in either order, so read a fresh snapshot after each one.
+    await api("/api/tickets/" + ticket.id + (stop ? "/cancel" : "/run"), stop ? { runID: key } : {}, null);
+  } catch (error) {
+    if (!restarted) {
+      $("#error").textContent = ticket.id + " · " + error.message;
+      $("#error").hidden = false;
+    }
+  } finally {
+    pending.delete(key);
+    observeRun(true);
+  }
+}
+
 function observeRun(final = false) {
   clearTimeout(watch);
-  if (restarted || (!final && !pendingRun && !tickets.some(t => t.status === "running"))) return;
+  if (restarted || (!final && !pendingRun && !jobs.starting.size && !jobs.stopping.size && !tickets.some(t => t.status === "running"))) return;
   watch = setTimeout(() => {
     if (busy || consent.open || dialog.open || revise.open) observeRun(final);
     else request("/api/state", undefined, true);
@@ -323,6 +350,8 @@ function renderQueue() {
   const matches = tickets.filter(t => (filter === "all" || t.status === filter)
     && (t.id + " " + t.title + " " + t.description).toLowerCase().includes(query));
   $("#count").textContent = tickets.length;
+  const summary = "Offline jobs · " + jobs.count(tickets) + " of " + jobs.limit + " active";
+  if ($("#job-count").textContent !== summary) $("#job-count").textContent = summary;
   for (const button of document.querySelectorAll("[data-filter]")) {
     button.setAttribute("aria-pressed", button.dataset.filter === filter);
   }
@@ -330,6 +359,9 @@ function renderQueue() {
   const items = matches.map(t => {
     const link = element("a", "item", element("div", "row", element("code", "", t.id), badge(t)),
       element("strong", "", t.title));
+    if (t.provider === "demo" && t.agentID && t.status === "running") {
+      link.append(element("span", "job-label", t.agentID + " · Offline"));
+    }
     link.href = "#" + t.id;
     if (t === current) link.setAttribute("aria-current", "page");
     return link;
@@ -339,7 +371,13 @@ function renderQueue() {
       element("strong", "", tickets.length ? "No matching tickets" : "No tickets yet"),
       element("p", "", tickets.length ? "Try another search or filter." : "Create a ticket to see it here.")));
   }
-  $("#queue").replaceChildren(...items);
+  const queue = $("#queue");
+  if (queue.children.length === items.length && items.every((item,i) => item.isEqualNode(queue.children[i]))) return;
+  const top = queue.scrollTop;
+  const focus = queue.contains(document.activeElement) && document.activeElement.hash;
+  queue.replaceChildren(...items);
+  if (focus) (items.find(item => item.hash === focus) || $("#queue-title")).focus({ preventScroll: true });
+  queue.scrollTop = top;
 }
 
 function action(label, onClick) {
@@ -450,6 +488,30 @@ function review(ticket, path) {
   return section;
 }
 
+function localRunner(ticket, path) {
+  const section = element("section", "local-runner");
+  const running = ticket.status === "running";
+  const status = jobs.count(tickets) + " of " + jobs.limit + (jobs.limit === 1 ? " offline job active" : " offline jobs active");
+  section.append(element("div", "runner", $(".terminal").cloneNode(true),
+    element("div", "", element("strong", "", "Local brief writer · " + status),
+      element("p", "", "Writes " + path + " on a separate local Git branch. No AI provider or charge."))));
+  if (jobs.limit === 1) {
+    section.append(element("p", "explain", "To allow two built-in jobs, restart the Git review server with ",
+      element("code", "", "-local-jobs 2"), ". Codex stays limited to one request."));
+  }
+  if (running) {
+    if (jobs.canStop(ticket)) section.append(action("Stop this job", () => localAction(ticket, true)));
+    else section.append(element("p", "explain", jobs.stopping.has(ticket.runID) ? "Stopping this job…" : "Checking job status…"));
+  } else if (jobs.starting.has(ticket.id)) {
+    section.append(element("p", "explain", "Starting this job…"));
+  } else if (!pendingRun && jobs.canStart(ticket, tickets)) {
+    section.append(action(ticket.status === "failed" ? "Retry demo" : "Run demo", () => localAction(ticket)));
+  } else {
+    section.append(element("p", "explain", "Wait for a job to finish. Nothing is queued."));
+  }
+  return section;
+}
+
 function renderTicket(t) {
   const article = $("#ticket");
   if (t.edit && !codex.unlocked) {
@@ -459,7 +521,13 @@ function renderTicket(t) {
   }
   const path = t.edit ? t.path : "docs/tasks/" + t.id + ".md";
   article.replaceChildren(element("div", "ticket-meta", element("code", "", t.id), badge(t),
-    element("span", "demo", t.provider === "codex" ? "Codex" : "Demo")), element("h1", "", t.title));
+    element("span", "demo", t.provider === "codex" ? "Codex" : "Offline demo")), element("h1", "", t.title));
+  if (t.provider === "demo" && t.agentID && t.runID && t.base) {
+    article.append(element("dl", "job-details",
+      element("dt", "", "Local agent"), element("dd", "", t.agentID),
+      element("dt", "", "Run ID"), element("dd", "", element("code", "", t.runID)),
+      element("dt", "", "Git base"), element("dd", "", element("code", "", t.base))));
+  }
   if (t.description) article.append(element("p", "description", t.description));
   if (t.revisionOf || t.revisedBy) {
     const links = element("section", "revisions");
@@ -476,33 +544,45 @@ function renderTicket(t) {
     article.append(review(t, path));
   } else if (t.provider === "codex") {
     article.append(codexActions(t));
-  } else if (t.status === "running") {
-    article.append(element("p", "explain", "Writing the local brief. Refresh to check progress."));
   } else if (t.provider === "demo") {
-    const runner = element("div", "runner", $(".terminal").cloneNode(true),
-      element("div", "", element("strong", "", "Local brief writer"),
-        element("p", "", "Commits " + path +
-          " on a new local branch from HEAD. Leaves your checkout untouched. No AI calls.")));
-    article.append(runner, action(t.status === "failed" ? "Retry demo" : "Run demo", () => {
-      request("/api/tickets/" + t.id + "/run", {});
-    }));
+    article.append(localRunner(t, path));
   }
   if (t.log) {
     const hashes = t.commit ? "\n\nBase    " + t.base + "\nCommit  " + t.commit : "";
-    const log = element("details", "", element("summary", "", "Run log"), element("pre", "", t.log + hashes));
+    const log = element("details", "run-log", element("summary", "", "Run log"), element("pre", "", t.log + hashes));
     log.open = t.status === "failed";
     article.append(log);
   }
 }
 
-function render() {
+function render(watching = false) {
   document.body.classList.toggle("queue-open", location.hash === "#tickets");
   renderQueue();
   const ticket = selected();
   form.hidden = !workspaceID || !!ticket;
   $("#ticket").hidden = !ticket;
-  if (ticket) renderTicket(ticket);
-  else $("#ticket").replaceChildren();
+  const controls = JSON.stringify([codex, receiptAccess, restarted,
+    ticket && !["review", "accepted"].includes(ticket.status) &&
+      [projectHead, pendingRun, jobs.limit, jobs.count(tickets), jobs.starting.has(ticket.id),
+        jobs.stopping.has(ticket.runID), tickets.some(t => t.status === "running")]]);
+  if (watching && ticket === shownTicket && shownControls === controls) return;
+  const sameRun = ticket && ticket.id === shownTicket?.id && ticket.runID === shownTicket?.runID;
+  shownTicket = ticket;
+  shownControls = controls;
+  if (!ticket) $("#ticket").replaceChildren();
+  else {
+    const main = $("main");
+    const top = main.scrollTop;
+    const focused = $("#ticket").contains(document.activeElement) && document.activeElement.textContent;
+    const openLog = sameRun && $("#ticket .run-log")?.open;
+    renderTicket(ticket);
+    if (openLog && $("#ticket .run-log")) $("#ticket .run-log").open = true;
+    if (focused) {
+      const same = [...$("#ticket").querySelectorAll("button, summary")].find(node => node.textContent === focused);
+      (same || main).focus({ preventScroll: true });
+    }
+    main.scrollTop = top;
+  }
 }
 
 function setBusy(value) {
@@ -523,9 +603,8 @@ async function request(url, data, watching = false, code) {
   if (!watching) {
     setBusy(true);
     $("#error").hidden = true;
-    connection.textContent = url.endsWith("/run") ? "Running demo…" : "Updating…";
+    connection.textContent = "Updating…";
   }
-  if (url.endsWith("/run")) $("#ticket button").textContent = "Running demo…";
   if (creating) {
     $("#title").readOnly = $("#description").readOnly = true;
     $("fieldset").disabled = true;
@@ -534,11 +613,6 @@ async function request(url, data, watching = false, code) {
     const result = await api(url, data);
     if (current !== revision) return;
     let state = result.state;
-    const active = watching && state.tickets.find(t => t.status === "running");
-    if (active && tickets.some(t => t.id === active.id && t.status === active.status && t.runID === active.runID)) {
-      observeRun();
-      return;
-    }
     if (url.endsWith("/preview")) {
       connection.textContent = "Local workspace";
       if (page === navigation) previewRequest(state);
@@ -555,6 +629,8 @@ async function request(url, data, watching = false, code) {
       owner = restoreOwner();
       if (owner) state = (await api("/api/state", undefined, owner, true)).state;
     }
+    const prior = selected();
+    jobs.configure(state.localJobLimit);
     receiptAccess = state.receiptAccess;
     codex = state.codex || {};
     updateAccount();
@@ -568,6 +644,11 @@ async function request(url, data, watching = false, code) {
     $("#providers").replaceChildren(...state.providers.filter(p => p.id !== "demo").map(p =>
       element("li", "", p.name, element("span", p.available ? "found" : "", p.available ? "On PATH" : "Off PATH"))));
     tickets = (state.tickets || []).map(visibleTicket).reverse();
+    // Keep the actual diff, its selection and its action closures together
+    // while unrelated jobs move between running, stopped and review.
+    if (watching && prior && JSON.stringify(prior) === JSON.stringify(selected())) {
+      tickets[tickets.indexOf(selected())] = prior;
+    }
     if (creating) {
       form.reset();
       draftChanged();
@@ -578,15 +659,13 @@ async function request(url, data, watching = false, code) {
       location.hash = result.createdID || tickets[0].id;
       $("#queue").scrollTop = 0;
     }
-    render();
-    if (data) {
+    render(watching);
+    if (data && page === navigation) {
       $("main").scrollTop = 0;
       $("main").focus();
     }
-    if (watching) observeRun();
   } catch (error) {
     if (current !== revision) return;
-    if (url.endsWith("/run") && selected()) renderTicket(selected());
     showError(error);
   } finally {
     if (current === revision) {
@@ -594,7 +673,7 @@ async function request(url, data, watching = false, code) {
       $("fieldset").disabled = false;
       $("#title").readOnly = $("#description").readOnly = false;
       setBusy(false);
-      if (!watching) observeRun();
+      observeRun();
     }
   }
 }
