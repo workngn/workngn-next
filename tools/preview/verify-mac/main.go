@@ -1,4 +1,4 @@
-// Command verify-mac checks a local Mac preview without Git or a rebuild.
+// Command verify-mac checks one saved preview or compares two using local Git history.
 // Never run a program from the preview or use its checksums as a file list.
 package main
 
@@ -50,43 +50,68 @@ var payload = []struct {
 	{"manifest.json", 0600, ""},
 }
 
+type preview struct {
+	commit, dir, pin string
+}
+
 func main() {
-	if len(os.Args) < 3 || len(os.Args) > 4 || (len(os.Args) == 4 && os.Args[3] == "") {
+	args := os.Args[1:]
+	var err error
+	switch {
+	case len(args) == 7 && args[0] == "upgrade":
+		err = upgrade(preview{args[1], args[2], args[3]}, preview{args[4], args[5], args[6]})
+	case (len(args) == 2 || len(args) == 3 && args[2] != "") && args[0] != "upgrade":
+		p := preview{commit: args[0], dir: args[1]}
+		if len(args) == 3 {
+			p.pin = args[2]
+		}
+		var result verification
+		result, err = verify(p, false)
+		if err == nil {
+			fmt.Println("Verified local Mac preview", p.commit)
+			fmt.Println("ZIP SHA-256", result.digest)
+			if p.pin == "" {
+				fmt.Println("No independent ZIP digest supplied. Record this digest separately for later checks.")
+			}
+		}
+	default:
 		fmt.Fprintln(os.Stderr, "Usage: verify-mac FULL_COMMIT PREVIEW_DIRECTORY [ZIP_SHA256]")
+		fmt.Fprintln(os.Stderr, "       verify-mac upgrade OLD_COMMIT OLD_DIRECTORY OLD_SHA256 NEW_COMMIT NEW_DIRECTORY NEW_SHA256")
 		os.Exit(2)
 	}
-	pin := ""
-	if len(os.Args) == 4 {
-		pin = os.Args[3]
-	}
-	if err := verify(os.Args[1], os.Args[2], pin); err != nil {
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "verify-mac:", err)
 		os.Exit(1)
 	}
 }
 
-func verify(commit, dir, pin string) error {
+func verify(p preview, forUpgrade bool) (verification, error) {
 	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
-		return fmt.Errorf("requires native macOS on Apple silicon")
+		return verification{}, fmt.Errorf("requires native macOS on Apple silicon")
 	}
 	dest, err := os.MkdirTemp("", "workngn-verify-")
 	if err != nil {
-		return err
+		return verification{}, err
 	}
 	defer os.RemoveAll(dest)
-	result, err := unpack(commit, dir, pin, dest)
+	result, err := unpack(p.commit, p.dir, p.pin, dest)
 	if err != nil {
-		return err
+		return verification{}, err
 	}
 	if err := checkBinaries(dest, result.goVersion); err != nil {
-		return err
+		return verification{}, err
 	}
-	fmt.Println("Verified local Mac preview", commit)
-	fmt.Println("ZIP SHA-256", result.digest)
-	if pin == "" {
-		fmt.Println("No independent ZIP digest supplied. Record this digest separately for later checks.")
+	if forUpgrade {
+		data, err := exec.Command("/usr/bin/plutil", "-convert", "json", "-o", "-", filepath.Join(dest, contents, "Info.plist")).Output()
+		if err != nil {
+			return verification{}, fmt.Errorf("read signed Info.plist: %w", err)
+		}
+		result.bundle, err = parseBundle(data)
+		if err != nil {
+			return verification{}, err
+		}
 	}
-	return nil
+	return result, nil
 }
 
 func parseManifest(data []byte, commit string) (string, error) {
@@ -119,6 +144,8 @@ func parseManifest(data []byte, commit string) (string, error) {
 
 type verification struct {
 	digest, goVersion string
+	bundle            bundleInfo
+	hashes            map[string][sha256.Size]byte
 }
 
 func unpack(commit, dir, pin, dest string) (verification, error) {
@@ -172,10 +199,12 @@ func unpack(commit, dir, pin, dest string) (verification, error) {
 	if err != nil {
 		return result, err
 	}
-	return result, extract(data, manifest, folder, dest)
+	result.hashes = make(map[string][sha256.Size]byte)
+	err = extract(data, manifest, folder, dest, result.hashes)
+	return result, err
 }
 
-func extract(data, manifest []byte, folder, dest string) error {
+func extract(data, manifest []byte, folder, dest string, hashes map[string][sha256.Size]byte) error {
 	z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return err
@@ -215,7 +244,8 @@ func extract(data, manifest []byte, folder, dest string) error {
 		if name == "manifest.json" && !bytes.Equal(manifest, body) {
 			return fmt.Errorf("inner and outer manifest.json differ")
 		}
-		fmt.Fprintf(&sums, "%x  %s\n", sha256.Sum256(body), name)
+		hashes[name] = sha256.Sum256(body)
+		fmt.Fprintf(&sums, "%x  %s\n", hashes[name], name)
 		// Only write fixed names from the inventory into our private directory.
 		path := filepath.Join(dest, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
