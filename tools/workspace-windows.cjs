@@ -60,7 +60,7 @@ async function assignmentFocus(page) {
       r.left >= 0 && r.right <= innerWidth;
   }));
 
-  const create = page.locator(".agent-toolbar button");
+  const create = page.locator(".agent-toolbar").getByRole("button", { name: "New agent", exact: true });
   await assign("WNG-4", () => create.focus());
   assert.ok(await focused(create));
   await assign("WNG-5", () => page.locator('[data-agent="A-2"]').click());
