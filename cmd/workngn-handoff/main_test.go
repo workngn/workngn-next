@@ -2,11 +2,15 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 func TestOwnerWorkflow(t *testing.T) {
@@ -49,7 +53,18 @@ func TestOwnerWorkflow(t *testing.T) {
 	call("prepare", "Change the name.")
 	const replacement = "const name = 'Two';"
 	write(filepath.Join(dir, "files/name.ts"), replacement, 0600)
+	t.Run("interrupt review", func(t *testing.T) {
+		testInterruptedReview(t, repo, args)
+	})
+	checkPending := func() {
+		t.Helper()
+		if _, err := os.Lstat(filepath.Join(dir, "accepted")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("review must leave the handoff unaccepted")
+		}
+	}
+	checkPending()
 	call("review", "")
+	checkPending()
 	if !strings.Contains(out.String(), "+"+replacement) || !strings.Contains(out.String(), "No newline at end of file") {
 		t.Fatal("incomplete diff")
 	}
@@ -67,5 +82,69 @@ func TestOwnerWorkflow(t *testing.T) {
 	}
 	if files, err := os.ReadDir(bin); err != nil || len(files) != 2 {
 		t.Fatal("provider was invoked")
+	}
+}
+
+// Block Git on a fixture-only config include. A successful nonblocking open
+// proves review is in progress and the CLI has installed its signal handler.
+func testInterruptedReview(t *testing.T, repo string, args []string) {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "workngn-handoff")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("build CLI: %v: %s", err, out)
+	}
+	config := filepath.Join(repo, ".git", "config")
+	original, err := os.ReadFile(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.WriteFile(config, original, 0600); err != nil {
+			t.Fatal(err)
+		}
+	})
+	gate := filepath.Join(repo, ".git", "review-pipe")
+	if err := syscall.Mkfifo(gate, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config, append(original, "\n[include]\n\tpath = review-pipe\n"...), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, append([]string{"review"}, args...)...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	for {
+		fd, err := syscall.Open(gate, syscall.O_WRONLY|syscall.O_NONBLOCK, 0)
+		if err == nil {
+			defer syscall.Close(fd)
+			break
+		}
+		if !errors.Is(err, syscall.ENXIO) {
+			t.Fatal(err)
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("review exited before interruption: %v: %s", err, stderr.String())
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	if err := cmd.Process.Signal(os.Interrupt); err != nil {
+		t.Fatal(err)
+	}
+	var exit *exec.ExitError
+	if err := <-done; !errors.As(err, &exit) || exit.ExitCode() != 1 {
+		t.Fatalf("expected review to fail with exit code 1, got %v", err)
+	}
+	const message = "review interrupted. Check the local branch and retry review with the same inputs. No acceptance was recorded"
+	if stdout.Len() != 0 || strings.TrimSpace(stderr.String()) != message {
+		t.Fatalf("unexpected review output: stdout %q stderr %q", stdout.String(), stderr.String())
 	}
 }
