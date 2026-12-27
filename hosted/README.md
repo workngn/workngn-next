@@ -85,8 +85,18 @@ The store checks current membership and locks the ticket before checking its ver
 
 ## Recovery rehearsal and limits
 
-The tests restore a backup into a different database in the same disposable cluster, using the existing database roles. They exclude session, membership and invitation rows. A fresh sign-in alone grants no workspace access. The channel and linked-ticket tests then restore a single owner from a synthetic roster. Two issuers have assigned the same subject to different people. Only the exact issuer and subject pair from the roster receives access. Old sessions, a removed member and the other issuer’s user remain blocked.
+On a trusted disposable worker, follow the [PostgreSQL prerequisites](#run-locally-or-in-ci) and run this from the repository root. Use matching PostgreSQL binaries for both clusters. No database connection details or real identities are needed.
 
-For recovery, keep the restored database isolated. Reconcile the current issuer and subject for each membership against an independent trusted roster, verify ownership and require fresh sign-in. Check that revoked users cannot list, read or edit restored content. Issue fresh invitations only after confirming current permissions. If identities or grants are uncertain, keep the affected workspaces closed.
+```sh
+cd hosted
+go test -race -count=1 -v -run '^TestIndependentClusterRecovery$' .
+```
 
-Keep deployment disabled. These tests do not rehearse restoring cluster roles on a clean host or verify a real membership source. A production service also needs sign-in integration, abuse controls, session lifecycle handling and independent recovery infrastructure. There is no billing, runner enrollment or publishing authority here.
+1. The test creates a private, socket-only PostgreSQL cluster. It backs up a channel, message, reply and linked ticket with `pg_dump`, excluding session, membership and invitation rows. It then removes one member, demotes another to viewer and revokes a pending invitation.
+2. The test shuts down and removes the source cluster. It initializes a second cluster with a different system identifier and fresh database roles, then uses `pg_restore` in a single transaction. The archive includes the schema, so this step skips `Migrate`.
+3. It checks role restrictions and verifies that old sessions fail and new sign-ins have no workspace access. An unresolved identity or a missing owner must roll back the whole roster import.
+4. The test applies a separate synthetic roster by exact issuer and subject. It verifies that the owner can edit, the viewer can only read, and the removed member and a second issuer’s user with the same subject stay locked out. The old invitation must fail. It compares the restored conversation, ticket version and source link with the originals and rejects a stale edit.
+
+Record the PostgreSQL version and the timing lines printed by the test. Backup is measured separately. Total recovery runs from destination initialization through role setup, restore, access checks, reconciliation and final verification. A failure blocks reopening. Preserve the original backup, investigate and repeat in a fresh isolated environment.
+
+Keep deployment disabled. The rehearsal uses a tiny dataset on one machine and recreates roles from a fixture. Its timings do not establish recovery objectives. It does not test a clean host, encrypted off-site backup retrieval, point-in-time recovery, cross-version upgrades or a real identity provider. In a real recovery, keep restored workspaces isolated until a trusted, current membership source confirms each identity, role and owner. Require fresh sign-in, check revoked access and issue new invitations only after reconciliation.
