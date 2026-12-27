@@ -1,4 +1,5 @@
 import { setupSwitcher } from "./switcher.js";
+import { setupSprints } from "./sprints.js";
 import { setupProgress } from "./ticket-progress.js";
 import { setupPlanner } from "./offline-planner.js";
 import { setupFirstProject } from "./onboarding.js";
@@ -97,6 +98,7 @@ const closeSwitcher = setupSwitcher({ context, navigate, agents, busy: () => bus
 const messageSearch = setupMessageSearch(view, context);
 const filters = setupTriage(view, context, ticketResults);
 setupPlanner({ view, modal, context, request, navigate, error });
+setupSprints({ view, modal, context, error, blocked: () => busy });
 setupProjectViews({ view, modal, context, filters, request, render, navigate, error });
 setupPlans({ view, modal, context, error });
 setupReadPosition({ view, request, render, error });

@@ -1,3 +1,4 @@
+import { sprintPanel } from "./sprints.js";
 import { progressControls } from "./ticket-progress.js";
 import { firstMessage, firstProject, firstTicket } from "./onboarding.js";
 import { newMessages, readBar } from "./channel-read.js";
@@ -149,6 +150,7 @@ export function tickets(state, project, board, filters = {}, goalGroups) {
   const visible = items.filter(item => matches(item, filters, tasks));
   return html`<div class="tickets" data-project="${project.id}" data-layout="${board ? "board" : "list"}">
     ${toolbar}
+    ${sprintPanel(state, project.id, items)}
     ${ticketControls(state, project.id, filters, visible.length, items.length)}
     <div class="ticket-results">${!items.length && !board ? emptyList(state, project) :
       ticketResults(state, visible, board, tasks, filters, !items.length)}</div>

@@ -255,6 +255,7 @@ func (a *app) handler(authority string) http.Handler {
 	}
 	if a.repo == "" {
 		mux.HandleFunc("POST /api/workspace/items/{id}/progress", a.shareProgress)
+		mux.HandleFunc("POST /api/workspace/projects/{id}/sprints", a.projectSprints)
 		mux.HandleFunc("POST /api/workspace/projects/{id}/views", a.projectViews)
 		mux.HandleFunc("POST /api/workspace/channels/{id}/read", a.markChannelRead)
 		mux.HandleFunc("POST /api/workspace/items/{id}/codex", a.personalTask)

@@ -38,6 +38,12 @@ The personal workspace remembers one message ID per channel across windows and r
 
 **Try an offline checklist.** On the linked ticket, choose **Choose messages** under **Local checklist**. Select lines to turn into tasks and open questions. Preview the selection, approve creation and review the result. You can revise the selection or add a planning note before accepting. **Share in original thread** posts a reply from you with a link to the ticket. This is a fixed formatting tool. It runs without a model or network access.
 
+**Plan a sprint.** In a personal project, open **List** or **Board** and choose **Plan sprint**. Give it a name and goal, optionally set a target date, then select existing tickets. Each project can have one planned or active sprint. You can save an empty plan and add tickets later. **Edit sprint** changes membership without changing ticket statuses or removing tickets from the project.
+
+Choose **Start sprint** after adding at least one ticket. Open **Sprint tickets** to check progress and jump to a ticket. The count includes the whole sprint even when the list or board is filtered. The target date is for reference only. Nothing starts or completes automatically.
+
+Choose **Complete sprint** to review the result. If work is unfinished, leave those tickets outside a sprint or move them together to a new planned sprint. **Sprint history** keeps the completion counts even if tickets reopen. If another window changed the sprint or ticket list, copy your edits before closing and refreshing. Back up the workspace before upgrading. Earlier builds may reject files containing sprints.
+
 **Split the work.** Under **Plan subtasks**, choose **From accepted checklist** or **Start blank plan**. For the book club, assign “Choose a meeting place” to yourself and make “Check wheelchair access” depend on it. Questions stay separate. Review the titles, assignments and dependencies, then choose **Create subtasks** once. Cancel discards the draft.
 
 You can save one plan of 1–20 tasks per open parent ticket in a personal or checkout workspace. New tickets start in the backlog with the parent’s priority and link to its original conversation, if any. The message still opens the parent. You can edit individual tickets and change assignments. Mark the first task **Done** to see the second become **Ready** on the parent. This tracks progress only. A provider request still needs separate approval.

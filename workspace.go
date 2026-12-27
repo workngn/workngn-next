@@ -29,6 +29,7 @@ type workspaceStore struct {
 }
 
 type workspaceData struct {
+	Sprints        []sprint                 `json:"sprints,omitempty"`
 	Progress       []progressReply          `json:"progress,omitempty"`
 	TicketViews    []ticketView             `json:"ticketViews,omitempty"`
 	ReadThrough    map[string]string        `json:"readThrough,omitempty"`
@@ -194,7 +195,12 @@ func (a *app) writeWorkspace(w http.ResponseWriter, r *http.Request, data worksp
 	}
 	data.ReviewShares = nil
 	agents := data.agentRevisions()
+	var sprintRevisions map[string]string
+	if a.repo == "" {
+		sprintRevisions = data.sprintRevisions()
+	}
 	writeJSON(w, 200, struct {
+		SprintRevisions     map[string]string `json:"sprintRevisions,omitempty"`
 		LocalJobLimit       int               `json:"localJobLimit,omitempty"`
 		LocalJobsActive     int               `json:"localJobsActive"`
 		StandaloneRevisions map[string]string `json:"standaloneRevisions"`
@@ -207,7 +213,7 @@ func (a *app) writeWorkspace(w http.ResponseWriter, r *http.Request, data worksp
 		User                map[string]string `json:"user"`
 		Handoffs            []personalAnswer  `json:"handoffs"`
 		workspaceData
-	}{limit, active, data.standaloneRevisions(agents), data.planRevisions(agents), agents, reviews, codex, a.workspaceID, a.repo != "", map[string]string{"id": "me", "name": "You"}, data.Handoffs, data})
+	}{sprintRevisions, limit, active, data.standaloneRevisions(agents), data.planRevisions(agents), agents, reviews, codex, a.workspaceID, a.repo != "", map[string]string{"id": "me", "name": "You"}, data.Handoffs, data})
 }
 
 func validField(s string, n int, multiline bool) bool {
@@ -304,6 +310,9 @@ func (w workspaceData) validate() error {
 			linked[t.MessageID] = t.ID
 		}
 	}
+	if err := w.validateSprints(projects); err != nil {
+		return err
+	}
 	if err := w.validateProgress(messages, assigned); err != nil {
 		return err
 	}
@@ -327,7 +336,7 @@ func decodeWorkspace(raw []byte, repo string) (workspaceFile, error) {
 	d.DisallowUnknownFields()
 	var file workspaceFile
 	if !utf8.Valid(raw) || d.Decode(&file) != nil || d.Decode(new(any)) != io.EOF || file.Version != 1 || file.Repo != repo ||
-		(repo != "" && (file.ReadThrough != nil || file.TicketViews != nil || file.Progress != nil)) ||
+		(repo != "" && (file.ReadThrough != nil || file.TicketViews != nil || file.Progress != nil || file.Sprints != nil)) ||
 		(repo == "" && len(file.ReviewShares) > 0) || file.validate() != nil {
 		return workspaceFile{}, errors.New("cannot verify this workspace. Its data was left unchanged")
 	}
