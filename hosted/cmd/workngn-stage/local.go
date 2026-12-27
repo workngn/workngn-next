@@ -17,7 +17,7 @@ import (
 )
 
 const localIssuer = "operator.local.v1"
-const localVersion = "workngn-local-1-pg19-schema18"
+const localVersion = "workngn-local-1-pg19-schema19"
 
 var errUnsafe = errors.New("unsafe private directory or unexpected local storage")
 
@@ -320,7 +320,7 @@ func (c *cluster) inspect(ctx context.Context) (string, error) {
 
 func validateSchema(ctx context.Context, tx pgx.Tx) error {
 	var ok bool
-	err := tx.QueryRow(ctx, `SELECT (SELECT array_agg(version ORDER BY version) FROM hosted.schema_version)=ARRAY(SELECT generate_series(1,18))
+	err := tx.QueryRow(ctx, `SELECT (SELECT array_agg(version ORDER BY version) FROM hosted.schema_version)=ARRAY(SELECT generate_series(1,19))
  AND to_regnamespace('sandbox') IS NULL AND to_regprocedure('hosted.baseline_usage(text)') IS NULL
  AND NOT EXISTS (SELECT FROM hosted.users u WHERE u.closed_at IS NOT NULL AND (
      EXISTS (SELECT FROM hosted.memberships m WHERE m.user_id=u.id AND m.active)
@@ -334,9 +334,12 @@ func validateSchema(ctx context.Context, tx pgx.Tx) error {
  AND NOT EXISTS(SELECT FROM pg_roles WHERE rolname IN ('app','auth') AND (
    has_schema_privilege(oid,'operator','USAGE') OR has_table_privilege(oid,'hosted.sessions','SELECT,INSERT,UPDATE,DELETE')
    OR has_table_privilege(oid,'hosted.identities','SELECT,INSERT,UPDATE,DELETE')
+   OR has_table_privilege(oid,'hosted.message_reactions','INSERT,UPDATE,DELETE,TRUNCATE')
+   OR has_table_privilege(oid,'hosted.message_reactions','SELECT')<>(rolname='app')
    OR has_table_privilege(oid,'hosted.ownership_offers','SELECT,INSERT,UPDATE,DELETE')
    OR has_function_privilege(oid,'hosted.ownership(text,text,uuid,uuid)','EXECUTE')<>(rolname='app')
    OR has_function_privilege(oid,'hosted.post_mentioned_message(text,text,text,text,uuid[])','EXECUTE')<>(rolname='app')
+   OR has_function_privilege(oid,'hosted.set_reaction(text,text,text,text,boolean)','EXECUTE')<>(rolname='app')
    OR has_function_privilege(oid,'hosted.prepare_closure()','EXECUTE')<>(rolname='app')
    OR has_function_privilege(oid,'hosted.close_account(uuid)','EXECUTE')<>(rolname='app')
    OR has_function_privilege(oid,'hosted.issue(text,text,text)','EXECUTE')<>(rolname='auth')
@@ -344,6 +347,7 @@ func validateSchema(ctx context.Context, tx pgx.Tx) error {
  AND NOT EXISTS(SELECT FROM pg_roles r WHERE r.rolname IN ('app','auth') AND (
    has_table_privilege(r.oid,'operator.accounts','SELECT,INSERT,UPDATE,DELETE')
    OR has_function_privilege(r.oid,'hosted.resolve_session()','EXECUTE')<>(r.rolname='app')))
+ AND (SELECT relrowsecurity FROM pg_class WHERE oid='hosted.message_reactions'::regclass)
  AND (SELECT relrowsecurity FROM pg_class WHERE oid='hosted.tickets'::regclass)`).Scan(&ok)
 	if err != nil || !ok {
 		return errUnsafe

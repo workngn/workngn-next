@@ -50,6 +50,12 @@ These names are voluntary and unverified. Leave out email addresses and private 
 
 The directory and conversations update when names change. The open board and list refresh assignments automatically. Reload an individual ticket to refresh its history. Matching names include a short reference. People without names have a role and reference. Removed members leave the directory and their old messages show **Former member**.
 
+## React to a post or reply
+
+In a team channel, choose **Like** (👍), **Celebrate** (🎉) or **Looking** (👀) below a message. Tap again to undo, or use Tab and Space or Enter. Each person counts once per reaction. Counts and names refresh while the channel is open.
+
+Owners and members can react. Viewers can see who reacted. Reactions remain in channel history after removal from the workspace, with the name shown as **Former member**. Direct messages have no reactions.
+
 ## Send a direct message
 
 1. In a workspace choose **Direct messages** (**Messages** on a phone). Find the teammate under **Start a conversation** or **Conversations**. Names are unverified. Open **Verify member references** and compare the full reference with the other person’s **Your member reference** in the same workspace. References differ across workspaces.

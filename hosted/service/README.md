@@ -57,7 +57,7 @@ psql -X -h "$socket" -U migrator -d staging -c \
   'SELECT current_database(), current_user, system_identifier FROM pg_control_system()'
 ```
 
-For a new database only, inspect migrations 001–018 and run them in
+For a new database only, inspect migrations 001–019 and run them in
 order as one transaction. If your installation already applied them,
 skip this step. Stop on any error.
 
@@ -66,7 +66,7 @@ set --
 for migration in migrations/0[01][0-9]_*.sql; do
   set -- "$@" -f "$migration"
 done
-test "$#" = 36 && psql -X -h "$socket" -U migrator -d staging \
+test "$#" = 38 && psql -X -h "$socket" -U migrator -d staging \
   -v ON_ERROR_STOP=1 --single-transaction "$@"
 ```
 
@@ -83,21 +83,21 @@ psql -X -h "$socket" -U migrator -d staging -v ON_ERROR_STOP=1 \
   -c 'SELECT array_agg(version ORDER BY version) FROM hosted.schema_version'
 ```
 
-Require exactly 1 through 18. Install the guard once, without any prior
+Require exactly 1 through 19. Install the guard once, without any prior
 approval record. The server cannot open until the operator approves.
 
 ```sh
 psql -X -h "$socket" -U migrator -d staging -v ON_ERROR_STOP=1 -f service/guard.sql
 ```
 
-For an existing schema 15, 16 or 17 service, stop it and disable approval before
+For an existing schema 15, 16, 17 or 18 service, stop it and disable approval before
 the upgrade. Take a verified backup. As migration owner, apply only the
-missing migrations through `018_mentions.sql` in order. In that transaction
+missing migrations through `019_reactions.sql` in order. In that transaction
 add `simulate boolean NOT NULL DEFAULT false` if missing from the approval
 table. Keep the existing `simulation_ok` function if already installed.
-Install any missing guard functions including `ready_v18` with their REVOKE
+Install any missing guard functions including `ready_v19` with their REVOKE
 and GRANT statements. Keep the existing guard schema and approval table.
-The previous guard function refuses schema 18 and this build requires
+The previous guard function refuses schema 19 and this build requires
 the new function. Verify all four account and transfer triggers are enabled and repeat the role,
 cluster and recovery checks before approving startup. Never roll back
 to an earlier snapshot without reconciling subsequent account closures.

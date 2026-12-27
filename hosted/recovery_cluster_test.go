@@ -110,6 +110,7 @@ func TestIndependentClusterRecovery(t *testing.T) {
 		checkOutcome(t, err, nil)
 		reply, err = store.PostMessage(ctx, writer, space, channel.ID, root.ID, "At the library.")
 		checkOutcome(t, err, nil)
+		checkOutcome(t, store.setReaction(ctx, writer, space, channel.ID, reply.ID, "eyes", true), nil)
 		continuous, err = store.OpenDirect(ctx, reader, space, root.AuthorID)
 		checkOutcome(t, err, nil)
 		private, err = store.SendDirect(ctx, reader, space, continuous.ID, "Private notes")
@@ -214,6 +215,8 @@ func TestIndependentClusterRecovery(t *testing.T) {
 		checkOutcome(t, err, hosted.ErrDenied)
 		_, err = store.DirectMessages(ctx, session, space, continuous.ID, "", 10)
 		checkOutcome(t, err, hosted.ErrDenied)
+		_, err = store.reactions(ctx, session, space, channel.ID, "", 10)
+		checkOutcome(t, err, hosted.ErrDenied)
 		_, err = store.Messages(ctx, session, space, channel.ID, "", 10)
 		checkOutcome(t, err, hosted.ErrDenied)
 		_, err = store.Activity(ctx, session, target, 0, 10)
@@ -290,6 +293,10 @@ func TestIndependentClusterRecovery(t *testing.T) {
 		channels, err := store.Channels(ctx, session, space, "", 10)
 		if err != nil || !slices.Equal(channels, []Channel{channel}) {
 			t.Fatal("channel mismatch", err)
+		}
+		groups, err := store.reactions(ctx, session, space, channel.ID, "", 10)
+		if err != nil || len(groups) != 1 || groups[0].ID != reply.ID || !slices.Equal(groups[0].Eyes, []string{reply.AuthorID}) {
+			t.Fatal("restored reaction mismatch", err)
 		}
 		messages, err := store.Messages(ctx, session, space, channel.ID, "", 10)
 		if err != nil || !slices.Equal(messages, []Message{root, reply}) {
