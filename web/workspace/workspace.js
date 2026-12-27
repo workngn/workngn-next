@@ -1,3 +1,4 @@
+import { setupGoalRouting } from "./goal-routing.js";
 import { setupSwitcher } from "./switcher.js";
 import { setupSprints } from "./sprints.js";
 import { setupProgress } from "./ticket-progress.js";
@@ -102,6 +103,7 @@ setupSprints({ view, modal, context, error, blocked: () => busy });
 setupProjectViews({ view, modal, context, filters, request, render, navigate, error });
 setupPlans({ view, modal, context, error });
 setupReadPosition({ view, request, render, error });
+setupGoalRouting({ view, modal, context, error });
 setupGoalJobs({ view, modal, context, exchange, error });
 setupChecklists({ view, modal, context, request, error });
 setupTicketHistory(view, context);

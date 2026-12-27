@@ -62,7 +62,7 @@ async function walk(engine, width, helper) {
       if (connected) {
         await page.exposeFunction("bridge", async ({ path, workspaceID, body }) => {
           assert(page.url().startsWith(origin));
-          assert.match(path, /^\/api\/workspace(?:\/(?:channels|projects|messages|agents|items(?:\/WNG-[1-4](?:\/codex)?)?))?$/);
+          assert.match(path, /^\/api\/workspace(?:\/(?:channels|projects|messages|agents|items(?:\/WNG-[1-4](?:\/(?:codex|plan))?)?))?$/);
           const input = body && JSON.parse(body);
           if (input?.action === "approve") {
             assert(input.approved && input.approval && !approvals.has(input.approval));
