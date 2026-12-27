@@ -219,8 +219,76 @@ async function channelRead(a, b, engine, reopening) {
   await expect(b.locator(".history")).toBeFocused();
 }
 
+async function progress(a, b, engine, url) {
+  const snapshot = () => fetch(url + "api/workspace").then(r => r.json());
+  const { workspaceID } = await snapshot();
+  async function post(path, values) {
+    const res = await fetch(url + "api/workspace/" + path, {
+      method: "POST", headers: { "Content-Type": "application/json", "X-Workspace-ID": workspaceID },
+      body: JSON.stringify(values),
+    });
+    assert.equal(res.status, 200);
+  }
+  async function shot(name) {
+    assert(await a.evaluate(() => ["#view", "dialog[open]", ".history"].every(selector => {
+      const node = document.querySelector(selector);
+      return !node || node.scrollWidth <= node.clientWidth;
+    })));
+    if (process.env.WORKNGN_PROGRESS_SHOTS) {
+      await a.screenshot({path: path.join(process.env.WORKNGN_PROGRESS_SHOTS, name + "-" + engine.name() + ".png")});
+    }
+  }
+  await post("messages", {channelID:"C-1", body:"Schedule"});
+  await post("messages", {channelID:"C-1", parentID:"M-1", body:"Source note"});
+  await post("items", {projectID:"P-1", messageID:"M-2", title:"Draft schedule", description:"Private detail"});
+  await a.reload();
+  await a.goto(url + "#thread/M-1");
+  const draft = a.locator(".composer textarea");
+  await draft.fill("Unsent draft");
+  await a.locator("#message-M-2 .linked").press("Enter");
+  const open = a.locator("[data-progress]");
+  const dialog = a.locator("dialog[open]");
+  const confirm = dialog.getByRole("button", {name:"Post reply"});
+  await open.press("Enter");
+  await expect(dialog.getByText("Cancel")).toBeFocused();
+  await a.keyboard.press("Escape");
+  await expect(open).toBeFocused();
+  await open.press("Enter");
+  await post("items/WNG-1", {status:"in_progress", assigneeID:"me"});
+  await confirm.press("Enter");
+  await expect(dialog.locator(".form-error")).toContainText("changed");
+  await a.keyboard.press("Escape");
+  await a.locator("#refresh").click();
+  await expect(a.locator("#ticket-assignee-name")).toHaveText("You");
+  await b.goto(url + "#item/WNG-1");
+  await b.reload();
+  for (const p of [a,b]) {
+    await p.locator("[data-progress]").press("Enter");
+    await expect(p.locator("#progress-preview")).toHaveText("WNG-1 · In progress\nAssigned to You");
+    await expect(p.locator("dialog[open]")).not.toContainText(/Source note|Private detail|Unsent draft|Draft schedule/);
+  }
+  await shot("review");
+  assert.equal((await snapshot()).messages.length, 2);
+  await confirm.press("Enter");
+  await expect(a.locator("#message-M-3")).toBeFocused();
+  await expect(draft).toHaveValue("Unsent draft");
+  await shot("reply");
+  await b.locator("dialog[open] [type=submit]").press("Enter");
+  await expect(b.locator("dialog[open] .form-error")).toContainText("already posted");
+  const saved = await snapshot();
+  assert.equal(saved.messages.length, 3);
+  assert.equal(saved.messages[2].parentID, "M-1");
+  assert.equal(saved.messages[2].body, "WNG-1 · In progress\nAssigned to You");
+  await a.reload();
+  await a.locator("#message-M-3 .linked").press("Enter");
+  await expect(a.locator(".detail-top .number")).toHaveText("WNG-1");
+  await expect(open).toHaveCount(0);
+  await a.getByText("View last update").press("Enter");
+  await expect(a.locator("#message-M-3")).toBeFocused();
+}
+
 async function check(engine, width, tmp, binary, scenario = "windows") {
-  const browser = await engine.launch();
+  const browser = await engine.launch({ headless: true });
   const proc = spawn(binary, ["-desktop", "-listen", "127.0.0.1:0", "-data", path.join(tmp, engine.name() + "-" + (scenario === "reopen" ? "read" : scenario))],
     { cwd: tmp, env: { HOME: tmp, PATH: tmp }, timeout: 60000 });
   const stopped = once(proc, "exit");
@@ -247,6 +315,12 @@ async function check(engine, width, tmp, binary, scenario = "windows") {
     await a.locator(".welcome input").press("Enter");
     const editor = b.locator(".composer textarea");
     await editor.waitFor();
+    if (scenario === "progress") {
+      await progress(a, b, engine, url);
+      assert.deepEqual(errors, []);
+      console.log(engine.name(), width, "reviewed progress across two windows and reload passed");
+      return;
+    }
     if (scenario === "read") {
       await channelRead(a, b, engine, false);
       assert.deepEqual(errors, []);
@@ -329,7 +403,8 @@ async function main() {
   try {
     const binary = path.join(tmp, "server");
     execFileSync("go", ["build", "-o", binary, "."]);
-    for (const scenario of ["read", "reopen", "first", "stale", "windows"]) {
+    const scenarios = process.argv.includes("--progress") ? ["progress"] : ["read", "reopen", "first", "stale", "windows", "progress"];
+    for (const scenario of scenarios) {
       await check(chromium, 1280, tmp, binary, scenario);
       await check(webkit, 390, tmp, binary, scenario);
     }

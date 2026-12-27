@@ -29,6 +29,7 @@ type workspaceStore struct {
 }
 
 type workspaceData struct {
+	Progress       []progressReply          `json:"progress,omitempty"`
 	TicketViews    []ticketView             `json:"ticketViews,omitempty"`
 	ReadThrough    map[string]string        `json:"readThrough,omitempty"`
 	Plans          []ticketPlan             `json:"plans,omitempty"`
@@ -303,6 +304,9 @@ func (w workspaceData) validate() error {
 			linked[t.MessageID] = t.ID
 		}
 	}
+	if err := w.validateProgress(messages, assigned); err != nil {
+		return err
+	}
 	if err := w.validateViews(projects, assigned); err != nil {
 		return err
 	}
@@ -323,7 +327,7 @@ func decodeWorkspace(raw []byte, repo string) (workspaceFile, error) {
 	d.DisallowUnknownFields()
 	var file workspaceFile
 	if !utf8.Valid(raw) || d.Decode(&file) != nil || d.Decode(new(any)) != io.EOF || file.Version != 1 || file.Repo != repo ||
-		(repo != "" && (file.ReadThrough != nil || file.TicketViews != nil)) ||
+		(repo != "" && (file.ReadThrough != nil || file.TicketViews != nil || file.Progress != nil)) ||
 		(repo == "" && len(file.ReviewShares) > 0) || file.validate() != nil {
 		return workspaceFile{}, errors.New("cannot verify this workspace. Its data was left unchanged")
 	}

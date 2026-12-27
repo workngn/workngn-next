@@ -1,3 +1,4 @@
+import { setupProgress } from "./ticket-progress.js";
 import { setupFirstProject } from "./onboarding.js";
 import { setupProjectViews } from "./project-views.js";
 import { setupReadPosition } from "./channel-read.js";
@@ -96,6 +97,7 @@ setupReadPosition({ view, request, render, error });
 setupGoalJobs({ view, modal, context, exchange, error });
 setupChecklists({ view, modal, context, request, error });
 setupTicketHistory(view, context);
+setupProgress({ view, modal, context, request, navigate, error, blocked: () => busy });
 setupReviews({ view, modal, context, error, drafts });
 setupHandoff({ view, modal, context, request, error, blocked: () => busy });
 const observeTask = setupTasks({ view, agents, navigate, modal, context, request, exchange, error, render, blocked: () => busy });
