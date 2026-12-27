@@ -1,3 +1,4 @@
+import { backlogCounts, openBacklog, scopeHistory } from "./sprint-backlog.js";
 import { html, statuses } from "./ui.js";
 
 function members(sprint, items) {
@@ -12,7 +13,7 @@ function rows(tickets, unfinished) {
   </li>`)}</ul>`;
 }
 
-const labels = { create: "Plan sprint", edit: "Edit sprint", start: "Start sprint", complete: "Complete sprint", history: "Sprint history" };
+const labels = { scope: "Backlog", create: "Plan sprint", edit: "Edit sprint", start: "Start sprint", complete: "Complete sprint", history: "Sprint history" };
 
 function action(kind) {
   return html`<button type="button" data-sprint="${kind}" aria-haspopup="dialog">${labels[kind]}</button>`;
@@ -23,10 +24,11 @@ export function sprintPanel(state, project, items) {
   const plans = state.sprints?.filter(s => s.projectID === project) || [];
   const current = plans.find(s => s.state !== "completed");
   const history = plans.some(s => s.state === "completed") ? action("history") : "";
-  if (!current) return html`<div class="sprint-actions sprint-new">${action("create")}${history}</div>`;
+  if (!current) return html`<div class="sprint-actions sprint-new">${action("create")}${backlogCounts(current, items)}${history}</div>`;
   const selected = members(current, items);
   const done = selected.filter(t => t.status === "done").length;
   const active = current.state === "active";
+  const changes = current.scopeChanges?.length;
   return html`<section class="sprint" aria-labelledby="sprint-heading">
     <div class="sprint-heading">
       <h2 id="sprint-heading"><span>${active ? "Active" : "Planned"}</span> ${current.name}</h2>
@@ -35,10 +37,12 @@ export function sprintPanel(state, project, items) {
     <p>${current.goal}</p>
     <progress aria-label="Sprint tickets completed" value="${done}" max="${selected.length || 1}"></progress>
     <details>
-      <summary>${done} of ${selected.length} done · Sprint tickets</summary>
+      <summary>${done} of ${selected.length} done · Sprint tickets${changes ? " · " + changes + (changes === 1 ? " scope change" : " scope changes") : ""}</summary>
       ${selected.length ? rows(selected) : "Edit the sprint to add project tickets."}
+      ${scopeHistory(current, items)}
     </details>
-    <div class="sprint-actions">${action("edit")}${selected.length ? action(active ? "complete" : "start") :
+    ${backlogCounts(current, items)}
+    <div class="sprint-actions">${active ? action("scope") : ""}${action("edit")}${selected.length ? action(active ? "complete" : "start") :
       html`<small>Add tickets to start.</small>`}${history}</div>
   </section>`;
 }
@@ -50,6 +54,7 @@ function fields(sprint) {
 }
 
 function editor(current, items) {
+  if (current?.state === "active") return html`${fields(current)}<small>Use Backlog to change the remaining tickets.</small>`;
   const selected = new Set(current?.tickets);
   return html`${fields(current)}
     <fieldset><legend>Project tickets · <span role="status" id="sprint-count">${selected.size} selected</span></legend>
@@ -80,7 +85,7 @@ function history(plans, items) {
     return html`<section><h3>${s.name}</h3><div>${s.goal}</div>
       <small>${s.target ? "Target " + s.target + " · " : ""}${s.tickets.length - unfinished.size} of ${s.tickets.length} done at completion</small>
       ${unfinished.size ? html`<small>${unfinished.size} unfinished · ${next ? "Moved to " + next.name : "Left outside a sprint"}</small>` : ""}
-      ${rows(members(s, items), unfinished)}</section>`;
+      ${rows(members(s, items), unfinished)}${scopeHistory(s, items)}</section>`;
   });
 }
 
@@ -95,6 +100,11 @@ export function setupSprints({ view, modal, context, error, blocked }) {
     const current = plans.find(s => s.state !== "completed");
     const items = state.items.filter(t => t.projectID === project);
     const kind = trigger.dataset.sprint;
+    const path = "/api/workspace/projects/" + project + "/sprints";
+    if (kind === "scope") {
+      return openBacklog({ modal, current, items, error, blocked,
+        save: tickets => context.post(path, { action: kind, revision, tickets, approved: true }) });
+    }
     const editing = kind === "create" || kind === "edit";
     const reading = kind === "history";
     const completing = kind === "complete";
@@ -114,7 +124,7 @@ export function setupSprints({ view, modal, context, error, blocked }) {
     if (reading) return;
     const next = form.querySelector("[data-next-sprint]");
     form.onchange = () => {
-      if (editing) form.querySelector("#sprint-count").textContent = form.querySelectorAll("[name=tickets]:checked").length + " selected";
+      if (editing && current?.state !== "active") form.querySelector("#sprint-count").textContent = form.querySelectorAll("[name=tickets]:checked").length + " selected";
       if (next) next.disabled = next.hidden = form.elements.handling.value !== "carry";
     };
     form.onsubmit = async event => {
@@ -125,12 +135,12 @@ export function setupSprints({ view, modal, context, error, blocked }) {
       if (editing || data.get("handling") === "carry") {
         for (const key of ["name", "goal", "target"]) payload[key] = data.get(key);
       }
-      if (editing) payload.tickets = data.getAll("tickets");
+      if (editing) payload.tickets = current?.state === "active" ? current.tickets : data.getAll("tickets");
       if (completing) Object.assign(payload, { approved: true, handling: data.get("handling") || "" });
       const controls = [...form.elements].filter(el => !el.disabled);
       controls.forEach(el => el.disabled = true);
       try {
-        await context.post("/api/workspace/projects/" + project + "/sprints", payload);
+        await context.post(path, payload);
         if (!modal.open || !form.isConnected) return;
         modal.close();
         view.querySelector("[data-sprint]")?.focus();
