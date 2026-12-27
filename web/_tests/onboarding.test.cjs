@@ -58,3 +58,24 @@ test("checkout workspaces retain their existing introduction and navigation", ()
   assert.match(String(conversation(checkout, channel)), /Post an idea or a task/);
   assert.match(String(tickets(checkout, project, false)), /Open conversation/);
 });
+
+test("the offline planner prioritizes marked tasks, removes repeated lines and keeps questions separate", () => {
+  const { planNotes } = require("../workspace/offline-planner.js");
+  assert.deepEqual(planNotes("Invite Sam\n- ! Reserve room\nInvite Sam\nWhen?\nمتى؟\nWhere？"), [
+    ["Next step", ["Reserve room"]], ["Then", ["Invite Sam"]], ["Open questions", ["When?", "متى؟", "Where？"]],
+  ]);
+  assert.deepEqual(planNotes("Where?"), [["Open questions", ["Where?"]]]);
+  assert.deepEqual(planNotes("   \n- "), []);
+});
+
+test("the personal planner starts in the current project and saved work stays reachable", () => {
+  const empty = String(conversation(state, channel));
+  assert.match(empty, /data-planner="P-2"/);
+  assert.match(String(tickets(state, project, false)), /data-planner="P-2"/);
+  const saved = { ...state, items: [{ id: "WNG-1", projectID: "P-1" }, { id: "WNG-2", projectID: "P-2", title: "<Notes>" }] };
+  const next = String(conversation(saved, channel));
+  assert.match(next, /href="#item\/WNG-2"/);
+  assert.match(next, /&lt;Notes&gt;/);
+  assert.doesNotMatch(next, /data-planner|WNG-1/);
+  assert.doesNotMatch(String(conversation({ ...state, reviewAvailable: true }, channel)), /data-planner/);
+});
