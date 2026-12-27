@@ -103,6 +103,7 @@ func TestTicketFromMessage(t *testing.T) {
 	if err != nil || len(all) != 13 || all[2].Body != "Reviewed and edited" {
 		t.Fatal("wrong ticket list", err)
 	}
+	alternate := otherIssuerSession(t, identity)
 	dump := filepath.Join(dir, "tickets.dump")
 	tool(t, "pg_dump", "-h", dir, "-U", "fixture", "-Fc", "--exclude-table-data=hosted.sessions", "--exclude-table-data=hosted.memberships", "--exclude-table-data=hosted.invitations", "-f", dump, "staging")
 	checkOutcome(t, s.RemoveMember(ctx, owner, a, guest), nil)
@@ -120,17 +121,21 @@ func TestTicketFromMessage(t *testing.T) {
 	s.DB = pool(t, dir, "restored", "app")
 	fresh := signedIn(t, identity, "first")
 	removed := signedIn(t, identity, "second")
+	otherIssuer := otherIssuerSession(t, identity)
 	_, err = s.TicketSource(ctx, fresh, target)
 	checkOutcome(t, err, hosted.ErrDenied)
-	if _, err := db.Exec(ctx, `INSERT INTO hosted.memberships SELECT $1,user_id,'owner',true FROM hosted.identities WHERE subject='first'`, a); err != nil {
-		t.Fatal(err)
+	restoreOwner(t, db, a, Subject{"test.provider", "first"})
+	if spaces, err := s.Workspaces(ctx, otherIssuer); err != nil || len(spaces) != 0 {
+		t.Fatal("other issuer discovered restored workspace", err)
 	}
-	for _, session := range []Session{owner, second, removed} {
+	for _, session := range []Session{owner, second, removed, alternate, otherIssuer} {
 		_, err = s.Tickets(ctx, session, a, "", 100)
 		checkOutcome(t, err, hosted.ErrDenied)
 		_, err = s.TicketSource(ctx, session, target)
 		checkOutcome(t, err, hosted.ErrDenied)
 	}
+	_, err = s.Edit(ctx, otherIssuer, target, "must be refused", edited.Version)
+	checkOutcome(t, err, hosted.ErrDenied)
 	restored, err := s.Tickets(ctx, fresh, a, "", 100)
 	if err != nil || !slices.Equal(restored, all) {
 		t.Fatal("ticket history changed after recovery", err)
@@ -159,8 +164,9 @@ func TestUpgradeTicketSources(t *testing.T) {
  INSERT INTO hosted.tickets VALUES ('a','old2','second'),('a','old1','first'),('b','old1','private');
  INSERT INTO hosted.channels (workspace_id,id,name,position) VALUES ('a','same','General',1),('b','same','General',1);
  INSERT INTO hosted.messages (workspace_id,channel_id,id,position,author_id,body) VALUES ('a','same','one',1,'writer','visible'),('b','same','two',1,'writer','private');`)
-	executeSQL(t, legacy, sourceMigration)
-	executeSQL(t, legacy, versionMigration)
+	for _, sql := range []string{invitationPreviewMigration, sourceMigration, directoryMigration, versionMigration} {
+		executeSQL(t, legacy, sql)
+	}
 	runtime := pool(t, dir, "legacy", "app")
 	s := Store{DB: runtime}
 	actor := Session{"write"}
