@@ -13,6 +13,7 @@ import (
 const maxSubtasks = 20
 
 type ticketPlan struct {
+	Existing    bool       `json:"existing,omitempty"`
 	ParentID    string     `json:"parentID"`
 	ChecklistID string     `json:"checklistID"`
 	Tasks       []planLink `json:"tasks"`
@@ -29,6 +30,7 @@ type dependencyEdit struct {
 }
 
 type planRequest struct {
+	Existing       *existingPlan     `json:"existing"`
 	Dependencies   *dependencyEdit   `json:"dependencies"`
 	Approved       bool              `json:"approved"`
 	ExpectedItem   workItem          `json:"expectedItem"`
@@ -113,7 +115,7 @@ func (a *app) createPlan(w http.ResponseWriter, r *http.Request) {
 	if !a.decode(w, r, &in) {
 		return
 	}
-	if in.Dependencies == nil && (!in.Approved || in.ChecklistID == nil || in.ExpectedAgents == nil || len(in.Tasks) < 1 || len(in.Tasks) > maxSubtasks) {
+	if in.Existing == nil && in.Dependencies == nil && (!in.Approved || in.ChecklistID == nil || in.ExpectedAgents == nil || len(in.Tasks) < 1 || len(in.Tasks) > maxSubtasks) {
 		problem(w, 400, "Review and approve a plan with 1 to 20 tasks.")
 		return
 	}
@@ -121,7 +123,9 @@ func (a *app) createPlan(w http.ResponseWriter, r *http.Request) {
 	ws.mu.Lock()
 	next := ws.data
 	save := next.addPlan
-	if in.Dependencies != nil {
+	if in.Existing != nil {
+		save = next.linkTickets
+	} else if in.Dependencies != nil {
 		save = next.editDependencies
 	}
 	if status, err := save(r.PathValue("id"), in); err != nil {
@@ -203,7 +207,8 @@ func (w *workspaceData) addPlan(id string, in planRequest) (int, error) {
 }
 
 // Validate links again on restore. A child has one parent in the same project,
-// and only siblings in its original batch can block it.
+// and only siblings can block it. Return only source-sharing relationships.
+// Existing tickets keep independent source messages and original history.
 func (w workspaceData) planParents() (map[string]string, error) {
 	if len(w.Plans) == 0 {
 		return nil, nil
@@ -224,7 +229,7 @@ func (w workspaceData) planParents() (map[string]string, error) {
 	for _, p := range w.Plans {
 		i, ok := index[p.ParentID]
 		if !ok || used[p.ParentID] || len(p.Tasks) < 1 || len(p.Tasks) > maxSubtasks ||
-			p.ChecklistID != "" && accepted[p.ChecklistID] != p.ParentID {
+			p.ChecklistID != "" && (p.Existing || accepted[p.ChecklistID] != p.ParentID) {
 			return nil, invalid
 		}
 		parent := w.Items[i]
@@ -232,13 +237,19 @@ func (w workspaceData) planParents() (map[string]string, error) {
 		prior := -1
 		for _, t := range p.Tasks {
 			pos, ok := index[t.ItemID]
+			if !ok || used[t.ItemID] || w.Items[pos].ProjectID != parent.ProjectID {
+				return nil, invalid
+			}
+			used[t.ItemID] = true
+			if p.Existing {
+				continue
+			}
 			history := w.TicketActivity[t.ItemID]
-			if !ok || pos <= i || prior >= 0 && pos != prior+1 || used[t.ItemID] || len(history) == 0 || !history[0].Created ||
-				w.Items[pos].ProjectID != parent.ProjectID || w.Items[pos].MessageID != parent.MessageID {
+			if pos <= i || prior >= 0 && pos != prior+1 || len(history) == 0 || !history[0].Created ||
+				w.Items[pos].MessageID != parent.MessageID {
 				return nil, invalid
 			}
 			prior = pos
-			used[t.ItemID] = true
 			parents[t.ItemID] = parent.ID
 		}
 		if !p.validDependencies() {

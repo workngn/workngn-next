@@ -1,3 +1,4 @@
+import { standalone, useTickets } from "./existing-plan.js";
 import { taskIndex } from "./readiness.js";
 import { html, options, statuses } from "./ui.js";
 
@@ -47,6 +48,7 @@ export function planPanel(state, item) {
       <div class="check-actions">
         ${eligible ? html`<button data-plan="checklist">From accepted checklist</button>` : ""}
         <button data-plan="blank">Start blank plan</button>
+        ${standalone(state, item).length ? html`<button data-plan="existing">Use existing tickets</button>` : ""}
       </div>
       ${check?.acceptedAt && !eligible ? html`<small>The ticket or agent changed. Accept an updated checklist to use it here.</small>` : ""}
     </section>`;
@@ -232,6 +234,7 @@ export function setupPlans({ view, modal, context, error }) {
     if (!button) return;
     const { state } = context;
     const item = state.items.find(t => t.id === button.closest("[data-parent]").dataset.parent);
+    if (button.dataset.plan === "existing") return useTickets({ view, modal, context, error }, item, people(state));
     if (button.dataset.plan === "dependencies") return editDependencies({ view, modal, context, error }, item);
     const check = button.dataset.plan === "checklist" ? latest(state, item) : null;
     const lines = check ? checklistLines(state, check) : {titles: [], questions: []};
