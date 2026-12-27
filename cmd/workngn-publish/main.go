@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -41,10 +42,11 @@ func run(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("workngn-publish", flag.ContinueOnError)
 	flags.Usage = func() {
 		fmt.Fprintln(os.Stderr, "Usage: workngn-publish [preview|draft|refresh|status] [flags]")
-		fmt.Fprintln(os.Stderr, "Stop Workngn first unless using preview -while-open. Only status is offline. Draft requires interactive approval.")
+		fmt.Fprintln(os.Stderr, "Use -while-open for read-only preview, status or refresh. Otherwise stop Workngn first. Only status is offline. Draft requires interactive approval.")
 		flags.PrintDefaults()
 	}
-	whileOpen := flags.Bool("while-open", false, "preview a saved decision while Workngn stays open (read only)")
+	whileOpen := flags.Bool("while-open", false, "read a decision or GitHub result without modifying the workspace")
+	snapshot := flags.String("snapshot", "", "snapshot from status -while-open, required for refresh -while-open")
 	var o publish.Owner
 	flags.StringVar(&o.Checkout, "repo", "", "absolute checkout path")
 	flags.StringVar(&o.Data, "data", "", "absolute private folder containing state.json")
@@ -64,8 +66,33 @@ func run(ctx context.Context, args []string) error {
 	if flags.NArg() != 0 {
 		return errors.New("unexpected argument")
 	}
-	if *whileOpen && action != "preview" {
-		return errors.New("use -while-open only with preview")
+	if *snapshot != "" && (!*whileOpen || action != "refresh") {
+		return errors.New("use -snapshot only with refresh -while-open")
+	}
+	if *whileOpen {
+		switch action {
+		case "preview":
+		case "status":
+			saved, err := o.StatusWhileOpen(ctx)
+			if err != nil {
+				return err
+			}
+			return json.NewEncoder(os.Stdout).Encode(saved)
+		case "refresh":
+			if *snapshot == "" {
+				return errors.New("review status -while-open first and supply -snapshot")
+			}
+			fresh, err := o.RefreshWhileOpen(ctx, *snapshot)
+			if err != nil {
+				return err
+			}
+			var text strings.Builder
+			fmt.Fprintln(&text, "Temporary GitHub result for the accepted head. The saved result has not changed.")
+			printReceipt(&text, fresh)
+			return writeFull(os.Stdout, text.String())
+		default:
+			return errors.New("use -while-open only with preview, status or refresh")
+		}
 	}
 	var receipt publish.Receipt
 	var err error

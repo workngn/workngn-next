@@ -61,7 +61,14 @@ func private(info os.FileInfo) bool {
 }
 
 func (o Owner) snapshot() (*snapshot, error) {
-	if !filepath.IsAbs(o.Checkout) || !filepath.IsAbs(o.Data) || !ticket.MatchString(o.TicketID) || !sha.MatchString(o.Commit) {
+	if !sha.MatchString(o.Commit) {
+		return nil, errStore
+	}
+	return o.ticketSnapshot()
+}
+
+func (o Owner) ticketSnapshot() (*snapshot, error) {
+	if !filepath.IsAbs(o.Checkout) || !filepath.IsAbs(o.Data) || !ticket.MatchString(o.TicketID) {
 		return nil, errStore
 	}
 	checkout, err := filepath.EvalSymlinks(o.Checkout)

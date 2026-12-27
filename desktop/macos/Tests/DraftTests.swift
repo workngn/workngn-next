@@ -50,6 +50,34 @@ struct DraftTests {
         precondition(args.suffix(14) == ["-ticket", id, "-commit", sha, "-repository", "org/repo", "-base", "release/one",
                                         "-git", "/usr/bin/git", "-gh", fake.path, "-gh-config", dir.path])
 
+        let payload = ["workspaceID": "workspace", "ticketID": id, "action": "status"]
+        let lookup = StatusRequest(payload)!
+        precondition(DraftRequest(payload) == nil && StatusRequest(fields) == nil)
+        precondition(lookup.matches(URL(string: "http://127.0.0.1:8888/#WNG-2"), origin))
+        precondition(!lookup.matches(URL(string: "http://127.0.0.1:8888/#WNG-3"), origin))
+        for (key, value) in [("commit", sha), ("repository", "other/project"), ("ticketID", id + "\n"), ("action", "draft")] {
+            var changed = payload
+            changed[key] = value
+            precondition(StatusRequest(changed) == nil)
+        }
+        let offline = lookup.arguments(home: dir, repo: repo)
+        precondition(offline == ["status", "-while-open", "-repo", repo.path, "-data", args[5], "-ticket", id])
+        let stamp = String(repeating: "a", count: 64)
+        let raw = """
+        {"snapshot":"\(stamp)","receipt":{"ticketID":"\(id)","commit":"\(sha)","head":"workngn/\(id)-\(sha)",
+        "url":"https://github.com/org/repo/pull/10","repository":"org/repo","base":"release/one","state":"open",
+        "updatedAt":"2026-01-01T12:00:00Z","checks":{"known":true,"passed":3,"pending":1,"failed":0,"other":0}}}
+        """
+        let status = SavedStatus.read(raw, for: lookup)!
+        precondition(status.summary.contains("3 passed, 1 pending"))
+        precondition(status.summary.contains(sha) && !status.summary.contains(stamp))
+        let online = status.arguments(lookup, home: dir, repo: repo, gh: fake, profile: profile.url)
+        precondition(online == ["refresh"] + Array(args.dropFirst()) + ["-snapshot", stamp])
+        for (part, replacement) in [("open", "merged"), ("true", "false"), ("3,", "2100,"),
+                                    ("org/repo/pull", "org/other/pull"), (stamp, "short"), (id, "WNG-4")] {
+            precondition(SavedStatus.read(raw.replacingOccurrences(of: part, with: replacement), for: lookup) == nil)
+        }
+
         // Only synthetic output. No installation discovery, live profiles or network.
         let shell = URL(fileURLWithPath: "/bin/sh")
         let result = await DraftJob().run(shell, arguments: ["-c", "printf 'complete preview\\n'"])

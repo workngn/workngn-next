@@ -332,7 +332,26 @@ esac
     assert.equal(requests, 3);
     assert.equal(await page.evaluate(() => sessionStorage.length + localStorage.length), 0);
     await expect(observer.locator("#draft-preview")).toHaveCount(0);
-    if (multi) await checkPreview();
+    await expect(observer.locator("#github-status")).toHaveCount(0);
+    if (multi) {
+      await expect(page.locator("#github-status")).toHaveCount(0);
+      await checkPreview();
+    } else {
+      // A Mac window with only the read-only bridge can ask the private
+      // helper to resolve this ticket without learning the accepted SHA.
+      await observer.exposeFunction("savedStatus", payload => { previews.push(payload); return true; });
+      await observer.addInitScript(() => {
+        window.webkit = { messageHandlers: { workngnDraft: { postMessage: window.savedStatus } } };
+      });
+      await observer.reload();
+      await expect(observer.locator("#ticket")).toContainText("Locked edit");
+      await expect(observer.locator("#draft-preview")).toHaveCount(0);
+      const status = observer.locator("#github-status");
+      await status.focus();
+      await observer.keyboard.press("Enter");
+      await expect(status).toBeEnabled();
+      assert.deepEqual(previews, [{ workspaceID, ticketID: "WNG-1", action: "status" }]);
+    }
     verifyCheckout();
     console.log(engine.name() + (multi ? " coordinated" : "") + " native Git edit bridge passed");
   } finally {

@@ -43,7 +43,12 @@ func (w workspace) checks(commit string) Checks {
 						return Checks{}
 					}
 					seen[s.ID] = true
-					result.count(s.State)
+					switch s.State {
+					case "success", "pending", "failure", "error":
+						result.count(s.State)
+					default:
+						return Checks{}
+					}
 				}
 			} else {
 				if response.Runs == nil || len(response.Runs) != count {
@@ -54,10 +59,19 @@ func (w workspace) checks(commit string) Checks {
 						return Checks{}
 					}
 					seen[run.ID] = true
-					if run.Status == "completed" {
+					switch run.Status {
+					case "completed":
+						if run.Conclusion == "" || run.Conclusion == "pending" {
+							return Checks{}
+						}
 						result.count(run.Conclusion)
-					} else {
+					case "queued", "in_progress", "waiting", "requested", "pending":
+						if run.Conclusion != "" {
+							return Checks{}
+						}
 						result.Pending++
+					default:
+						return Checks{}
 					}
 				}
 			}

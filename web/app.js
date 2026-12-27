@@ -522,25 +522,17 @@ async function accept(ticket) {
   if (selected() === ticket) request("/api/tickets/" + ticket.id + "/accept", data);
 }
 
-function draftPreview(ticket) {
-  const bridge = desktopGit && window.webkit?.messageHandlers?.workngnDraft;
-  if (!bridge || ticket.status !== "accepted" || !/^[0-9a-f]{40}$/.test(ticket.commit) ||
-      (ticket.edit && (!gitOwner || !codex.unlocked))) {
-    return element("p", "explain", "GitHub preview is unavailable for this ticket here.");
-  }
-  const button = element("button", "secondary", "Preview GitHub draft…");
-  button.id = "draft-preview";
+function draftControl(ticket, bridge, hint, status) {
+  const button = element("button", "secondary", status ? "View GitHub status…" : "Preview GitHub draft…");
+  button.id = status ? "github-status" : "draft-preview";
   button.type = "button";
-  const hint = element("p", "explain", ticket.edit && ticket.files
-    ? "Confirm before contacting GitHub. Review changed files and unchanged context on your Mac. Publishing coordinated edits is disabled."
-    : "Choose a repository and base on your Mac. Confirm before contacting GitHub. This preview won’t push code or create a draft.");
-  hint.setAttribute("role", "status");
   button.onclick = async event => {
     if (!event.isTrusted || busy || restarted || button.disabled || selected()?.id !== ticket.id) return;
     if (location.hash !== "#" + ticket.id) history.replaceState(null, "", "#" + ticket.id);
     button.disabled = true;
     try {
-      await bridge.postMessage({ workspaceID, ticketID: ticket.id, commit: ticket.commit });
+      await bridge.postMessage(status ? { workspaceID, ticketID: ticket.id, action: "status" }
+        : { workspaceID, ticketID: ticket.id, commit: ticket.commit });
     } catch {
       hint.textContent = "Reopen the accepted ticket in the Mac Git review window and try again.";
     } finally {
@@ -548,7 +540,24 @@ function draftPreview(ticket) {
       if (button.isConnected && selected()?.id === ticket.id) button.focus();
     }
   };
-  return element("section", "draft-preview", button, hint);
+  return button;
+}
+
+function draftPreview(ticket) {
+  const bridge = desktopGit && window.webkit?.messageHandlers?.workngnDraft;
+  const locked = ticket.edit && (!gitOwner || !codex.unlocked);
+  const coordinated = ticket.edit && ticket.files;
+  if (!bridge || ticket.status !== "accepted" || (!locked && !/^[0-9a-f]{40}$/.test(ticket.commit))) {
+    return element("p", "explain", "GitHub preview is unavailable for this ticket here.");
+  }
+  const hint = element("p", "explain", coordinated
+    ? "Confirm before contacting GitHub. Review changed files and unchanged context on your Mac. Publishing coordinated edits is disabled."
+    : "View a saved pull request offline. Refresh asks before contacting GitHub and leaves the saved result unchanged.");
+  hint.setAttribute("role", "status");
+  const controls = element("div", "actions");
+  if (!locked) controls.append(draftControl(ticket, bridge, hint, false));
+  if (!coordinated) controls.append(draftControl(ticket, bridge, hint, true));
+  return element("section", "draft-preview", controls, hint);
 }
 
 function publication(ticket) {
@@ -765,6 +774,7 @@ function renderTicket(t) {
   if (t.edit && !codex.unlocked) {
     article.replaceChildren(element("div", "ticket-meta", element("code", "", t.id), badge(t)),
       element("h1", "", "Locked edit"), element("p", "explain", accountStatus()));
+    if (t.status === "accepted" && desktopGit && window.webkit?.messageHandlers?.workngnDraft) article.append(draftPreview(t));
     return;
   }
   const paths = coordinatedPaths(t);

@@ -62,6 +62,14 @@ Sharing requires an original thread and matching project text. Later edits to th
 
 To work on two tickets, prepare the second ticket separately. Each has its own copy folder. Reopen the checkout and select the ticket by ID to continue. Only the Mac checkout window shows handoff details. If a check fails, refresh and inspect the task, file, branch and base before retrying. **Cancel handoff…** closes the ticket and preserves files and commits. If interrupted, inspect any partial copy and use a new ticket. Keep the checkout, its branches and its matching data folder together.
 
+### Check a pull request without closing the workspace
+
+Select the accepted ticket in **Git Review** and choose **View GitHub status…**. This works in the offline Mac build without a model connection. It reads the last verified result from this Mac. A pull request created elsewhere has no saved receipt. Coordinated Codex edits support preview only.
+
+Choose **Refresh…** for a temporary update. Pick your private GitHub CLI configuration folder. Check the repository, pull request, base branch, accepted head, trusted CLI and folder before choosing **Read GitHub**. GitHub receives the repository, pull request number and commit ID. **Stop** cancels waiting. A request may already have reached GitHub.
+
+The Mac sheet shows the state, check counts and any merge commit for that exact accepted head at the time shown. Missing checks and zero checks do not mean success. If the head or saved data changed, reopen the ticket and check the original result. The refresh cannot publish, merge or replace the saved snapshot. To persist a new result, close this checkout and use [the separate refresh command](../../cmd/workngn-publish/README.md#other-commands).
+
 ### Preview a GitHub draft
 
 Open an accepted local brief, Codex edit of one to four files or manual handoff of one to eight files in **Git Review**. Choose **Preview GitHub draft…** to inspect the proposed draft while the checkout stays open. This option belongs to the Mac Git window. A browser cannot start it.
@@ -73,7 +81,7 @@ Open an accepted local brief, Codex edit of one to four files or manual handoff 
 
 For a coordinated Codex edit the sheet also shows each unchanged context file in full. Keep the Git objects for any earlier proposals. Publishing these edits is disabled, including in Terminal.
 
-This is a snapshot. A changed workspace, mismatched remote base, missing review branch or unavailable profile can prevent verification. Keep the original checkout and handoff folder, check access and retry while the workspace is idle. For supported tickets, close the Git window before creating a draft or refreshing a saved result with the separate command. Publishing requires another review and explicit approval.
+This is a snapshot. A changed workspace, mismatched remote base, missing review branch or unavailable profile can prevent verification. Keep the original checkout and handoff folder, check access and retry while the workspace is idle. For supported tickets, close the Git window before using the separate command to create a draft or replace a saved result. Publishing requires another review and explicit approval.
 
 ### Why publication still needs Terminal
 
