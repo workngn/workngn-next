@@ -132,6 +132,25 @@ UPDATE hosted.workspaces SET plan_name = $2, seat_limit = $3 WHERE id = $1;
 
 Acceptance checks the cap while holding the same workspace lock as membership and plan changes. Reducing a limit keeps current access and blocks joins until a seat is available. A refused invitation can be reviewed and accepted again while it is still pending and unexpired. The recipient receives the usual denial without plan details.
 
+### Synthetic subscription lifecycle
+
+Run `go test -race -count=1 -run '^TestSubscription' .` with the PostgreSQL prerequisites above. Only these tests install the [sandbox ledger](testdata/subscriptions.sql), in disposable clusters. It has no production migration, application route or provider connection. Neither service login can read invoices or deliver events. Never install this fixture on a shared database.
+
+The fixture models one event stream per workspace. Test event IDs and invoice IDs are globally unique across workspaces. Consecutive steps start at one. Exact retries return `duplicate` even after later changes. A different payload under the same ID, a gap, a stale step or a conflicting invoice returns `rejected` without consuming the step. Retry gaps after the missing events arrive. The invoice view shows the last payment state for each bill. The ledger retains previous deliveries. Seat updates and events commit together under the same workspace lock used by invitation acceptance.
+
+| Test event | Invoice and plan | Effect on future joins |
+| --- | --- | --- |
+| `paid` | New invoice for `Test 3` or `Test 8`, or the exact failed invoice and tier | Allow up to three or eight seats |
+| `failed` | New renewal invoice after a payment | Reduce the limit to one |
+| `refunded` | Full refund of the latest paid invoice | Reduce the limit to one |
+| `cancelled` | No invoice or plan, immediately following a payment or failed renewal | Reduce the limit to one without changing invoice history |
+
+All outcomes retain current roles, access and content. A fresh payment can restart a cancelled or refunded plan. The recovery test restores a synthetic archive to an independent cluster, replays the paid event, applies a later cancellation and checks the cap with a fresh session and separately reconciled owner.
+
+These fixture rules are illustrative. They do not set prices, terms, billing periods or a retention policy. They model no currency amounts, partial refunds, provider fees or AI usage. Live checkout would need a selected provider, authenticated event delivery, an authoritative subscription-to-workspace mapping, post-restore reconciliation and review of pricing and terms.
+
+### Restoring seat limits
+
 After recovery, compare restored limits with current operator configuration before accepting invitations. Usage is recalculated from restored content and reconciled memberships. Keep joins paused when reverting to a schema without the seat check. Run `go test -race -count=1 -run 'Usage|IndependentClusterRecovery' .` for the isolated admission and recovery tests.
 
 ## Recovery rehearsal and limits
