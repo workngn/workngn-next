@@ -1,0 +1,68 @@
+name: Source candidates
+
+on:
+  workflow_run:
+    workflows: [Checks]
+    types: [completed]
+    branches: [main]
+  schedule:
+    # 08:30 Dubai, ahead of the 09:00 manager review.
+    - cron: '30 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  prepare:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' ||
+       (github.event_name == 'workflow_dispatch' &&
+        github.actor == (vars.RELEASE_OWNER || github.repository_owner) &&
+        github.triggering_actor == github.actor) ||
+       (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.conclusion == 'success'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: ${{ fromJSON(github.event_name == 'schedule' && '["canary","beta","stable"]' || github.event_name == 'workflow_dispatch' && '["stable"]' || '["test"]') }}
+    concurrency:
+      group: candidate-${{ matrix.channel }}-${{ github.event.workflow_run.head_sha || github.sha }}
+      cancel-in-progress: false
+    env:
+      CANDIDATE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+      CHECKS_NUMBER: ${{ github.event.workflow_run.run_number }}
+      CHANNEL: ${{ matrix.channel }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - run: node --test tools/preview/channels/channels.test.mjs
+      - id: candidate
+        run: node tools/preview/channels/workflow.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - if: steps.candidate.outputs.name != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ steps.candidate.outputs.name }}
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+          path: |
+            ${{ runner.temp }}/candidate/source.tar
+            ${{ runner.temp }}/candidate/NOTES.md
+            ${{ runner.temp }}/candidate/SHA256SUMS

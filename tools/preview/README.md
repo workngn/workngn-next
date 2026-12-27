@@ -1,5 +1,7 @@
 # Local preview builds
 
+See [Source release candidates](channels/README.md) for the Dubai schedule, feature markers and owner review. Mac previews stay local.
+
 Use a trusted checkout on macOS or Linux with Git and Go 1.27. From the repository root, record the full Git revision and use a clean tree so the packaging tool and embedded quickstart match the source being tested.
 
 ```sh
