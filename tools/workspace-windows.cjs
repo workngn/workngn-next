@@ -8,6 +8,69 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
+// Delay each assignment until the user has had a chance to move elsewhere.
+async function assignmentFocus(page) {
+  await page.evaluate(async () => {
+    const { workspaceID } = await (await fetch("/api/workspace")).json();
+    async function create(path, values) {
+      const response = await fetch("/api/workspace/" + path, {
+        method: "POST", body: JSON.stringify(values),
+        headers: { "Content-Type": "application/json", "X-Workspace-ID": workspaceID },
+      });
+      if (!response.ok) throw new Error("Could not prepare " + path);
+    }
+    for (const name of ["Ada", "Bea"]) {
+      await create("agents", { name, role: "Reviewer", provider: "demo", instructions: "" });
+    }
+    for (let i = 2; i <= 6; i++) {
+      await create("items", { projectID: "P-1", title: "Reminder " + i, status: "backlog",
+        priority: "normal", assigneeID: i === 2 ? "A-1" : "" });
+    }
+  });
+  await page.reload();
+  await page.goto(new URL("#agents", page.url()).href);
+  const focused = locator => locator.evaluate(el => el === document.activeElement);
+  async function assign(id, duringWrite) {
+    const select = page.locator(".agent-assignment select");
+    await select.selectOption(id);
+    const assign = page.locator(".agent-assignment button");
+    await assign.focus();
+    const path = "/api/workspace/items/" + id;
+    if (duringWrite) {
+      await page.route("**" + path, async route => {
+        await duringWrite();
+        await route.continue();
+      }, { times: 1 });
+    }
+    const response = page.waitForResponse("**" + path);
+    await page.keyboard.press("Enter");
+    assert.ok((await response).ok());
+    await page.locator("#refresh:enabled").waitFor();
+  }
+
+  await assign("WNG-3");
+  const link = page.locator('.agent-ticket[href="#item/WNG-3"]');
+  assert.ok(await focused(link));
+  assert.equal(new URL(page.url()).hash, "#agents");
+  assert.ok(await link.evaluate(el => {
+    const r = el.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    return el.matches(":focus-visible") && style.outlineStyle !== "none" &&
+      parseFloat(style.outlineWidth) > 0 && r.top >= 0 && r.bottom <= innerHeight &&
+      r.left >= 0 && r.right <= innerWidth;
+  }));
+
+  const create = page.locator(".agent-toolbar button");
+  await assign("WNG-4", () => create.focus());
+  assert.ok(await focused(create));
+  await assign("WNG-5", () => page.locator('[data-agent="A-2"]').click());
+  assert.equal(await page.locator(".agent-title").textContent(), "Bea");
+  assert.ok(await focused(page.locator(".agent-title")));
+  await assign("WNG-6", () => page.goto(new URL("#channel/C-1", page.url()).href));
+  assert.equal(new URL(page.url()).hash, "#channel/C-1");
+  assert.ok(await focused(page.locator("#heading")));
+}
+
 async function check(engine, width, tmp, binary) {
   const browser = await engine.launch();
   const proc = spawn(binary, ["-desktop", "-listen", "127.0.0.1:0", "-data", path.join(tmp, engine.name())],
@@ -82,6 +145,7 @@ async function check(engine, width, tmp, binary) {
     await b.locator(".conversation > .back").click();
     await b.locator(".message-hit").last().click();
     assert.equal(await editor.inputValue(), "Keep this unfinished draft");
+    await assignmentFocus(a);
     assert.deepEqual(errors, []);
     console.log(engine.name(), "two windows passed");
   } finally {
