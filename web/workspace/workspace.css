@@ -183,3 +183,17 @@ body > dialog blockquote { margin: 0; max-height: 115px; overflow: auto }
   .toolbar button { padding-inline: 9px }
   .toolbar .glyph { display: none }
 }
+
+.checklist { margin: 28px 0 10px; border: 1px solid var(--border); border-radius: 14px; padding: 20px; display: grid; gap: 14px; overflow-wrap: anywhere }
+.checklist header, .check-actions { display: flex; gap: 12px; align-items: center }
+.check-actions { flex-wrap: wrap }
+.checklist .check-icon { display: grid; place-items: center; background: #fff1e9; color: #ad431c; width: 38px; height: 38px; border-radius: 11px }
+.checklist :is(h3,p) { margin: 0 }
+.checklist small, .check-form small { display: block; color: var(--muted); font-size: 13px }
+.checklist summary { cursor: pointer; font-size: 14px }
+.check-text { white-space: pre-wrap; padding: 14px; border-radius: 9px; background: #f6f7f9; line-height: 1.55; overflow-wrap: anywhere; margin-top: 5px }
+.check-form fieldset { display: grid; gap: 8px; border: 0; padding: 0; margin: 0; min-width: 0 }
+.check-form legend { font-size: 14px; font-weight: 600; margin-bottom: 8px }
+body > dialog .check-option { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border-radius: 9px; background: #f6f7f9; cursor: pointer; white-space: pre-wrap; font-weight: 400 }
+body > dialog .check-option input { width: 18px; height: 18px; flex: none; accent-color: #24262b; margin: 1px 0 }
+.check-form .modal-actions { flex-wrap: wrap }

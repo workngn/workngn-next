@@ -1,3 +1,4 @@
+import { setupChecklists } from "./checklists.js";
 import { renderAgents } from "./agents.js";
 import { conversation, details, dialogForm, sidebar, tickets, welcome } from "./screens.js";
 import { html, icon } from "./ui.js";
@@ -31,6 +32,7 @@ async function request(path, payload) {
     if (!next.workspaceID || (state && next.workspaceID !== state.workspaceID)) {
       throw new Error("Workngn restarted. Copy your drafts, then reload to reopen the workspace.");
     }
+    if (payload?.action === "preview") return next;
     state = next;
     return response.headers.get("X-Created-ID");
   } catch (err) {
@@ -61,6 +63,8 @@ const context = {
     return id;
   },
 };
+
+setupChecklists({ view, modal, context, request, error });
 
 function render() {
   if (!state) return;

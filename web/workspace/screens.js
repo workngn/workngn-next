@@ -1,3 +1,4 @@
+import { checklistPanel } from "./checklists.js";
 import { badge, html, icon, options, priorities, statuses } from "./ui.js";
 
 const agentName = (state, id) => {
@@ -48,7 +49,8 @@ export function welcome() {
 }
 
 function messageRow(state, message, inThread) {
-  const ticket = state.items.find(item => item.messageID === message.id);
+  const shared = state.checklists.find(c => c.replyID === message.id);
+  const ticket = state.items.find(item => shared ? item.id === shared.input.item.id : item.messageID === message.id);
   const count = state.messages.filter(reply => reply.parentID === message.id).length;
   const date = new Date(message.createdAt);
   return html`<article class="message">
@@ -141,6 +143,7 @@ export function details(state, project, item, board) {
     <h3>Description</h3><p>${item.description || "No description yet."}</p>
     ${source ? html`<h3>Original message</h3><blockquote>${source.body}</blockquote>
       <a class="back" href="#thread/${source.parentID || source.id}">Open thread in #${channel.name} ${icon("arrow")}</a>` : ""}
+    ${source ? checklistPanel(state, item, source) : ""}
   </article>`;
 }
 

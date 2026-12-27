@@ -147,6 +147,7 @@ func (a *app) handler(authority string) http.Handler {
 		http.ServeFileFS(w, r, assets, "web"+r.URL.Path)
 	})
 	mux.HandleFunc("GET /api/workspace", a.workspaceState)
+	mux.HandleFunc("POST /api/workspace/items/{id}/checklist", a.checklist)
 	mux.HandleFunc("POST /api/workspace/{kind}", a.workspaceChange)
 	mux.HandleFunc("POST /api/workspace/{kind}/{id}", a.workspaceChange)
 	if a.repo != "" {

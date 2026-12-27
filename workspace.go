@@ -20,18 +20,20 @@ import (
 // Personal work and checkout-specific conversations never share a file or
 // reference ticket history, repository contents, receipts or provider state.
 type workspaceStore struct {
-	mu   sync.Mutex
-	path string
-	last os.FileInfo
-	data workspaceData
+	pending *checklistApproval
+	mu      sync.Mutex
+	path    string
+	last    os.FileInfo
+	data    workspaceData
 }
 
 type workspaceData struct {
-	Projects []localProject `json:"projects"`
-	Channels []channel      `json:"channels"`
-	Messages []message      `json:"messages"`
-	Items    []workItem     `json:"items"`
-	Agents   []localAgent   `json:"agents"`
+	Checklists []checklist    `json:"checklists"`
+	Projects   []localProject `json:"projects"`
+	Channels   []channel      `json:"channels"`
+	Messages   []message      `json:"messages"`
+	Items      []workItem     `json:"items"`
+	Agents     []localAgent   `json:"agents"`
 }
 
 type workspaceFile struct {
@@ -87,7 +89,7 @@ func (a *app) openWorkspace() error {
 	}
 	info, err := a.root.Lstat(ws.path)
 	if errors.Is(err, os.ErrNotExist) {
-		ws.data = workspaceData{[]localProject{}, []channel{}, []message{}, []workItem{}, []localAgent{}}
+		ws.data = workspaceData{[]checklist{}, []localProject{}, []channel{}, []message{}, []workItem{}, []localAgent{}}
 		return nil
 	}
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Sys().(*syscall.Stat_t).Nlink != 1 {
@@ -102,6 +104,9 @@ func (a *app) openWorkspace() error {
 	var file workspaceFile
 	if !utf8.Valid(raw) || d.Decode(&file) != nil || d.Decode(new(any)) != io.EOF || file.Version != 1 || file.Repo != a.repo || file.validate() != nil {
 		return errors.New("cannot verify this workspace. Its data was left unchanged")
+	}
+	if file.Checklists == nil {
+		file.Checklists = []checklist{}
 	}
 	ws.last = info
 	ws.data = file.workspaceData
@@ -199,5 +204,5 @@ func (w workspaceData) validate() error {
 			linked[t.MessageID] = true
 		}
 	}
-	return nil
+	return w.validateChecklists(messages)
 }
