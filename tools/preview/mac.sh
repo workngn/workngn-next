@@ -47,7 +47,7 @@ dest="$work/stage/$folder"
 app='Workngn Next.app'
 contents="$app/Contents"
 set -- workngn-next workngn-handoff workngn-publish LICENSE QUICKSTART.md \
-    "$contents/Info.plist" "$contents/MacOS/Workngn" "$contents/Helpers/workngn" \
+    "$contents/Info.plist" "$contents/MacOS/Workngn" "$contents/Helpers/workngn" "$contents/Helpers/workngn-publish" \
     "$contents/Resources/Workngn.icns" "$contents/Resources/LICENSE" "$contents/_CodeSignature/CodeResources"
 (
     cd "$dest"
@@ -77,10 +77,11 @@ ditto -x -k "$work/$archive" "$work/checked"
     cmp manifest.json "$dest/manifest.json"
     cmp SHA256SUMS "$dest/SHA256SUMS"
     shasum -a 256 -c SHA256SUMS
-    for binary in workngn-next workngn-handoff workngn-publish "$contents/MacOS/Workngn" "$contents/Helpers/workngn"; do
+    for binary in workngn-next workngn-handoff workngn-publish "$contents/MacOS/Workngn" "$contents/Helpers/workngn" "$contents/Helpers/workngn-publish"; do
         [ -x "$binary" ] && [ "$(lipo -archs "$binary")" = arm64 ] || fail 'Expected an executable for arm64.'
     done
     codesign --verify --strict "$contents/Helpers/workngn"
+    codesign --verify --strict "$contents/Helpers/workngn-publish"
     codesign --verify --deep --strict "$app"
 )
 cp "$dest/manifest.json" "$work/manifest.json"
