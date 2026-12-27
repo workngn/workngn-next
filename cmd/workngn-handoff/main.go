@@ -67,6 +67,9 @@ func run(ctx context.Context, args []string, in io.Reader, out io.Writer) error 
 		fmt.Fprintln(out, "Run review with the same flags when finished. Workngn never deletes your handoff.")
 	case "review":
 		r, err := h.Review(ctx)
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return errors.New("review interrupted. Check the local branch and retry review with the same inputs. No acceptance was recorded")
+		}
 		if err != nil {
 			return err
 		}

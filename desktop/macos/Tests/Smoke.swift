@@ -19,6 +19,8 @@ struct Smoke {
         var picked = false
         var checks = 0
         var backupFile: URL?
+        var checkoutPicks = 0
+        var sourcePicks = 0
 
         let delegate = App(home: mode == "restore" ? restored : home, pickBackupFolder: { _, done in
             precondition(mode == "backup" && !picked)
@@ -38,6 +40,14 @@ struct Smoke {
             }
             precondition(checks == 3)
             done(backupFile!)
+        }, pickCheckout: { _, done in
+            precondition(mode == "checkout")
+            checkoutPicks += 1
+            done(home.appendingPathComponent(checkoutPicks == 2 ? "Not a checkout" : "Sample checkout"))
+        }, pickSource: { _, repo in
+            precondition(mode == "checkout" && repo.lastPathComponent == "Sample checkout")
+            sourcePicks += 1
+            return sourcePicks == 1 ? nil : repo.appendingPathComponent("layout.css")
         }) { url in
             precondition(mode == "browser")
             opened.append(url)
@@ -57,7 +67,7 @@ struct Smoke {
             try! other.run()
             precondition(Origin(launchLine(output.fileHandleForReading) ?? "") != nil)
         }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 25) { exit(2) }
+        DispatchQueue.global().asyncAfter(deadline: .now() + (mode == "checkout" ? 60 : 25)) { exit(2) }
         var testedNavigation = false
         var stage = 0
         var checkingDraft = false
@@ -72,6 +82,14 @@ struct Smoke {
                 }
                 if let web = root as? WKWebView {
                     precondition(!other.isRunning)
+                    if mode == "checkout" {
+                        guard web.url != nil, !web.isLoading else { poll(); return }
+                        Task { @MainActor in
+                            do { try await checkoutSmoke(web, delegate, home) }
+                            catch { fatalError("Checkout smoke failed: \(error)") }
+                        }
+                        return
+                    }
                     if mode == "backup" || mode == "restore" {
                         let item = app.mainMenu!.item(withTitle: "File")!.submenu!.item(withTitle: "Back Up Workspace…")!
                         if stage == 2 {
@@ -413,3 +431,217 @@ if (stage === 0) {
 if (field.value !== 'Unsent backup draft' || !window.workngnHasDrafts()) throw Error();
 return true;
 """
+
+@MainActor
+private func checkoutSmoke(_ personal: WKWebView, _ delegate: App, _ home: URL) async throws {
+    func evaluate(_ web: WKWebView, _ script: String, _ arguments: [String: Any]) async throws -> Any? {
+        try await withCheckedThrowingContinuation { continuation in
+            web.callAsyncJavaScript(script, arguments: arguments, in: nil, in: .page) {
+                continuation.resume(with: $0)
+            }
+        }
+    }
+    func pause() async throws { try await Task.sleep(nanoseconds: 100_000_000) }
+    func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
+    func checkDraft(_ create: Bool) async throws {
+        let script = """
+        const field = document.querySelector('.composer textarea');
+        if (!field) return false;
+        const state = await fetch('/api/workspace').then(r => r.json());
+        if (state.projects[0].name !== 'Disposable test' || state.items.length) throw Error();
+        if (create) {
+          field.value = 'Keep personal draft';
+          field.dispatchEvent(new Event('input', {bubbles:true}));
+        }
+        return field.value === 'Keep personal draft' && window.workngnHasDrafts();
+        """
+        while try await evaluate(personal, script, ["create": create]) as? Bool != true { try await pause() }
+    }
+
+    let item = NSApp.mainMenu!.item(withTitle: "File")!.submenu!.item(withTitle: "Open Git Checkout…")!
+    func open(_ folder: String, jobs: Int) async throws -> NSWindow? {
+        while !delegate.validateMenuItem(item) || personal.window?.attachedSheet != nil { try await pause() }
+        precondition(NSApp.sendAction(item.action!, to: item.target, from: item))
+        let sheet = personal.window!.attachedSheet!
+        let content = views(sheet.contentView!)
+        let path = home.appendingPathComponent(folder).path
+        precondition(content.contains { ($0 as? NSTextField)?.stringValue.hasPrefix(path + "\n") == true })
+        let popup = content.compactMap { $0 as? NSPopUpButton }.first!
+        precondition(popup.indexOfSelectedItem == 0 && popup.numberOfItems == 2)
+        if jobs == 2 { popup.selectItem(at: 1) }
+        personal.window!.endSheet(sheet, returnCode: jobs == 0 ? .alertFirstButtonReturn : .alertSecondButtonReturn)
+        while personal.window?.attachedSheet != nil { try await pause() }
+        if jobs == 0 { return nil }
+        while true {
+            for window in NSApp.windows where window.title == "Git Review — " + folder {
+                if jobs == 1 && folder == "Not a checkout" {
+                    if views(window.contentView!).contains(where: {
+                        ($0 as? NSTextField)?.stringValue.contains("Choose a regular Git checkout") == true
+                    }) { return window }
+                } else if let web = window.contentView as? WKWebView, web.url != nil, !web.isLoading {
+                    return window
+                }
+            }
+            try await pause()
+        }
+    }
+
+    try await checkDraft(true)
+    _ = try await open("Sample checkout", jobs: 0)
+    let invalid = try await open("Not a checkout", jobs: 1)!
+    invalid.close()
+    var accepted = ""
+    for jobs in [2, 1] {
+        let window = try await open("Sample checkout", jobs: jobs)!
+        let web = window.contentView as! WKWebView
+        let exercise = """
+        const get = selector => document.querySelector(selector);
+        async function waitFor(test) {
+          for (let n = 0; n < 100; ++n) {
+            if (test()) return;
+            await new Promise(resolve => setTimeout(resolve, 50));
+          }
+          throw Error('Missing checkout control');
+        }
+        const state = () => fetch('/api/state').then(r => r.json());
+        const button = name => [...document.querySelectorAll('#ticket button')]
+          .find(b => b.textContent === name && !b.disabled);
+        const initial = await state();
+        if (!initial.desktop || initial.localJobLimit !== jobs || initial.codex?.enabled ||
+            window.webkit?.messageHandlers?.workngnOwner || window.webkit?.messageHandlers?.workngnSetup) throw Error();
+        if (jobs === 2) {
+          await waitFor(() => !get('#create').hidden && !get('#title').readOnly);
+          get('#title').value = 'Local checkout test';
+          get('#title').dispatchEvent(new Event('input', {bubbles:true}));
+          get('#submit').click();
+          await waitFor(() => button('Run demo'));
+          button('Run demo').click();
+          await waitFor(() => button('Accept result'));
+          if (!get('#ticket .patch').textContent.includes('docs/tasks/WNG-1.md')) throw Error();
+          button('Accept result').click();
+          get('#confirm').click();
+        }
+        await waitFor(() => get('#ticket').innerText.includes('Accepted locally'));
+        const text = document.body.innerText;
+        if (!text.includes('Offline Git review') || /Off PATH|-codex-|-receipts|-local-jobs/.test(text)) throw Error();
+        const tickets = (await state()).tickets;
+        if (tickets.length !== 1 || tickets[0].provider !== 'demo' || tickets[0].status !== 'accepted') throw Error();
+        return tickets[0].commit;
+        """
+        let commit = try await evaluate(web, exercise, ["jobs": jobs]) as! String
+        precondition(!commit.isEmpty && (jobs == 2 || commit == accepted))
+        accepted = commit
+        try await checkDraft(false)
+        if jobs == 2 {
+            window.close()
+        } else {
+            try await handoffSmoke(web, home) {
+                window.close()
+                let next = try await open("Sample checkout", jobs: 1)!
+                return next.contentView as! WKWebView
+            }
+            try await checkDraft(false)
+        }
+    }
+    try Data().write(to: home.appendingPathComponent("passed-checkout"))
+    // Simulate a menu event outside the active main queue task. AppKit runs
+    // a nested event loop while both helpers report termination.
+    NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
+}
+
+@MainActor
+private func handoffSmoke(_ first: WKWebView, _ home: URL, reopen: () async throws -> WKWebView) async throws {
+    var web = first
+    func evaluate(_ script: String, in target: WKWebView? = nil) async throws -> Any? {
+        try await withCheckedThrowingContinuation { continuation in
+            (target ?? web).callAsyncJavaScript(script, arguments: [:], in: nil, in: .page) {
+                continuation.resume(with: $0)
+            }
+        }
+    }
+    func pause() async throws { try await Task.sleep(nanoseconds: 100_000_000) }
+    func wait(_ condition: String, in target: WKWebView? = nil) async throws {
+        for _ in 0..<80 {
+            if try await evaluate("return !!(" + condition + ")", in: target) as? Bool == true { return }
+            try await pause()
+        }
+        fatalError("Missing handoff control: " + condition)
+    }
+    func click(_ action: String) async throws {
+        let selector = "document.getElementById('handoff-" + action + "')"
+        try await wait(selector + " && !" + selector + ".disabled")
+        _ = try await evaluate(selector + ".click()")
+        try await pause()
+    }
+    func confirm(_ action: String, expecting text: String, approve: Bool = true) async throws {
+        try await click(action)
+        while web.window?.attachedSheet == nil { try await pause() }
+        let sheet = web.window!.attachedSheet!
+        func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
+        let disclosure = views(sheet.contentView!).compactMap { ($0 as? NSTextView)?.string }
+        precondition(disclosure.contains { $0.contains(text) && $0.contains("layout.css") && $0.contains("WNG-2") })
+        web.window!.endSheet(sheet, returnCode: approve ? .alertSecondButtonReturn : .alertFirstButtonReturn)
+        while web.window?.attachedSheet != nil { try await pause() }
+    }
+
+    _ = try await evaluate("""
+    const s = await fetch('/api/state').then(r => r.json());
+    const direct = window.webkit.messageHandlers.workngnHandoff;
+    let blocked = false;
+    try {
+      await direct.postMessage({workspaceID:s.workspaceID,ticketID:'WNG-1',body:JSON.stringify({action:'preview',path:'layout.css'})});
+    } catch { blocked = true }
+    if (!blocked) throw Error();
+    location.hash = 'new';
+    """)
+    try await wait("!document.querySelector('#create').hidden")
+    _ = try await evaluate("""
+    const title = document.querySelector('#title');
+    title.value = 'Allow scrolling through a long menu';
+    title.dispatchEvent(new Event('input', {bubbles:true}));
+    document.querySelector('#submit').click();
+    """)
+    try await click("select") // Cancel the first native picker.
+    try await click("select")
+    try await wait("document.getElementById('handoff-content')?.textContent === '.menu { overflow: hidden; }\\n'")
+    try await confirm("prepare", expecting: "overflow: hidden", approve: false)
+    try await confirm("prepare", expecting: "overflow: hidden")
+    try await wait("document.getElementById('handoff-review')")
+    let folder = try await evaluate("return document.getElementById('handoff-folder').textContent") as! String
+    precondition(folder.hasPrefix(home.path + "/Library/Application Support/") && folder.hasSuffix("/files"))
+    let copy = URL(fileURLWithPath: folder).appendingPathComponent("layout.css")
+    let edited = ".menu { overflow: auto; }\n"
+    try Data(edited.utf8).write(to: copy)
+    try await confirm("review", expecting: folder)
+    try await wait("document.getElementById('handoff-patch')?.textContent.includes('+.menu')")
+    try await confirm("accept", expecting: "overflow: auto", approve: false)
+    let prior = try await evaluate("return document.getElementById('handoff-commit').textContent") as! String
+    try Data(".menu { overflow-y: auto; }\n".utf8).write(to: copy)
+    try await confirm("review", expecting: folder)
+    try await wait("document.getElementById('handoff-patch')?.textContent.includes('overflow-y: auto')")
+    let commit = try await evaluate("return document.getElementById('handoff-commit').textContent") as! String
+    precondition(prior != commit && !commit.isEmpty)
+
+    // Another web view has its own data store and no native capability.
+    let config = WKWebViewConfiguration()
+    config.websiteDataStore = .nonPersistent()
+    let observer = WKWebView(frame: web.bounds, configuration: config)
+    observer.load(URLRequest(url: web.url!))
+    while observer.isLoading || observer.url == nil { try await pause() }
+    let denied = try await evaluate("""
+    const raw = await fetch('/api/state').then(r => r.text());
+    const response = await fetch('/api/tickets/WNG-2/handoff', {
+      method:'POST', headers:{'Content-Type':'application/json','X-Workspace-ID':JSON.parse(raw).workspaceID},
+      body:JSON.stringify({action:'read'})
+    });
+    return response.status === 403 && !window.webkit?.messageHandlers?.workngnHandoff &&
+      !/layout[.]css|overflow-y: auto|overflow: hidden/.test(raw + document.body.innerText + await response.text());
+    """, in: observer)
+    precondition(denied as? Bool == true)
+    web = try await reopen()
+    try await wait("document.getElementById('handoff-patch')?.textContent.includes('overflow-y: auto')")
+    let restored = try await evaluate("return document.getElementById('handoff-commit').textContent") as! String
+    precondition(restored == commit)
+    try await confirm("accept", expecting: commit)
+    try await wait("document.getElementById('handoff-heading')?.textContent === 'Accepted locally'")
+}

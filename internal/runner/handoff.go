@@ -15,7 +15,32 @@ import (
 
 // Handoff copies one committed file into a new private folder. Only the files
 // subdirectory is for editing. The owner supplies these same fields on return.
-type Handoff struct{ Repo, Dir, TicketID, Path string }
+type Handoff struct {
+	Repo, Dir, TicketID, Path string
+	// The desktop flow binds the exact preview to its private destination.
+	// Standalone file handoffs retain their existing scope format.
+	ExpectedScope string
+}
+
+func (h Handoff) TicketScope(base, blob, task string) string {
+	if !sourceText(task) || !oid.MatchString(base) || !oid.MatchString(blob) || !eligible(h.Path) {
+		return ""
+	}
+	s := Source{Base: base, Blob: blob, Path: h.Path, selection: filepath.Join(h.Repo, h.Path)}
+	return h.desktopScope(s, task)
+}
+
+func (h Handoff) desktopScope(s Source, task string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(h.Dir+"\x00"+h.scope(s, task))))
+}
+
+// TicketPatch reads the exact immutable review without importing new edits.
+func (h Handoff) TicketPatch(ctx context.Context, base, commit string) (string, error) {
+	if h.ExpectedScope == "" {
+		return "", errHandoff
+	}
+	return editPatch(ctx, h.Repo, h.TicketID, h.Path, base, commit, false, "Manual\nHandoff: "+h.ExpectedScope)
+}
 
 var errFolder = errors.New("choose a new private handoff folder outside the checkout")
 var errFiles = errors.New("keep only the original TASK.txt and the selected regular source file in files")
@@ -77,6 +102,13 @@ func (h Handoff) Prepare(ctx context.Context, task string) error {
 	if err != nil {
 		return err
 	}
+	scope := h.scope(s, task)
+	if h.ExpectedScope != "" {
+		scope = h.desktopScope(s, task)
+		if scope != h.ExpectedScope {
+			return errHandoff
+		}
+	}
 	if err = os.Mkdir(h.Dir, 0700); err != nil {
 		return errFolder
 	}
@@ -94,7 +126,7 @@ func (h Handoff) Prepare(ctx context.Context, task string) error {
 	if err = createFile(root, "files/"+s.Path, s.Content); err != nil {
 		return err
 	}
-	return createFile(root, "scope", h.scope(s, task))
+	return createFile(root, "scope", scope)
 }
 
 func readFile(root *os.Root, name string) (string, error) {
@@ -202,7 +234,14 @@ func (h Handoff) inspect(ctx context.Context, accept string) (Result, error) {
 		return Result{}, errFiles
 	}
 	scope, err := readFile(root, "scope")
-	if err != nil || scope != h.scope(s, task) {
+	if err != nil {
+		return Result{}, errHandoff
+	}
+	if h.ExpectedScope != "" {
+		if scope != h.ExpectedScope || scope != h.desktopScope(s, task) {
+			return Result{}, errHandoff
+		}
+	} else if scope != h.scope(s, task) {
 		return Result{}, errHandoff
 	}
 	text, err := readFile(root, "files/"+s.Path)

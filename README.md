@@ -59,7 +59,9 @@ The test uses synthetic data. It does not share your personal projects or provid
 
 ## Try a local review
 
-For a coding project, stop the personal server and use macOS or Linux with Go 1.27 and Git. Start from a fresh disposable checkout.
+In the Mac app, choose **File → Open Git Checkout…** to keep your personal workspace open while you review a project. Before running the demo, you can [hand off one committed file to your own tool](desktop/macos/README.md#hand-off-one-file-to-your-own-tool), review the resulting diff and accept the commit locally.
+
+For the browser workflow, stop the personal server and use macOS or Linux with Go 1.27 and Git. Start from a fresh disposable checkout.
 
 ```sh
 git clone https://github.com/workngn/workngn-next.git

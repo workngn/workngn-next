@@ -142,6 +142,10 @@ func (a *app) ticketForAction(w http.ResponseWriter, r *http.Request, allowed ..
 		return 0, ticket{}, false
 	}
 	item := a.tickets[i]
+	if item.Handoff != nil {
+		problem(w, 409, "Use the Mac app to review this file handoff.")
+		return 0, ticket{}, false
+	}
 	if item.Provider == "codex" && !owner {
 		problem(w, 403, "Open the private link from the terminal that started Workngn.")
 		return 0, ticket{}, false

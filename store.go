@@ -58,6 +58,8 @@ func describe(ctx context.Context, repo string) (project, error) {
 }
 
 type ticket struct {
+	Handoff *fileBinding `json:"handoff,omitempty"`
+
 	AgentID        string `json:"agentID,omitempty"`
 	LocalRunID     string `json:"localRunID,omitempty"`
 	RevisionOf     string `json:"revisionOf,omitempty"`
@@ -87,6 +89,8 @@ type history struct {
 }
 
 type app struct {
+	handoffKey        [32]byte
+	filePreview       *filePreview // protected by worker
 	desktop           bool
 	workspace         workspaceStore
 	receiptsOnly      bool
@@ -114,10 +118,25 @@ func openApp(repo, data string) (*app, error) {
 		}
 		return openData("", data, nil, nil)
 	}
-	if !filepath.IsAbs(repo) {
+	return openCheckout(repo, data, false)
+}
+
+var (
+	errMissingGit  = errors.New("Git is unavailable")
+	errInvalidRepo = errors.New("choose a regular Git checkout with at least one commit")
+)
+
+func openCheckout(requested, data string, desktop bool) (*app, error) {
+	if !filepath.IsAbs(requested) {
+		if desktop {
+			return nil, errInvalidRepo
+		}
 		return nil, errors.New("provide -repo with the absolute path of a Git checkout")
 	}
-	repo, err := filepath.EvalSymlinks(repo)
+	repo, err := filepath.EvalSymlinks(requested)
+	if desktop && (err != nil || repo != requested) {
+		return nil, errInvalidRepo
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -126,10 +145,21 @@ func openApp(repo, data string) (*app, error) {
 		return nil, err
 	}
 	gitDir, err := os.Lstat(filepath.Join(repo, ".git"))
+	if desktop {
+		if err != nil || !gitDir.IsDir() {
+			return nil, errInvalidRepo
+		}
+		if _, err := git(context.Background(), repo, "--version"); err != nil {
+			return nil, errMissingGit
+		}
+	}
 	if err != nil {
 		return nil, errors.New("choose a Git checkout with a .git directory")
 	}
 	if _, err := describe(context.Background(), repo); err != nil {
+		if desktop {
+			return nil, errInvalidRepo
+		}
 		return nil, err
 	}
 	if data == "" {
@@ -138,6 +168,15 @@ func openApp(repo, data string) (*app, error) {
 			return nil, err
 		}
 		data = filepath.Join(config, "workngn-next", fmt.Sprintf("%x", sha256.Sum256([]byte(repo))))
+	}
+	if desktop {
+		// A redirected checkout folder must not open personal workspace data.
+		for _, dir := range []string{filepath.Dir(data), data} {
+			info, err := os.Lstat(dir)
+			if !errors.Is(err, os.ErrNotExist) && (err != nil || !info.IsDir()) {
+				return nil, errNativeUnavailable
+			}
+		}
 	}
 	return openData(repo, data, checkout, gitDir)
 }
@@ -274,6 +313,16 @@ func (a *app) load() error {
 		if t.ID != ticketID(i) || (t.Provider != "demo" && t.Provider != "codex") {
 			return errors.New("invalid ticket in project history")
 		}
+		if t.Handoff != nil {
+			if !a.validFileTicket(*t) {
+				return errors.New("cannot verify the saved file handoff. Restore matching Git history and private data")
+			}
+			if t.Status == "running" {
+				t.Status = "interrupted"
+				changed = true
+			}
+			continue
+		}
 		if t.Edit && (t.Provider != "codex" || t.Path == "" || t.Base == "" || t.Blob == "" || t.Patch != "") || !t.Edit && (t.Path != "" || t.Blob != "") {
 			return errors.New("invalid source ticket in project history")
 		}
@@ -392,6 +441,10 @@ func (a *app) snapshot(ctx context.Context, p project, unlocked bool) any {
 	a.mu.RUnlock()
 	visible := make([]any, 0, len(tickets))
 	for _, t := range tickets {
+		if t.Handoff != nil {
+			visible = append(visible, map[string]any{"id": t.ID, "status": t.Status, "handoff": true})
+			continue
+		}
 		if t.Provider == "demo" {
 			// The publisher requires the stored active run ID to be empty on
 			// acceptance. Keep local history separate from provider run IDs.
@@ -430,13 +483,21 @@ func (a *app) snapshot(ctx context.Context, p project, unlocked bool) any {
 	} else if status.Enabled || a.receiptsOnly {
 		access = "locked"
 	}
+	var available []runner.Provider
+	if a.desktop {
+		available = []runner.Provider{{ID: "demo", Name: "Local demo", Available: true}}
+	} else {
+		available = runner.Detect()
+	}
 	return struct {
-		LocalJobLimit int               `json:"localJobLimit"`
-		ReceiptAccess string            `json:"receiptAccess"`
-		Codex         readiness         `json:"codex"`
-		WorkspaceID   string            `json:"workspaceID"`
-		Project       project           `json:"project"`
-		Providers     []runner.Provider `json:"providers"`
-		Tickets       []any             `json:"tickets"`
-	}{a.localJobLimit, access, status, a.workspaceID, p, runner.Detect(), visible}
+		DesktopHandoff bool              `json:"desktopHandoff,omitempty"`
+		Desktop        bool              `json:"desktop"`
+		LocalJobLimit  int               `json:"localJobLimit"`
+		ReceiptAccess  string            `json:"receiptAccess"`
+		Codex          readiness         `json:"codex"`
+		WorkspaceID    string            `json:"workspaceID"`
+		Project        project           `json:"project"`
+		Providers      []runner.Provider `json:"providers"`
+		Tickets        []any             `json:"tickets"`
+	}{a.desktop && a.handoffKey != [32]byte{}, a.desktop, a.localJobLimit, access, status, a.workspaceID, p, available, visible}
 }

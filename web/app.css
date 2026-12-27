@@ -221,3 +221,9 @@ aside { overflow-y: auto }
 .local-runner .runner { overflow-wrap: anywhere }
 .local-runner .explain { margin-top: 10px }
 .ticket-meta { flex-wrap: wrap }
+.file-handoff { border-top: 1px solid var(--border); margin-top: 26px; padding-top: 20px }
+.file-handoff h2:focus-visible { outline: 3px solid #4879cb; outline-offset: 2px }
+.file-handoff h3 { margin-top: 18px; font-size: 14px }
+.file-handoff p { margin: 8px 0 }
+.file-handoff pre { unicode-bidi: plaintext; background: #f7f8f9; padding: 12px; border-radius: 8px; margin-top: 6px; color: #282a30; font-size: 13px }
+.file-handoff button { margin: 12px 10px 0 0; white-space: normal }

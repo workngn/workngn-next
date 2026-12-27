@@ -3,7 +3,7 @@
 const $ = selector => document.querySelector(selector);
 const form = $("#create");
 const dialog = $('dialog[aria-labelledby="confirm-title"]');
-const statuses = { backlog: "Backlog", running: "Running", review: "Needs review", accepted: "Accepted", failed: "Failed" };
+const statuses = { backlog: "Backlog", running: "Running", review: "Needs review", accepted: "Accepted", failed: "Failed", prepared: "Prepared", interrupted: "Interrupted", cancelled: "Cancelled" };
 let tickets = [];
 let filter = "all";
 let busy = false;
@@ -37,6 +37,7 @@ const filePath = $("#file-path");
 let projectHead;
 let codex = {};
 let receiptAccess = "off";
+let desktopGit = false;
 const jobs = new LocalJobs();
 let pendingRun;
 let watch;
@@ -54,6 +55,7 @@ function updateFileChoice() {
 }
 
 function accountStatus() {
+  if (desktopGit) return "The local brief writer works offline. No model or personal account is connected.";
   if (!codex.enabled) return "Codex is off. To connect a dedicated profile, start Workngn with -codex-bin and -codex-home.";
   if (!codex.unlocked) return "Open the private link from the server terminal. Restart Workngn for a fresh link.";
   if (!codex.ready) return codex.message || "Sign in with the local Codex profile, then check again.";
@@ -290,6 +292,7 @@ function element(tag, className, ...children) {
 }
 
 function visibleTicket(t) {
+  if (t.handoff) return { id: t.id, status: t.status, handoff: true, title: "Manual file handoff", description: "" };
   if (receiptAccess !== "unlocked") {
     delete t.receipt;
     delete t.receiptInvalid;
@@ -403,6 +406,7 @@ async function accept(ticket) {
 }
 
 function publication(ticket) {
+  if (desktopGit) return element("p", "explain", "GitHub status is unavailable in offline review.");
   if (receiptAccess !== "unlocked") {
     const hint = receiptAccess === "locked" ?
       "Use the private terminal link to see saved GitHub results." :
@@ -495,7 +499,9 @@ function localRunner(ticket, path) {
   section.append(element("div", "runner", $(".terminal").cloneNode(true),
     element("div", "", element("strong", "", "Local brief writer · " + status),
       element("p", "", "Writes " + path + " on a separate local Git branch. No AI provider or charge."))));
-  if (jobs.limit === 1) {
+  if (jobs.limit === 1 && desktopGit) {
+    section.append(element("p", "explain", "To allow two offline jobs, close this Git window and reopen the checkout from the File menu."));
+  } else if (jobs.limit === 1) {
     section.append(element("p", "explain", "To allow two built-in jobs, restart the Git review server with ",
       element("code", "", "-local-jobs 2"), ". Codex stays limited to one request."));
   }
@@ -514,6 +520,11 @@ function localRunner(ticket, path) {
 
 function renderTicket(t) {
   const article = $("#ticket");
+  if (t.handoff) {
+    article.replaceChildren(element("div", "ticket-meta", element("code", "", t.id), badge(t)),
+      element("h1", "", t.title), filePanel(t));
+    return;
+  }
   if (t.edit && !codex.unlocked) {
     article.replaceChildren(element("div", "ticket-meta", element("code", "", t.id), badge(t)),
       element("h1", "", "Locked edit"), element("p", "explain", accountStatus()));
@@ -546,6 +557,7 @@ function renderTicket(t) {
     article.append(codexActions(t));
   } else if (t.provider === "demo") {
     article.append(localRunner(t, path));
+    if (fileBridge && !restarted && t.status === "backlog" && !jobs.starting.has(t.id)) article.append(filePanel(t));
   }
   if (t.log) {
     const hashes = t.commit ? "\n\nBase    " + t.base + "\nCommit  " + t.commit : "";
@@ -567,6 +579,7 @@ function render(watching = false) {
         jobs.stopping.has(ticket.runID), tickets.some(t => t.status === "running")]]);
   if (watching && ticket === shownTicket && shownControls === controls) return;
   const sameRun = ticket && ticket.id === shownTicket?.id && ticket.runID === shownTicket?.runID;
+  clearTimeout(previewTimeout);
   shownTicket = ticket;
   shownControls = controls;
   if (!ticket) $("#ticket").replaceChildren();
@@ -631,16 +644,19 @@ async function request(url, data, watching = false, code) {
     }
     const prior = selected();
     jobs.configure(state.localJobLimit);
+    desktopGit = state.desktop === true;
+    fileBridge = desktopGit && state.desktopHandoff === true && window.webkit?.messageHandlers?.workngnHandoff;
     receiptAccess = state.receiptAccess;
     codex = state.codex || {};
     updateAccount();
-    connection.textContent = "Local workspace";
+    connection.textContent = desktopGit ? "Offline Git review" : "Local workspace";
     connection.classList.add("online");
     projectHead = state.project.head;
     $("#project").textContent = state.project.name;
     $(".branch").hidden = false;
     $("#branch-name").textContent = state.project.branch || "Detached HEAD";
     $("#head").textContent = state.project.head.slice(0, 8);
+    $("#providers").hidden = desktopGit;
     $("#providers").replaceChildren(...state.providers.filter(p => p.id !== "demo").map(p =>
       element("li", "", p.name, element("span", p.available ? "found" : "", p.available ? "On PATH" : "Off PATH"))));
     tickets = (state.tickets || []).map(visibleTicket).reverse();
