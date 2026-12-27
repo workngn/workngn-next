@@ -41,6 +41,8 @@ Success returns HTTP 200. A dash in the response column means an empty object.
 | `/api/tickets/from-message` | `workspaceID`, `channelID`, `messageID`, `body` | `ticket` |
 | `/api/tickets/list` | `workspaceID`, `after`, `limit` | `tickets` |
 | `/api/tickets/source` | `workspaceID`, `ticketID` | `channel`, `message`, `root` |
+| `/api/members/directory` | `workspaceID`, `after`, `limit` | `members` |
+| `/api/members/name` | `workspaceID`, `name`, `expectedName` | `id`, `name`, `role`, `self` |
 | `/api/members/list` | `workspaceID`, `after`, `limit` | `members` |
 | `/api/tickets/activity` | `workspaceID`, `ticketID`, `after`, `limit` | `version`, `status`, `priority`, `assigneeID`, `events` |
 | `/api/tickets/triage` | `workspaceID`, `ticketID`, `version`, `status`, `priority`, `assigneeID` | `body`, `version`, `status`, `priority`, `assigneeID` |
@@ -62,11 +64,19 @@ Owners and members can turn a message or reply into a ticket. Send the reviewed 
 
 Any active member, including a viewer, can list tickets using the same pagination fields as channels. Ticket objects contain `id`, `body`, `version`, `status`, `priority`, `assigneeID`, `channelID` and `messageID`. The last two are empty for independent tickets. Use `/api/tickets/source` with a linked ticket ID to read the channel, original message and top-level thread message. For a top-level source, `message` and `root` are identical. Edits keep the original link.
 
+### Names in a workspace
+
+Any active member, including a viewer, can read the current directory and change only their own name. Each entry contains an opaque workspace-specific `id`, a voluntary `name`, the current `role` and a boolean `self`. Use the same pagination as assignment choices. Names can repeat or be empty. Render them as untrusted text and distinguish people by reference. Never use a display name to authorize an action.
+
+Send the exact name last read as `expectedName`. A mismatched name returns HTTP 409. Read the current entry before retrying. A new name can contain up to 60 Unicode code points without surrounding whitespace, control characters, bidirectional controls or line separators. Send an empty string to clear the name.
+
+Use the current workspace directory to label message `authorID` and ticket `assigneeID` values. A rename changes the display across old messages and assignments. Removed members disappear from the directory. Keep the opaque reference as a fallback. Discard names when switching workspaces or losing access.
+
 ### Ticket assignments and activity
 
 Any active member can view assignment choices and ticket activity. Both take an empty `after` for the first page and a decimal string `limit` from 1 to 100. Continue with the last entry’s `id` until a short page. Use a new first page after changes.
 
-- Assignment choices include only active owners and members, ordered by opaque workspace-specific `id`. Each entry includes `role` and a boolean `self`. Another workspace’s ID cannot be used. Previously assigned IDs can outlive eligibility.
+- Assignment choices include only active owners and members, ordered by opaque workspace-specific `id`. Each entry includes `name`, `role` and a boolean `self`. Another workspace’s ID cannot be used. Previously assigned IDs can outlive eligibility.
 - Owners and members can save all three fields together. Set `assigneeID` to an eligible choice, keep the existing assignment or send an empty string to clear it. Use `backlog`, `in_progress`, `review` or `done` for status and `low`, `normal`, `high` or `urgent` for priority. New tickets start unassigned with normal priority in the backlog.
 - Activity includes the current fields and version plus events in save order. Each event has a string `id`, timestamp `at`, boolean `created` and `changes` containing string `field`, `from` and `to` values. Creation records initial values. Older tickets have no invented creation event. Text edits and identical saves add no events.
 

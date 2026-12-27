@@ -88,6 +88,10 @@ func TestIndependentClusterRecovery(t *testing.T) {
 			checkOutcome(t, err, nil)
 			checkOutcome(t, store.AcceptInvite(ctx, session, space, invite), nil)
 		}
+		_, err = store.SetMemberName(ctx, owner, space, "", "Organizer")
+		checkOutcome(t, err, nil)
+		_, err = store.SetMemberName(ctx, writer, space, "", "Former contributor")
+		checkOutcome(t, err, nil)
 		channel, err = store.CreateChannel(ctx, owner, space, "Planning")
 		checkOutcome(t, err, nil)
 		root, err = store.PostMessage(ctx, owner, space, channel.ID, "", "Where?")
@@ -167,6 +171,10 @@ func TestIndependentClusterRecovery(t *testing.T) {
 		checkOutcome(t, err, hosted.ErrDenied)
 		_, err = store.Activity(ctx, session, target, 0, 10)
 		checkOutcome(t, err, hosted.ErrDenied)
+		_, err = store.members(ctx, session, space, "", 10, false)
+		checkOutcome(t, err, hosted.ErrDenied)
+		_, err = store.SetMemberName(ctx, session, space, "", "Unavailable")
+		checkOutcome(t, err, hosted.ErrDenied)
 		_, err = store.Choices(ctx, session, space, "", 10)
 		checkOutcome(t, err, hosted.ErrDenied)
 		_, err = store.TicketSource(ctx, session, target)
@@ -233,8 +241,17 @@ func TestIndependentClusterRecovery(t *testing.T) {
 			t.Fatal("lost assignment history", err)
 		}
 		choices, err := store.Choices(ctx, session, space, "", 10)
-		if err != nil || len(choices) != 1 || choices[0].Role != hosted.Owner || choices[0].ID == ticket.AssigneeID {
+		if err != nil || len(choices) != 1 || choices[0].Role != hosted.Owner || choices[0].Name != "Organizer" || choices[0].ID != root.AuthorID || reply.AuthorID != ticket.AssigneeID {
 			t.Fatal("recovery restored inactive assignee access", err)
+		}
+		directory, err := store.members(ctx, session, space, "", 10, false)
+		if err != nil || len(directory) != 2 {
+			t.Fatal("unexpected recovered directory", err)
+		}
+		for _, member := range directory {
+			if member.ID == reply.AuthorID || member.Name == "Former contributor" {
+				t.Fatal("removed writer present after restore")
+			}
 		}
 		source, err := store.TicketSource(ctx, session, target)
 		if err != nil || source != (Source{Channel: channel, Message: reply, Root: root}) {
