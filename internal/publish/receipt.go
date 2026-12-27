@@ -40,27 +40,37 @@ type Checks struct {
 func receiptFile(commit string) string { return "publication-" + commit + ".json" }
 
 func readPrivate(root *os.Root, name string, limit int64) ([]byte, os.FileInfo, error) {
+	raw, info, f, err := readPinned(root, name, limit)
+	if f != nil {
+		f.Close()
+	}
+	return raw, info, err
+}
+
+// The caller owns the open file on success.
+func readPinned(root *os.Root, name string, limit int64) ([]byte, os.FileInfo, *os.File, error) {
 	info, err := root.Lstat(name)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	if !info.Mode().IsRegular() || !private(info) || info.Sys().(*syscall.Stat_t).Nlink != 1 || info.Size() > limit {
-		return nil, nil, errStore
+		return nil, nil, nil, errStore
 	}
 	f, err := root.Open(name)
 	if err != nil {
-		return nil, nil, errStore
+		return nil, nil, nil, errStore
 	}
-	defer f.Close()
 	open, err := f.Stat()
-	if err != nil || !os.SameFile(open, info) {
-		return nil, nil, errStore
+	if err != nil || !os.SameFile(open, info) || !private(open) || open.Sys().(*syscall.Stat_t).Nlink != 1 {
+		f.Close()
+		return nil, nil, nil, errStore
 	}
 	b, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil || int64(len(b)) != info.Size() {
-		return nil, nil, errStore
+		f.Close()
+		return nil, nil, nil, errStore
 	}
-	return b, info, nil
+	return b, info, f, nil
 }
 
 func (r Receipt) number() string {
