@@ -14,7 +14,9 @@ import (
 )
 
 type cluster struct {
-	bin, dir          string
+	bin, dir          string // dir is always an ephemeral private socket directory
+	local             string // durable root, never removed
+	accounts          map[string]string
 	started           bool
 	runtime, identity *pgxpool.Pool
 }
@@ -37,6 +39,20 @@ func (c *cluster) pool(ctx context.Context, db, user string) (*pgxpool.Pool, err
 }
 
 func (c *cluster) init(ctx context.Context) error {
+	if err := c.start(ctx, true); err != nil {
+		return err
+	}
+	return c.clients(ctx)
+}
+
+func (c *cluster) data() string {
+	if c.local != "" {
+		return filepath.Join(c.local, "data")
+	}
+	return filepath.Join(c.dir, "data")
+}
+
+func (c *cluster) start(ctx context.Context, create bool) error {
 	if os.Geteuid() == 0 || !filepath.IsAbs(c.bin) {
 		return errors.New("use a non-root user and an absolute PostgreSQL binary directory")
 	}
@@ -56,9 +72,11 @@ func (c *cluster) init(ctx context.Context) error {
 	os.Clearenv()
 	os.Setenv("HOME", dir)
 	os.Setenv("PGPASSFILE", os.DevNull)
-	data := filepath.Join(dir, "data")
-	if err = c.tool(ctx, "initdb", "-D", data, "-U", "bootstrap", "--auth-local=trust", "--auth-host=reject", "--encoding=UTF8", "--no-locale"); err != nil {
-		return err
+	data := c.data()
+	if create {
+		if err = c.tool(ctx, "initdb", "-D", data, "-U", "bootstrap", "--auth-local=trust", "--auth-host=reject", "--encoding=UTF8", "--no-locale"); err != nil {
+			return err
+		}
 	}
 	options := "-h '' -k " + dir + " -c unix_socket_permissions=0700 -c log_statement=none -c log_min_error_statement=panic -c log_parameter_max_length_on_error=0"
 	if err = ctx.Err(); err != nil {
@@ -72,6 +90,9 @@ func (c *cluster) init(ctx context.Context) error {
 		return err
 	}
 	c.started = true
+	if !create {
+		return nil
+	}
 	admin, err := c.pool(ctx, "postgres", "bootstrap")
 	if err != nil {
 		return err
@@ -97,6 +118,11 @@ func (c *cluster) init(ctx context.Context) error {
 	if err = hosteddb.Migrate(ctx, owner); err != nil {
 		return err
 	}
+	return nil
+}
+
+func (c *cluster) clients(ctx context.Context) error {
+	var err error
 	c.runtime, err = c.pool(ctx, "staging", "app")
 	if err != nil {
 		return err
@@ -121,13 +147,17 @@ func (c *cluster) close() error {
 	if c.dir == "" {
 		return nil
 	}
-	data := filepath.Join(c.dir, "data")
-	if _, err := os.Stat(filepath.Join(data, "postmaster.pid")); c.started || !os.IsNotExist(err) {
+	data := c.data()
+	if _, err := os.Stat(filepath.Join(data, "postmaster.pid")); c.started || (c.local == "" && !os.IsNotExist(err)) {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		if err := c.tool(ctx, "pg_ctl", "-D", data, "-m", "fast", "-w", "stop"); err != nil {
 			return err
 		}
+	}
+	// Retain diagnostics when startup may still be in progress.
+	if c.local != "" && !c.started {
+		return nil
 	}
 	if !strings.HasPrefix(c.dir, "/tmp/workngn-stage-") {
 		return errors.New("unexpected storage location")
