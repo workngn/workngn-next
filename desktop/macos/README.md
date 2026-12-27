@@ -53,6 +53,12 @@ If opening fails, close the Git window and try the checkout root again. For a bu
 
 Reopen the checkout and select the ticket by ID to continue. Only the Mac checkout window shows handoff details. If a check fails, refresh and inspect the task, file, branch and base before retrying. **Cancel handoff…** closes the ticket and preserves files and commits. If interrupted, inspect any partial copy and use a new ticket. Keep the checkout, its branches and its matching data folder together.
 
+### Read a saved GitHub result
+
+If you [publish an accepted file handoff or refresh its result](../../cmd/workngn-publish/README.md) with the separate owner command, reopen the checkout and select that ticket in the Mac window. **GitHub · Saved result** shows the pull request address, state, check counts when available, merge commit if merged and the time of the last update. Copy the address to open it yourself. The app reads a local snapshot and makes no GitHub request. Other browser windows cannot read the result.
+
+If the snapshot is missing or cannot be verified against the ticket and accepted commit, check the matching data folder and Git history. Close the checkout before using the owner command to refresh the saved result. Keep the data folder private because saved results can identify private repositories.
+
 ## Back up your personal workspace
 
 Choose **File → Back Up Workspace…** while the workspace is open. Read the privacy notice, choose **Choose Folder…**, then select a private local folder and click **Save Backup**. Use a folder outside the Workngn data directory, without symbolic links. Keep it away from shared or synced locations. Each backup gets a new name beginning with `Workngn-` and ending in `.json`.

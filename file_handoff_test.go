@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/workngn/workngn-next/internal/publish"
 )
 
 const fileKey = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -49,7 +51,7 @@ func fileFixture(t *testing.T) *app {
 	return a
 }
 
-func fileRequest(t *testing.T, a *app, path, key string, body any, want int) map[string]string {
+func fileResponse(t *testing.T, a *app, path, key string, body any, want int) []byte {
 	t.Helper()
 	wire, err := json.Marshal(body)
 	if err != nil {
@@ -64,8 +66,13 @@ func fileRequest(t *testing.T, a *app, path, key string, body any, want int) map
 	if w.Code != want || strings.Contains(w.Body.String(), fileKey) {
 		t.Fatalf("%s: wanted %d got %d", path, want, w.Code)
 	}
+	return w.Body.Bytes()
+}
+
+func fileRequest(t *testing.T, a *app, path, key string, body any, want int) map[string]string {
+	t.Helper()
 	var out map[string]string
-	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+	if err := json.Unmarshal(fileResponse(t, a, path, key, body, want), &out); err != nil {
 		t.Fatal(err)
 	}
 	return out
@@ -364,4 +371,51 @@ func TestFileHandoffPipe(t *testing.T) {
 		t.Fatal("wrong capability scope")
 	}
 	h.finish(t)
+}
+
+func TestPrivateFileReceipt(t *testing.T) {
+	a := fileFixture(t)
+	writeEdit(t, prepareCopy(t, a), "body { color: green; }\n")
+	view := fileCall(t, a, "review", 200)
+	id, commit := view["ticketID"], view["commit"]
+	receipt := publish.Receipt{
+		Version: 1, TicketID: id, Commit: commit, Repository: "example/project",
+		Base: "main", Head: "workngn/" + id + "-" + commit, URL: "https://github.com/example/project/pull/7",
+		State: "merged", MergeCommit: strings.Repeat("a", 40),
+		Checks: publish.Checks{Known: true, Passed: 2}, UpdatedAt: time.Now().UTC(),
+	}
+	save := func() {
+		t.Helper()
+		data, err := json.Marshal(receipt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := a.root.WriteFile("publication-"+commit+".json", data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := map[string]string{"action": "read"}
+	response := func(key string, code int) string {
+		t.Helper()
+		return string(fileResponse(t, a, fileEndpoint, key, read, code))
+	}
+	save()
+	if strings.Contains(response(fileKey, 200), "receipt") {
+		t.Fatal("unaccepted review showed a saved result")
+	}
+	fileRequest(t, a, fileEndpoint, fileKey, fileDecision(view), 200)
+	a = reopenFile(t, a)
+	hiddenFile(t, a)
+	if strings.Contains(response("", 403), receipt.URL) {
+		t.Fatal("observer received receipt")
+	}
+	got := response(fileKey, 200)
+	if !strings.Contains(got, receipt.URL) || !strings.Contains(got, receipt.MergeCommit) || !strings.Contains(got, `"passed":2`) {
+		t.Fatal("saved publication missing from verified private read")
+	}
+	receipt.Commit = strings.Repeat("9", 40)
+	save()
+	if got = response(fileKey, 200); strings.Contains(got, receipt.URL) || !strings.Contains(got, `"receiptInvalid":true`) {
+		t.Fatal("mismatched receipt did not fail closed")
+	}
 }

@@ -192,7 +192,7 @@ func checkLayout(root *os.Root, path string) error {
 // Review imports a proposed edit onto a new local branch. Repeating it with
 // unchanged bytes reconstructs the same review from Git.
 func (h Handoff) Review(ctx context.Context) (Result, error) {
-	return h.inspect(ctx, "")
+	return h.inspect(ctx, "", nil)
 }
 
 // Accept records a local decision only. No merge, push or ticket state change.
@@ -200,14 +200,36 @@ func (h Handoff) Accept(ctx context.Context, commit string) error {
 	if !oid.MatchString(commit) {
 		return errHandoff
 	}
-	_, err := h.inspect(ctx, commit)
+	_, err := h.inspect(ctx, commit, nil)
 	return err
 }
 
-func (h Handoff) inspect(ctx context.Context, accept string) (Result, error) {
-	s, err := h.selectFile(ctx)
-	if err != nil {
-		return Result{}, err
+// AcceptedPatch verifies a desktop ticket without ever creating a review or
+// recording acceptance. Historical receipt reads can outlive the local branch.
+func (h Handoff) AcceptedPatch(ctx context.Context, base, blob, commit string, requireBranch bool) (string, error) {
+	if h.ExpectedScope == "" || !oid.MatchString(commit) || !oid.MatchString(base) || !oid.MatchString(blob) || !eligible(h.Path) || !ticket.MatchString(h.TicketID) {
+		return "", errHandoff
+	}
+	pinned := Source{Base: base, Blob: blob, Path: h.Path, selection: filepath.Join(h.Repo, h.Path)}
+	result, err := h.inspect(ctx, commit, &acceptedSource{pinned, requireBranch})
+	return result.Patch, err
+}
+
+type acceptedSource struct {
+	source        Source
+	requireBranch bool
+}
+
+func (h Handoff) inspect(ctx context.Context, accept string, verify *acceptedSource) (Result, error) {
+	var s Source
+	if verify != nil {
+		s = verify.source
+	} else {
+		var err error
+		s, err = h.selectFile(ctx)
+		if err != nil {
+			return Result{}, err
+		}
 	}
 	info, err := os.Lstat(h.Dir)
 	if err != nil || !info.IsDir() || info.Mode()&0077 != 0 || int(info.Sys().(*syscall.Stat_t).Uid) != os.Geteuid() {
@@ -252,10 +274,13 @@ func (h Handoff) inspect(ctx context.Context, accept string) (Result, error) {
 	name := fmt.Sprintf("review-%x", sha256.Sum256([]byte(text)))
 	commit, err := readFile(root, name)
 	accepted, acceptedErr := readFile(root, "accepted")
+	if verify != nil && (acceptedErr != nil || accepted != accept) {
+		return Result{}, errHandoff
+	}
 	if !os.IsNotExist(acceptedErr) && (acceptedErr != nil || accepted != commit) {
 		return Result{}, errHandoff
 	}
-	if os.IsNotExist(err) && accept == "" {
+	if verify == nil && os.IsNotExist(err) && accept == "" {
 		result, err := recordEdit(ctx, h.Repo, h.TicketID, s, text, origin)
 		if err != nil {
 			return Result{}, err
@@ -268,7 +293,7 @@ func (h Handoff) inspect(ctx context.Context, accept string) (Result, error) {
 	if err != nil || !oid.MatchString(commit) || accept != "" && commit != accept {
 		return Result{}, errHandoff
 	}
-	patch, err := editPatch(ctx, h.Repo, h.TicketID, s.Path, s.Base, commit, true, origin)
+	patch, err := editPatch(ctx, h.Repo, h.TicketID, s.Path, s.Base, commit, verify == nil || verify.requireBranch, origin)
 	if err != nil {
 		return Result{}, err
 	}
@@ -281,7 +306,7 @@ func (h Handoff) inspect(ctx context.Context, accept string) (Result, error) {
 	if err != nil || candidate.Content != text {
 		return Result{}, errHandoff
 	}
-	if accept != "" && acceptedErr != nil {
+	if verify == nil && accept != "" && acceptedErr != nil {
 		if err = createFile(root, "accepted", commit); err != nil {
 			return Result{}, err
 		}

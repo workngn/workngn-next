@@ -413,6 +413,10 @@ function publication(ticket) {
       "To see saved GitHub results without Codex, restart Workngn with -receipts and open the private terminal link.";
     return element("p", "explain", hint);
   }
+  return savedPublication(ticket);
+}
+
+function savedPublication(ticket, offline = false) {
   const r = ticket.receipt;
   if (!r && !ticket.receiptInvalid) return element("p", "explain", "No GitHub result saved for this commit.");
   const target = /^https:\/\/github\.com\/([A-Za-z0-9-]+\/[A-Za-z0-9_.-]+)\/pull\/([1-9][0-9]*)$/.exec(r?.url);
@@ -423,10 +427,12 @@ function publication(ticket) {
       !Object.hasOwn(states, r.state) || !Number.isFinite(date.getTime())) {
     return element("p", "explain", "The saved GitHub result could not be verified.");
   }
-  const link = element("a", "", r.repository + " #" + target[2] + " ↗");
-  link.href = r.url;
-  link.target = "_blank";
-  link.rel = "noopener noreferrer";
+  const link = offline ? element("code", "", r.url) : element("a", "", r.repository + " #" + target[2] + " ↗");
+  if (!offline) {
+    link.href = r.url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+  }
   const saved = element("time", "", date.toLocaleString());
   saved.dateTime = r.updatedAt;
   saved.title = r.updatedAt;

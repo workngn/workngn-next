@@ -24,6 +24,8 @@ type Accepted struct {
 	TicketID, Base, Commit, Patch string
 	// Path and Blob identify the original source for an edit. Both are empty for briefs.
 	Path, Blob string
+	// Populated only from the private desktop acceptance record.
+	manualDir, manualScope string
 }
 
 type Approval struct {
@@ -104,6 +106,9 @@ func (p Publisher) run(ctx context.Context, a Accepted, approval *Approval) (Pre
 		Head: "workngn/" + a.TicketID + "-" + a.Commit, Title: "Review task brief " + a.TicketID, Body: "Review the accepted task brief for " + a.TicketID + "."}
 	if a.Path != "" {
 		v.Title = "Review source edit " + a.TicketID
+		if a.manualScope != "" {
+			v.Title = "Review manual source edit " + a.TicketID
+		}
 		v.Body = "Review the accepted change to `" + a.Path + "` for " + a.TicketID + "."
 	}
 	if v.Head == p.Base {
@@ -256,7 +261,12 @@ func knownMetadata(a Accepted, commit string) bool {
 	}
 	prefix := "Add task brief for " + a.TicketID + "\n\n"
 	if a.Path != "" {
-		prefix = "Edit " + a.Path + " for " + a.TicketID + "\n\nSource: Codex\n"
+		prefix = "Edit " + a.Path + " for " + a.TicketID + "\n\nSource: "
+		if a.manualScope != "" {
+			prefix += "Manual\nHandoff: " + a.manualScope + "\n"
+		} else {
+			prefix += "Codex\n"
+		}
 	}
 	rest, ok := strings.CutPrefix(message, prefix+"Branch: workngn/"+a.TicketID+"-")
 	branchID, receipt, hasReceipt := strings.Cut(rest, "\n")
