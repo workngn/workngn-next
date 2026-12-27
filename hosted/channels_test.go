@@ -146,9 +146,11 @@ func TestChannelDatabasePolicy(t *testing.T) {
 	executeSQL(t, db, `
  INSERT INTO hosted.users VALUES ('reader'), ('writer');
  INSERT INTO hosted.workspaces VALUES ('a'),('b');
- INSERT INTO hosted.memberships VALUES ('a','reader','viewer',true),('a','writer','member',true);
+ INSERT INTO hosted.memberships VALUES ('a','reader','viewer',true),('a','writer','member',true),('b','writer','member',false);
  INSERT INTO hosted.channels (workspace_id,id,name,position) VALUES ('a','same','General',1), ('b','same','General',1);
- INSERT INTO hosted.messages (workspace_id,channel_id,id,position,author_id,body) VALUES ('a','same','one',1,'writer','visible'), ('b','same','one',1,'writer','private');
+ INSERT INTO hosted.messages (workspace_id,channel_id,id,position,author_id,body)
+ SELECT workspace_id,'same','one',1,member_id,CASE WHEN workspace_id='a' THEN 'visible' ELSE 'private' END
+ FROM hosted.assignment_refs WHERE user_id='writer';
  INSERT INTO hosted.sessions VALUES ('view','reader',now()+interval '1 hour',true),('write','writer',now()+interval '1 hour',true)`)
 	tx, err := runtime.Begin(ctx)
 	if err != nil {
