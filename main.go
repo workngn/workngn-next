@@ -53,8 +53,11 @@ func start(repo, data, listen string, cli providers.Codex, signIn, receipts, des
 	if err != nil || host != "127.0.0.1" {
 		return errors.New("-listen must use 127.0.0.1 and a port")
 	}
-	if repo == "" && (signIn || receipts || cli.Binary != "" || cli.Home != "") {
-		return errors.New("Codex and GitHub receipts require -repo")
+	if repo == "" && receipts {
+		return errors.New("GitHub receipts require -repo")
+	}
+	if desktop && (signIn || cli.Binary != "" || cli.Home != "") {
+		return errors.New("start the web app in a terminal for optional Codex access")
 	}
 	app, err := openApp(repo, data)
 	if err != nil {
@@ -150,11 +153,13 @@ func (a *app) handler(authority string) http.Handler {
 	mux.HandleFunc("POST /api/workspace/items/{id}/checklist", a.checklist)
 	mux.HandleFunc("POST /api/workspace/{kind}", a.workspaceChange)
 	mux.HandleFunc("POST /api/workspace/{kind}/{id}", a.workspaceChange)
-	if a.repo != "" {
+	mux.HandleFunc("POST /api/codex/check", a.checkCodex)
+	mux.HandleFunc("POST /api/codex/unlock", a.unlock)
+	if a.repo == "" {
+		mux.HandleFunc("POST /api/workspace/items/{id}/codex", a.personalTask)
+	} else {
 		mux.HandleFunc("GET /api/state", a.state)
 		mux.HandleFunc("POST /api/tickets", a.create)
-		mux.HandleFunc("POST /api/codex/check", a.checkCodex)
-		mux.HandleFunc("POST /api/codex/unlock", a.unlock)
 		mux.HandleFunc("POST /api/tickets/{id}/preview", a.preview)
 		mux.HandleFunc("POST /api/tickets/{id}/cancel", a.cancelCodex)
 		mux.HandleFunc("POST /api/tickets/{id}/run", a.run)
@@ -198,6 +203,10 @@ func sameOrigin(r *http.Request, authority string) bool {
 }
 
 func (a *app) state(w http.ResponseWriter, r *http.Request) {
+	if a.repo == "" {
+		a.workspaceState(w, r)
+		return
+	}
 	project, err := describe(r.Context(), a.repo)
 	if err != nil {
 		problem(w, http.StatusServiceUnavailable, "Cannot read the Git checkout. Check the repository and try again.")

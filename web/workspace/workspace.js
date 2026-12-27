@@ -1,3 +1,5 @@
+import { personalSession } from "./task-request.js";
+import { setupTasks } from "./tasks.js";
 import { setupChecklists } from "./checklists.js";
 import { renderAgents } from "./agents.js";
 import { conversation, details, dialogForm, sidebar, tickets, welcome } from "./screens.js";
@@ -8,6 +10,7 @@ const view = $("#view");
 const agents = $("#agents-panel");
 const modal = $("body > dialog");
 const drafts = new Map();
+const exchange = personalSession();
 let state, project, busy = false;
 let board = false;
 
@@ -22,19 +25,10 @@ async function request(path, payload) {
   busy = true;
   $("#refresh").disabled = true;
   try {
-    const response = await fetch(path, {
-      method: payload ? "POST" : "GET", redirect: "error", cache: "no-store",
-      headers: payload ? { "Content-Type": "application/json", "X-Workspace-ID": state.workspaceID } : {},
-      body: JSON.stringify(payload),
-    });
-    const next = await response.json();
-    if (!response.ok) throw new Error(next.error || "Workngn could not save this change.");
-    if (!next.workspaceID || (state && next.workspaceID !== state.workspaceID)) {
-      throw new Error("Workngn restarted. Copy your drafts, then reload to reopen the workspace.");
-    }
+    const { next, createdID } = await exchange(path, payload);
     if (payload?.action === "preview") return next;
     state = next;
-    return response.headers.get("X-Created-ID");
+    return createdID;
   } catch (err) {
     if (err instanceof TypeError || err instanceof SyntaxError) {
       throw new Error("Cannot confirm the workspace state. Check the local app and refresh before retrying.");
@@ -65,6 +59,7 @@ const context = {
 };
 
 setupChecklists({ view, modal, context, request, error });
+const observeTask = setupTasks({ view, modal, context, request, exchange, error, render, blocked: () => busy });
 
 function render() {
   if (!state) return;
@@ -113,6 +108,7 @@ function render() {
   if (history) history.scrollTop = history.scrollHeight;
   const starter = $(".welcome input");
   if (starter) starter.value = drafts.get("project") || "";
+  observeTask();
 }
 
 function drawer(open) {

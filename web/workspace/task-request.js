@@ -1,0 +1,84 @@
+// Bind every field to the local selection, including message order. Match Go's
+// compact JSON encoding to reject extra and duplicate fields before approval.
+export function validatePreview(preview, { item, agent, messages, feedback, previous }) {
+  const expected = {
+    TicketID: item.id, Title: item.title, Description: item.description,
+    AgentID: agent.id, AgentName: agent.name, AgentRole: agent.role, Instructions: agent.instructions,
+    Messages: messages.map(m => ({ ID: m.id, Body: m.body })),
+    Feedback: feedback, PreviousResult: previous?.text || "",
+  };
+  const wire = JSON.stringify(expected).replace(/[<>&\u2028\u2029]/g, char =>
+    "\\u" + char.charCodeAt(0).toString(16).padStart(4, "0"));
+  const metadata = ["approval", "instructions", "account", "model", "version", "plan"];
+  if (item.assigneeID !== agent.id || agent.provider !== "codex" || preview.prompt !== wire ||
+      metadata.some(key => typeof preview[key] !== "string" || !preview[key].trim()) ||
+      !(Date.parse(preview.expiresAt) > Date.now())) {
+    throw new Error("Cannot verify this request. Refresh the ticket and preview it again.");
+  }
+  return expected;
+}
+
+export async function digest(text) {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(bytes), n => n.toString(16).padStart(2, "0")).join("");
+}
+
+export function personalSession() {
+  const storageKey = "workngn.personal.owner";
+  let workspaceID, owner, connection;
+  if (location.hash.startsWith("#connect=")) {
+    connection = location.hash.slice("#connect=".length);
+    history.replaceState(null, "", location.pathname);
+  }
+
+  async function send(path, payload, key) {
+    const headers = {};
+    if (payload) {
+      headers["Content-Type"] = "application/json";
+      headers["X-Workspace-ID"] = workspaceID;
+    }
+    if (key) headers["X-Workngn-Owner"] = key;
+    const response = await fetch(path, {
+      method: payload ? "POST" : "GET", redirect: "error", cache: "no-store",
+      headers, body: JSON.stringify(payload),
+    });
+    const next = await response.json();
+    if (!response.ok) throw new Error(next.error || "Workngn could not save this change.");
+    if (!next.workspaceID || (workspaceID && next.workspaceID !== workspaceID)) {
+      owner = undefined;
+      throw new Error("Workngn restarted. Copy your drafts, then reload to reopen the workspace.");
+    }
+    workspaceID = next.workspaceID;
+    return { next, createdID: response.headers.get("X-Created-ID") };
+  }
+
+  async function open() {
+    const anonymous = await send("/api/workspace");
+    if (!anonymous.next.codex?.enabled || anonymous.next.reviewAvailable) return anonymous;
+    if (connection) {
+      const key = crypto.randomUUID();
+      const code = connection;
+      connection = undefined;
+      const result = await send("/api/codex/unlock", { code }, key);
+      if (!result.next.codex?.unlocked) throw new Error("Open a fresh private link from your server terminal.");
+      owner = key;
+      try {
+        sessionStorage.setItem(storageKey, JSON.stringify({ workspaceID, key }));
+      } catch { /* Reloading without session storage locks this session. */ }
+      return result;
+    }
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(storageKey));
+      if (saved?.workspaceID === workspaceID) owner = saved.key;
+      else sessionStorage.removeItem(storageKey);
+    } catch { /* Session storage is optional. */ }
+    return owner ? send("/api/workspace", undefined, owner) : anonymous;
+  }
+
+  return async (path, payload) => {
+    if (!workspaceID) return open();
+    // A different process may now be listening on this local port.
+    if (owner) await send("/api/workspace");
+    return send(path, payload, owner);
+  };
+}

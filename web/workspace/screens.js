@@ -1,3 +1,4 @@
+import { taskPanel } from "./tasks.js";
 import { checklistPanel } from "./checklists.js";
 import { badge, html, icon, options, priorities, statuses } from "./ui.js";
 
@@ -15,6 +16,8 @@ export function sidebar(state, project, channel, page) {
   return html`
     ${!project ? link("#start", "project", "Get started", page !== "agents") : ""}
     ${link("#agents", "agent", "Agents", page === "agents")}
+    ${state.codex?.enabled ? html`<p class="codex-state">Codex · ${!state.codex.unlocked ? "Locked" :
+      state.codex.ready ? "Ready" : "Check sign-in"}</p>` : ""}
     ${state.reviewAvailable ? link("/", "code", "Code review", false) : ""}
     ${section("Projects", "project", "New project")}
     ${state.projects.map(p => link("#project/" + p.id, "project", p.name,
@@ -50,7 +53,9 @@ export function welcome() {
 
 function messageRow(state, message, inThread) {
   const shared = state.checklists?.find(c => c.replyID === message.id);
-  const ticket = state.items.find(item => shared ? item.id === shared.input.item.id : item.messageID === message.id);
+  const result = state.taskResults?.find(r => r.replyID === message.id);
+  const ticketID = shared?.input.item.id || result?.itemID;
+  const ticket = state.items.find(item => ticketID ? item.id === ticketID : item.messageID === message.id);
   const count = state.messages.filter(reply => reply.parentID === message.id).length;
   const date = new Date(message.createdAt);
   return html`<article class="message">
@@ -143,6 +148,7 @@ export function details(state, project, item, board) {
     <h3>Description</h3><p>${item.description || "No description yet."}</p>
     ${source ? html`<h3>Original message</h3><blockquote>${source.body}</blockquote>
       <a class="back" href="#thread/${source.parentID || source.id}">Open thread in #${channel.name} ${icon("arrow")}</a>` : ""}
+    ${taskPanel(state, item, source)}
     ${source ? checklistPanel(state, item, source) : ""}
   </article>`;
 }

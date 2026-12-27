@@ -80,7 +80,7 @@ func (a *app) workspaceChange(w http.ResponseWriter, r *http.Request) {
 	if created != "" {
 		w.Header().Set("X-Created-ID", created)
 	}
-	a.writeWorkspace(w, next)
+	a.writeWorkspace(w, r, next)
 }
 
 // Snapshots are immutable once published. Copy just the changed collection

@@ -195,7 +195,7 @@ func (a *app) checklist(w http.ResponseWriter, r *http.Request) {
 		}
 		ws.pending = nil
 		if in.Action == "cancel" {
-			a.writeWorkspace(w, next)
+			a.writeWorkspace(w, r, next)
 			return
 		}
 		fresh, err := next.checklistInput(itemID, checklistAction{PreviousID: p.input.PreviousID})
@@ -238,5 +238,5 @@ func (a *app) checklist(w http.ResponseWriter, r *http.Request) {
 		problem(w, 409, "Could not confirm the saved result. Refresh before retrying.")
 		return
 	}
-	a.writeWorkspace(w, next)
+	a.writeWorkspace(w, r, next)
 }

@@ -36,6 +36,7 @@ type codexConnection struct {
 	expires       time.Time
 	status        readiness
 	pending       *approval
+	task          *taskApproval
 	active        *activeRun
 	stopping      bool
 }
@@ -56,12 +57,16 @@ func (a *app) configure(cli providers.Codex) error {
 	if !filepath.IsAbs(cli.Binary) || !filepath.IsAbs(cli.Home) {
 		return errors.New("choose both -codex-bin and -codex-home with absolute paths")
 	}
+	excluded := a.repo
+	if excluded == "" {
+		excluded = a.root.Name()
+	}
 	binary, err := filepath.EvalSymlinks(cli.Binary)
-	if err != nil || outsideCheckout(a.repo, binary) != nil || outsideCheckout(a.repo, cli.Home) != nil || outsideCheckout(a.root.Name(), cli.Home) != nil {
+	if err != nil || outsideCheckout(excluded, binary) != nil || outsideCheckout(excluded, cli.Home) != nil || outsideCheckout(a.root.Name(), cli.Home) != nil {
 		return errors.New("keep the Codex binary and dedicated profile outside the checkout, and the profile separate from ticket data")
 	}
 	cli.Binary = binary
-	if err := cli.Init(a.repo); err != nil {
+	if err := cli.Init(excluded); err != nil {
 		return err
 	}
 	if outsideCheckout(cli.Home, a.root.Name()) != nil {
@@ -203,6 +208,7 @@ func (a *app) checkCodex(w http.ResponseWriter, r *http.Request) {
 	}
 	defer a.worker.Unlock()
 	a.codex.pending = nil
+	a.codex.task = nil
 	if !a.codex.unchanged() {
 		problem(w, 409, "The Codex executable or profile changed. Restart Workngn.")
 		return
@@ -244,6 +250,7 @@ func (a *app) preview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.codex.pending = nil
+	a.codex.task = nil
 	if !a.codex.unchanged() {
 		problem(w, 409, "The Codex executable or profile changed. Restart Workngn.")
 		return

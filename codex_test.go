@@ -23,6 +23,8 @@ type codexTest struct {
 }
 
 type response struct {
+	TaskResults                                                          []taskResult
+	Messages                                                             []message
 	Source                                                               struct{ Path, Base, Blob, Content string }
 	WorkspaceID                                                          string
 	Codex                                                                readiness
@@ -32,6 +34,10 @@ type response struct {
 }
 
 func withFixture(t *testing.T) *codexTest {
+	return fixtureAt(t, repository(t), t.TempDir())
+}
+
+func fixtureAt(t *testing.T, repo, data string) *codexTest {
 	t.Helper()
 	dir := t.TempDir()
 	binary := filepath.Join(dir, "codex")
@@ -42,7 +48,7 @@ func withFixture(t *testing.T) *codexTest {
 	if err := os.WriteFile(binary, script, 0700); err != nil {
 		t.Fatal(err)
 	}
-	a, err := openApp(repository(t), t.TempDir())
+	a, err := openApp(repo, data)
 	if err != nil {
 		t.Fatal(err)
 	}

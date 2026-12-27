@@ -28,12 +28,13 @@ type workspaceStore struct {
 }
 
 type workspaceData struct {
-	Checklists []checklist    `json:"checklists"`
-	Projects   []localProject `json:"projects"`
-	Channels   []channel      `json:"channels"`
-	Messages   []message      `json:"messages"`
-	Items      []workItem     `json:"items"`
-	Agents     []localAgent   `json:"agents"`
+	TaskResults []taskResult   `json:"taskResults"`
+	Checklists  []checklist    `json:"checklists"`
+	Projects    []localProject `json:"projects"`
+	Channels    []channel      `json:"channels"`
+	Messages    []message      `json:"messages"`
+	Items       []workItem     `json:"items"`
+	Agents      []localAgent   `json:"agents"`
 }
 
 type workspaceFile struct {
@@ -89,7 +90,7 @@ func (a *app) openWorkspace() error {
 	}
 	info, err := a.root.Lstat(ws.path)
 	if errors.Is(err, os.ErrNotExist) {
-		ws.data = workspaceData{[]checklist{}, []localProject{}, []channel{}, []message{}, []workItem{}, []localAgent{}}
+		ws.data = workspaceData{[]taskResult{}, []checklist{}, []localProject{}, []channel{}, []message{}, []workItem{}, []localAgent{}}
 		return nil
 	}
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Sys().(*syscall.Stat_t).Nlink != 1 {
@@ -110,6 +111,19 @@ func (a *app) openWorkspace() error {
 	}
 	ws.last = info
 	ws.data = file.workspaceData
+	if ws.data.TaskResults == nil {
+		ws.data.TaskResults = []taskResult{}
+	}
+	if a.repo != "" && len(ws.data.TaskResults) != 0 {
+		return errors.New("personal task results cannot be loaded in a checkout")
+	}
+	for i, result := range ws.data.TaskResults {
+		if result.Status == "running" {
+			ws.data.TaskResults[i].Status = "failed"
+			ws.data.TaskResults[i].Log = "Interrupted. Check usage before approving a new request."
+			return a.savePersonal(ws.data)
+		}
+	}
 	return nil
 }
 
@@ -117,16 +131,31 @@ func (a *app) workspaceState(w http.ResponseWriter, r *http.Request) {
 	a.workspace.mu.Lock()
 	data := a.workspace.data
 	a.workspace.mu.Unlock()
-	a.writeWorkspace(w, data)
+	a.writeWorkspace(w, r, data)
 }
 
-func (a *app) writeWorkspace(w http.ResponseWriter, data workspaceData) {
+func (a *app) writeWorkspace(w http.ResponseWriter, r *http.Request, data workspaceData) {
+	owner := a.repo == "" && a.owner(r)
+	codex := map[string]bool{"enabled": a.repo == "" && a.codex.cli.Binary != ""}
+	if owner {
+		a.mu.RLock()
+		codex["ready"] = a.codex.status.Ready
+		a.mu.RUnlock()
+		codex["unlocked"] = true
+	} else {
+		redacted := make([]taskResult, len(data.TaskResults))
+		for i, t := range data.TaskResults {
+			redacted[i] = taskResult{ID: t.ID, ItemID: t.ItemID, Status: t.Status, ReplyID: t.ReplyID}
+		}
+		data.TaskResults = redacted
+	}
 	writeJSON(w, 200, struct {
+		Codex           map[string]bool   `json:"codex"`
 		WorkspaceID     string            `json:"workspaceID"`
 		ReviewAvailable bool              `json:"reviewAvailable"`
 		User            map[string]string `json:"user"`
 		workspaceData
-	}{a.workspaceID, a.repo != "", map[string]string{"id": "me", "name": "You"}, data})
+	}{codex, a.workspaceID, a.repo != "", map[string]string{"id": "me", "name": "You"}, data})
 }
 
 func validField(s string, n int, multiline bool) bool {
@@ -203,6 +232,9 @@ func (w workspaceData) validate() error {
 			}
 			linked[t.MessageID] = true
 		}
+	}
+	if err := w.validateTasks(messages); err != nil {
+		return err
 	}
 	return w.validateChecklists(messages)
 }

@@ -112,12 +112,15 @@ function assignment(context, agent, available) {
 function detail(panel, context, agent, items) {
   const heading = node("h2", "agent-title", agent.name);
   heading.tabIndex = -1;
+  const canRun = agent.provider === "codex" && !context.state.reviewAvailable;
   const section = node("section", "agent-profile",
     node("div", "agent-heading", avatar(agent),
       node("div", "", heading, node("p", "agent-muted", agent.role)),
       button("Edit", () => editor(panel, context, agent))),
-    node("p", "agent-tool", providers[agent.provider], node("span", "", "Assignment only")),
-    node("p", "agent-muted", "This workspace tracks assignments. Running a provider requires separate approval."),
+    node("p", "agent-tool", providers[agent.provider], node("span", "", canRun ? "Approval required" : "Assignment only")),
+    node("p", "agent-muted", canRun ?
+      "Open an assigned ticket to prepare a text request. Each run requires an unlocked Codex profile and your approval." :
+      "This profile tracks assignments. Assigning a ticket never starts a run."),
     node("h3", "", "Instructions"),
     node("p", agent.instructions ? "agent-instructions" : "agent-muted", agent.instructions || "No instructions yet."),
     node("h3", "", "Assigned tickets"));
