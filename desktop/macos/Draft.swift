@@ -142,3 +142,74 @@ final class DraftJob {
         return nil
     }
 }
+
+// A status request carries no commit, destination or approval. Only the
+// bundled publisher resolves the accepted SHA and private saved result.
+struct StatusRequest {
+    let workspaceID, ticketID: String
+
+    init?(_ value: Any) {
+        guard let fields = value as? [String: String], fields.count == 3, fields["action"] == "status",
+              let workspace = fields["workspaceID"], !workspace.isEmpty, workspace.utf8.count <= 128,
+              let ticket = fields["ticketID"], ticket.range(of: #"\AWNG-[1-9][0-9]{0,18}\z"#, options: .regularExpression) != nil else { return nil }
+        workspaceID = workspace
+        ticketID = ticket
+    }
+
+    func matches(_ url: URL?, _ origin: Origin) -> Bool {
+        url?.absoluteString == origin.url.absoluteString + "#" + ticketID
+    }
+
+    func arguments(home: URL, repo: URL) -> [String] {
+        let digest = SHA256.hash(data: Data(repo.path.utf8)).map { String(format: "%02x", $0) }.joined()
+        let data = home.appendingPathComponent("Library/Application Support/workngn-next/" + digest)
+        return ["status", "-while-open", "-repo", repo.path, "-data", data.path, "-ticket", ticketID]
+    }
+}
+
+struct SavedStatus: Decodable {
+    struct Receipt: Decodable {
+        struct Counts: Decodable {
+            let known: Bool
+            let passed, pending, failed, other: Int
+        }
+        let ticketID, commit, url, repository, base, head, state, updatedAt: String
+        let mergeCommit: String?
+        let checks: Counts
+    }
+    let receipt: Receipt
+    let snapshot: String
+
+    static func read(_ text: String, for request: StatusRequest) -> SavedStatus? {
+        guard let saved = try? JSONDecoder().decode(Self.self, from: Data(text.utf8)) else { return nil }
+        let r = saved.receipt
+        let prefix = "https://github.com/\(r.repository)/pull/"
+        let number = String(r.url.dropFirst(prefix.count))
+        guard r.ticketID == request.ticketID, DraftDestination(r.repository, r.base) != nil,
+              r.url.hasPrefix(prefix), let n = Int(number), n > 0, String(n) == number,
+              r.head == "workngn/\(request.ticketID)-\(r.commit)",
+              r.commit.range(of: #"\A[a-f0-9]{40}\z"#, options: .regularExpression) != nil,
+              saved.snapshot.range(of: #"\A[a-f0-9]{64}\z"#, options: .regularExpression) != nil,
+              ["draft", "open", "closed", "merged"].contains(r.state),
+              (r.state == "merged") == (r.mergeCommit != nil),
+              r.updatedAt.range(of: #"\A[0-9T:.+Z-]{20,40}\z"#, options: .regularExpression) != nil else { return nil }
+        if let merge = r.mergeCommit, merge.range(of: #"\A[a-f0-9]{40}\z"#, options: .regularExpression) == nil { return nil }
+        let counts = [r.checks.passed, r.checks.pending, r.checks.failed, r.checks.other]
+        guard counts.allSatisfy({ (0...2000).contains($0) }),
+              counts.reduce(0, +) <= (r.checks.known ? 2000 : 0) else { return nil }
+        return saved
+    }
+
+    var summary: String {
+        let c = receipt.checks
+        let counts = c.known ? "\(c.passed) passed, \(c.pending) pending, \(c.failed) failed, \(c.other) other" : "Checks unavailable"
+        let merge = receipt.mergeCommit.map { "\nMerge commit\n" + $0 } ?? ""
+        return "\(receipt.url)\nBase branch  \(receipt.base)\n\nAccepted head\n\(receipt.commit)\n\(receipt.head)\n\nSaved \(receipt.updatedAt)\n\(receipt.state.capitalized)\n\(counts)\(merge)"
+    }
+
+    func arguments(_ request: StatusRequest, home: URL, repo: URL, gh: URL, profile: URL) -> [String] {
+        ["refresh"] + request.arguments(home: home, repo: repo).dropFirst() +
+            ["-commit", receipt.commit, "-repository", receipt.repository, "-base", receipt.base,
+             "-git", "/usr/bin/git", "-gh", gh.path, "-gh-config", profile.path, "-snapshot", snapshot]
+    }
+}

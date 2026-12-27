@@ -75,7 +75,12 @@ func TestConfirmAllChangedFiles(t *testing.T) {
 }
 
 func TestWhileOpenMode(t *testing.T) {
-	for _, action := range []string{"draft", "status", "refresh"} {
+	for _, args := range [][]string{{"refresh", "-while-open"}, {"draft", "-snapshot", "test"}, {"refresh", "-snapshot", "test"}, {"preview", "-while-open", "-snapshot", "test"}} {
+		if err := run(t.Context(), args); err == nil || !strings.Contains(err.Error(), "-snapshot") {
+			t.Fatal("invalid snapshot", args, err)
+		}
+	}
+	for _, action := range []string{"draft", "invalid"} {
 		if err := run(t.Context(), []string{action, "-while-open"}); err == nil || !strings.Contains(err.Error(), "only with preview") {
 			t.Fatal("accepted unsupported action", action, err)
 		}
