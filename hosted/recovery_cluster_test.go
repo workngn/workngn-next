@@ -154,8 +154,10 @@ func TestIndependentClusterRecovery(t *testing.T) {
 		review, err := store.PrepareClosure(ctx, closed)
 		checkOutcome(t, err, nil)
 		checkOutcome(t, store.CloseAccount(ctx, closed, review.Confirmation), nil)
+		offer := ownershipConfirmation(t, store, owner, space, ticket.AssigneeID, "proposed")
+		checkOutcome(t, ownershipDecision(ctx, store, owner, space, "offer", offer), nil)
 		start := time.Now()
-		tool(t, "pg_dump", "-h", dir, "-U", "migrator", "-Fc", "--exclude-table-data=hosted.sessions", "--exclude-table-data=hosted.memberships", "--exclude-table-data=hosted.invitations", "--exclude-table-data=hosted.invite_requests", "-f", archive, "staging")
+		tool(t, "pg_dump", "-h", dir, "-U", "migrator", "-Fc", "--exclude-table-data=hosted.sessions", "--exclude-table-data=hosted.memberships", "--exclude-table-data=hosted.invitations", "--exclude-table-data=hosted.invite_requests", "--exclude-table-data=hosted.ownership_offers", "-f", archive, "staging")
 		t.Logf("logical backup %s", time.Since(start))
 		// The archive predates all of these decisions.
 		checkOutcome(t, store.RemoveMember(ctx, owner, space, Subject{"test.provider", "second"}), nil)
@@ -184,7 +186,7 @@ func TestIndependentClusterRecovery(t *testing.T) {
 		t.Fatal("restored role privileges", err)
 	}
 	var grants int
-	if err := db.QueryRow(ctx, `SELECT (SELECT count(*) FROM hosted.sessions) + (SELECT count(*) FROM hosted.memberships) + (SELECT count(*) FROM hosted.invitations) + (SELECT count(*) FROM hosted.invite_requests)`).Scan(&grants); err != nil || grants != 0 {
+	if err := db.QueryRow(ctx, `SELECT (SELECT count(*) FROM hosted.sessions) + (SELECT count(*) FROM hosted.memberships) + (SELECT count(*) FROM hosted.invitations) + (SELECT count(*) FROM hosted.invite_requests) + (SELECT count(*) FROM hosted.ownership_offers)`).Scan(&grants); err != nil || grants != 0 {
 		t.Fatal("access records present before reconciliation", err)
 	}
 	store := Store{DB: runtime}

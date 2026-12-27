@@ -118,14 +118,37 @@ A second walkthrough uses three independent browser sessions and two workspaces 
 
 The Search walkthrough uses two accounts, two workspaces and a separate direct conversation. It checks literal matches, exact reply focus, draft retention, cancellation, continuation limits and access removed both during and after a scan. Use the test pattern `'^TestTeamBrowserWalkthrough$/Search'` to run it alone.
 
+## Transfer workspace ownership
+
+Use the team browser. The Mac exercise excludes ownership transfers.
+Both people should open **People** in the same workspace. Compare the
+full workspace ID and member references through a trusted channel.
+People choose their own names and several people may use the same name.
+
+1. As the current owner, choose **Manage ownership**. Select an active
+   member, check both references, confirm the comparison and choose
+   **Send ownership offer**. A viewer cannot take ownership.
+2. Tell the member to open **People → Check ownership offers** within
+   24 hours. They can compare the references and choose **Accept ownership**
+   or **Decline offer**. Until acceptance, the sender can open **Manage
+   ownership** again and choose **Cancel offer**.
+3. Check both roles in **People**. Acceptance makes the recipient an
+   owner and the sender a member. Other owners keep their access.
+   Outstanding invitations from the sender in this workspace are revoked.
+
+Each review lasts at most two minutes. If it expires, check the offer
+again. Changing either participant’s name, membership or role cancels
+a pending offer. Offer delivery stays inside the team browser.
+
 ## Close a team account
 
 Use the team browser. The Mac exercise excludes export and closure.
 Export your channel contributions from **People** in each workspace
 first. From **Workspaces**, select **Review account closure**. The
-review lists any workspace where you are the last active owner. Ask
-your operator to arrange another active owner before continuing.
-This client cannot promote an owner. You can cancel the review.
+review lists any workspace where you are the last active owner.
+Cancel this review, [transfer ownership](#transfer-workspace-ownership)
+in each listed workspace and wait for acceptance before reviewing
+closure again.
 
 To permanently close this account across the server, type `CLOSE` and
 activate **Permanently close account** before the review expires.

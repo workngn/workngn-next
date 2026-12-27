@@ -5,6 +5,7 @@ const drafts = new Map();
 // Other tabs can invalidate this view, never grant access or send credentials.
 const changes = new BroadcastChannel("workngn-team-session");
 const view = $("view");
+const localMac = Boolean(window.webkit?.messageHandlers?.workngnLocalTeam);
 let membership;
 let authors = new Map();
 let csrf, space, channel, channels, messages, busy = false, generation = 0;
@@ -256,7 +257,7 @@ async function reviewClosure() {
   panel.id = "closure";
   if (review.blocking.length) {
     panel.append(node("h3", "You’re the only owner"),
-      node("p", "Ask your operator to arrange another active owner for each workspace below. Then review closure again."));
+      node("p", "Open People in each workspace below and choose Manage ownership. Transfer to an active member, wait for acceptance, then review closure again."));
     for (const entry of review.blocking) panel.append(node("strong", entry.name), node("small", entry.id));
     return;
   }
@@ -326,7 +327,7 @@ async function choose() {
         await enterSpace(result.workspaceID);
       }),
     // The local Mac transport deliberately excludes account operations.
-    ...(window.webkit?.messageHandlers?.workngnLocalTeam ? [] : [close]));
+    ...(localMac ? [] : [close]));
   showChoices(choices, await directory());
   close.disabled = false;
 }
@@ -686,9 +687,92 @@ function showInvitation(invitation) {
     }, "danger"), button("Back to people", people));
 }
 
+async function ownership(memberID = "") {
+  const workspaceID = space;
+  const review = await post("ownership/review", { workspaceID, memberID });
+  const panel = screen("Workspace ownership", node("h2", membership.name),
+    node("small", "Workspace ID · " + workspaceID), button("Back to people", people));
+  if (review.state === "none" || review.state === "busy") {
+    panel.append(node("p", review.state === "busy" ? "Another owner has a pending offer." : "No pending offer for you."),
+      button("Check again", () => ownership()));
+    return;
+  }
+  if (review.state === "choose") {
+    const candidates = (await roster()).filter(member => !member.self && member.role === "member");
+    if (!candidates.length) {
+      panel.append(node("p", "Invite a member first. A viewer cannot take ownership."));
+      return;
+    }
+    panel.append(node("h3", "Choose a new owner"),
+      node("p", "Choose an active member. You’ll stay an owner until they accept. The offer expires in 24 hours."));
+    const labels = memberLabels(candidates);
+    for (const member of candidates) {
+      const choice = button(undefined, () => ownership(member.id), "choice");
+      choice.append(node("strong", labels.get(member.id)), node("span", "Review"), node("small", member.id));
+      panel.append(choice);
+    }
+    return;
+  }
+
+  const incoming = review.state === "incoming";
+  const outgoing = review.state === "outgoing";
+  const expires = date => new Date(date).toLocaleString();
+  const identity = (role, name, id) => {
+    const card = node("section", undefined, "contributions");
+    card.append(node("strong", role), node("bdi", name || "No display name"), node("code", id));
+    return card;
+  };
+  panel.append(node("h3", incoming ? "Accept ownership?" : outgoing ? "Waiting for acceptance" : "Offer ownership?"),
+    identity(incoming ? "Current owner" : "Current owner · You", review.ownerName, review.ownerID),
+    identity(incoming ? "Proposed owner · You" : "Proposed owner", review.memberName, review.memberID),
+    node("p", "On acceptance, the new owner can manage access and invite people. The current owner becomes a member and their outstanding invitations are revoked. Other owners keep their roles."),
+    node("small", (review.expiresAt ? "Offer expires " + expires(review.expiresAt) + ". " : "Offer valid for 24 hours. ") +
+      "Confirm this review by " + expires(review.confirmBefore) + "."));
+
+  async function decide(operation, message) {
+    const stamp = generation;
+    screen("Workspace ownership", node("p", "Checking the transfer…"));
+    try {
+      await post("ownership/" + operation, { workspaceID, confirmation:review.confirmation });
+    } catch (error) {
+      if (stamp !== generation) return;
+      await choose();
+      notice(error === 403 ? "Review expired or access changed. Check ownership in People again." :
+        "Could not confirm the transfer. Check ownership before trying again.", true);
+      return;
+    }
+    if (operation === "accept") membership.role = "owner";
+    await people();
+    notice(message);
+  }
+
+  if (!outgoing) {
+    const checked = node("input");
+    checked.type = "checkbox";
+    const compare = node("label", undefined, "compare-reference");
+    compare.append(checked, "I verified the workspace and member references with the other person through a separate trusted channel. People choose their own names.");
+    const confirm = button(incoming ? "Accept ownership" : "Send ownership offer", () => incoming ?
+      decide("accept", "You now own this workspace.") :
+      decide("offer", "Offer sent. Ask the member to check ownership offers in People."), "primary");
+    confirm.disabled = true;
+    checked.onchange = () => { confirm.disabled = !checked.checked; };
+    panel.append(compare, confirm);
+  }
+  if (incoming) panel.append(button("Decline offer", () => decide("decline", "Offer declined."), "danger"));
+  if (outgoing) panel.append(button("Cancel offer", () => decide("cancel", "Offer cancelled."), "danger"));
+}
+
 async function people() {
-  const panel = screen("People", node("h2", membership.name), ...profile(await roster()), exportPanel());
+  const members = await roster();
+  const panel = screen("People", node("h2", membership.name), ...profile(members), exportPanel());
   sidebar();
+  if (!localMac && membership.role !== "viewer") {
+    const section = node("section");
+    section.append(node("h3", "Ownership"),
+      node("small", "Your member reference · " + members.find(person => person.self).id),
+      button(membership.role === "owner" ? "Manage ownership" : "Check ownership offers", () => ownership()));
+    panel.append(section);
+  }
   if (membership.role !== "owner") return;
   const recipient = () => [field("recipientIssuer", "Identity issuer"), field("recipientID", "Recipient ID")];
   panel.append(node("h3", "Manage access"),

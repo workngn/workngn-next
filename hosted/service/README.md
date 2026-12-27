@@ -57,7 +57,7 @@ psql -X -h "$socket" -U migrator -d staging -c \
   'SELECT current_database(), current_user, system_identifier FROM pg_control_system()'
 ```
 
-For a new database only, inspect migrations 001–016 and run them in
+For a new database only, inspect migrations 001–017 and run them in
 order as one transaction. If your installation already applied them,
 skip this step. Stop on any error.
 
@@ -66,7 +66,7 @@ set --
 for migration in migrations/0[01][0-9]_*.sql; do
   set -- "$@" -f "$migration"
 done
-test "$#" = 32 && psql -X -h "$socket" -U migrator -d staging \
+test "$#" = 34 && psql -X -h "$socket" -U migrator -d staging \
   -v ON_ERROR_STOP=1 --single-transaction "$@"
 ```
 
@@ -83,20 +83,20 @@ psql -X -h "$socket" -U migrator -d staging -v ON_ERROR_STOP=1 \
   -c 'SELECT array_agg(version ORDER BY version) FROM hosted.schema_version'
 ```
 
-Require exactly 1 through 16. Install the guard once, without any prior
+Require exactly 1 through 17. Install the guard once, without any prior
 approval record. The server cannot open until the operator approves.
 
 ```sh
 psql -X -h "$socket" -U migrator -d staging -v ON_ERROR_STOP=1 -f service/guard.sql
 ```
 
-For an existing schema 15 service, stop it and disable approval before
-the upgrade. Take a verified backup. As migration owner, apply only
-`migrations/016_account_closure.sql` in a transaction and install the
-`ready_v16` function and its REVOKE and GRANT statements from the guard
-in that transaction. Keep the existing guard schema and approval table.
-The previous guard function refuses schema 16 and this build requires
-the new function. Verify both triggers are enabled and repeat the role,
+For an existing schema 15 or 16 service, stop it and disable approval before
+the upgrade. Take a verified backup. As migration owner, apply only the
+missing migrations through `017_ownership.sql` in order and install the
+`ready_v17` function and its REVOKE and GRANT statements from the guard
+in the same transaction. Keep the existing guard schema and approval table.
+The previous guard function refuses schema 17 and this build requires
+the new function. Verify all four account and transfer triggers are enabled and repeat the role,
 cluster and recovery checks before approving startup. Never roll back
 to an earlier snapshot without reconciling subsequent account closures.
 
@@ -184,7 +184,7 @@ verified cluster, review the existing binding before re-enabling it.
 
 Use the [independent recovery procedure](../README.md) on a new cluster.
 Restrict logical dumps to the `hosted` schema. **Exclude**
-`hosted.sessions`, `hosted.memberships`, `hosted.invitations` and
+`hosted.sessions`, `hosted.memberships`, `hosted.invitations`, `hosted.ownership_offers` and
 `hosted.invite_requests` table data. Never restore the service guard or
 approval. Keep the service stopped throughout recovery.
 
