@@ -57,6 +57,9 @@ func describe(ctx context.Context, repo string) (project, error) {
 }
 
 type ticket struct {
+	Edit        bool   `json:"edit,omitempty"`
+	Path        string `json:"path,omitempty"`
+	Blob        string `json:"blob,omitempty"`
 	RunID       string `json:"runID,omitempty"`
 	ID          string `json:"id"`
 	Title       string `json:"title"`
@@ -226,6 +229,9 @@ func (a *app) load() error {
 		if t.ID != ticketID(i) || (t.Provider != "demo" && t.Provider != "codex") {
 			return errors.New("invalid ticket in project history")
 		}
+		if t.Edit && (t.Provider != "codex" || t.Path == "" || t.Base == "" || t.Blob == "" || t.Patch != "") || !t.Edit && (t.Path != "" || t.Blob != "") {
+			return errors.New("invalid source ticket in project history")
+		}
 		switch t.Status {
 		case "review", "accepted":
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -300,6 +306,10 @@ func (a *app) save(next []ticket) error {
 }
 
 func (t ticket) verify(ctx context.Context, repo string, requireBranch bool) error {
+	if t.Edit {
+		_, err := runner.EditPatch(ctx, repo, t.ID, t.Path, t.Base, t.Commit, requireBranch)
+		return err
+	}
 	if t.Provider == "codex" {
 		return runner.VerifyCodex(ctx, repo, t.ID, t.Base, t.Commit, t.Patch, requireBranch)
 	}
@@ -309,22 +319,38 @@ func (t ticket) verify(ctx context.Context, repo string, requireBranch bool) err
 	return runner.VerifyHistory(ctx, repo, t.ID, t.Base, t.Commit, t.Patch)
 }
 
-func (a *app) snapshot(p project, owner bool) any {
+func (a *app) snapshot(ctx context.Context, p project, owner bool) any {
 	a.mu.RLock()
 	tickets := slices.Clone(a.tickets)
 	status := a.codex.status
 	if !owner {
 		status = readiness{Enabled: status.Enabled}
-		for i := range tickets {
-			tickets[i].RunID = ""
-		}
 	}
 	a.mu.RUnlock()
+	visible := make([]any, 0, len(tickets))
+	for _, t := range tickets {
+		if !owner {
+			t.RunID = ""
+		}
+		if !owner && t.Edit {
+			visible = append(visible, map[string]any{"id": t.ID, "status": t.Status, "edit": true})
+			continue
+		}
+		if t.Edit && (t.Status == "review" || t.Status == "accepted") {
+			var err error
+			t.Patch, err = runner.EditPatch(ctx, a.repo, t.ID, t.Path, t.Base, t.Commit, false)
+			if err != nil {
+				t.Patch = ""
+				t.Log = "Could not verify the source change. Check the local Git history."
+			}
+		}
+		visible = append(visible, t)
+	}
 	return struct {
 		Codex       readiness         `json:"codex"`
 		WorkspaceID string            `json:"workspaceID"`
 		Project     project           `json:"project"`
 		Providers   []runner.Provider `json:"providers"`
-		Tickets     []ticket          `json:"tickets"`
-	}{status, a.workspaceID, p, runner.Detect(), tickets}
+		Tickets     []any             `json:"tickets"`
+	}{status, a.workspaceID, p, runner.Detect(), visible}
 }

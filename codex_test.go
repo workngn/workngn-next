@@ -23,6 +23,7 @@ type codexTest struct {
 }
 
 type response struct {
+	Source                                                               struct{ Path, Base, Blob, Content string }
 	WorkspaceID                                                          string
 	Codex                                                                readiness
 	Tickets                                                              []ticket
@@ -225,6 +226,10 @@ func TestCodexConsent(t *testing.T) {
 func TestCodexCancel(t *testing.T) {
 	f := withFixture(t)
 	f.start(t)
+	exerciseCancel(t, f, "")
+}
+func exerciseCancel(t *testing.T, f *codexTest, retryMode string) {
+	t.Helper()
 	consent := f.preview(t)
 	f.mode(t, "hang")
 	req := f.request(t, f.owner, first+"run", consent)
@@ -248,6 +253,9 @@ func TestCodexCancel(t *testing.T) {
 	if state.Status != "running" || state.RunID == "" {
 		t.Fatal("no active request")
 	}
+	if f.call(t, "", "state", "", 200).Tickets[0].RunID != "" {
+		t.Fatal("exposed active run to locked session")
+	}
 	body := `{"runID":"` + state.RunID + `"}`
 	f.call(t, "", first+"cancel", body, 403)
 	f.call(t, f.owner, first+"cancel", `{"runID":"previous"}`, 409)
@@ -269,7 +277,7 @@ func TestCodexCancel(t *testing.T) {
 	if failed := f.call(t, f.owner, first+"run", f.preview(t), 200); failed.Tickets[0].Status != "failed" {
 		t.Fatal("unexpected result")
 	}
-	f.mode(t, "")
+	f.mode(t, retryMode)
 	if retry := f.call(t, f.owner, first+"run", f.preview(t), 200); retry.Tickets[0].Status != "review" {
 		t.Fatal("retry failed")
 	}

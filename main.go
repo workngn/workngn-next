@@ -163,7 +163,7 @@ func (a *app) state(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusServiceUnavailable, "Cannot read the Git checkout. Check the repository and try again.")
 		return
 	}
-	writeJSON(w, http.StatusOK, a.snapshot(project, a.owner(r)))
+	writeJSON(w, http.StatusOK, a.snapshot(r.Context(), project, a.owner(r)))
 }
 
 func problem(w http.ResponseWriter, status int, message string) {

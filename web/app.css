@@ -168,3 +168,16 @@ aside { overflow-y: auto }
 @media(min-width:761px) {
   fieldset .check { display: none }
 }
+
+#edit-options { padding: 14px 16px 0 }
+.edit-toggle { display: flex; align-items: center; gap: 10px; cursor: pointer }
+#edit { flex: none; width: 17px; height: 17px; accent-color: #282a30; padding: 0; margin: 0 }
+#file-fields { margin: 12px 0 0 27px }
+#file-path { margin: 5px 0; font-family: ui-monospace, monospace }
+#file-guidance { font-size: 13px; color: var(--muted) }
+#consent:has(#edit-disclosure:not([hidden])) { width: 760px }
+#payload { margin-top: 10px }
+#payload summary { font-size: 14px }
+#consent #source-text { max-height: 33dvh; color: #263448; background: #f0f5fb }
+#consent #ticket-text { max-height: 14dvh }
+#consent pre, .patch pre { unicode-bidi: plaintext }

@@ -30,11 +30,23 @@ function restoreOwner() {
 }
 const consent = $("#consent");
 const codexOption = $("#codex-choice input");
+const editing = $("#edit");
+const filePath = $("#file-path");
+let projectHead;
 let codex = {};
 let pendingRun;
 let watch;
 let navigation = 0;
 let revision = 0;
+
+function updateFileChoice() {
+  $("#edit-options").hidden = !codexOption.checked;
+  const enabled = codexOption.checked && editing.checked;
+  $("#file-fields").hidden = !enabled;
+  filePath.required = enabled;
+  filePath.disabled = !enabled;
+  filePath.setCustomValidity("");
+}
 
 function accountStatus() {
   if (!codex.enabled) return "Codex is off. To connect a dedicated profile, start Workngn with -codex-bin and -codex-home.";
@@ -47,6 +59,7 @@ function updateAccount() {
   $("#account").textContent = $(".account").textContent = accountStatus();
   $("#codex-choice").hidden = !codex.enabled;
   codexOption.disabled = !codex.ready || !codex.unlocked;
+  updateFileChoice();
   for (const button of document.querySelectorAll(".check")) {
     button.hidden = !codex.enabled || !codex.unlocked;
     button.onclick = () => request("/api/codex/check", {});
@@ -55,7 +68,7 @@ function updateAccount() {
 
 function codexActions(t) {
   if (t.status === "running") {
-    const section = element("section", "section", element("h2", "", "Writing the brief"),
+    const section = element("section", "section", element("h2", "", t.edit ? "Proposing an edit" : "Writing the brief"),
       element("p", "explain", "Codex is running. Stopping cannot undo any usage or charges."));
     if (t.runID && codex.unlocked) {
       section.append(action("Stop run", () => request("/api/tickets/" + t.id + "/cancel", { runID: t.runID })));
@@ -63,13 +76,21 @@ function codexActions(t) {
     return section;
   }
   if (pendingRun === t.id) return element("p", "explain", "Checking run status…");
-  const section = element("section", "section", element("h2", "", "Codex brief writer"),
+  const section = element("section", "section", element("h2", "", t.edit ? "Single-file edit" : "Codex brief writer"),
     element("p", "explain", accountStatus()));
+  if (t.edit) {
+    section.append(element("p", "explain", "File ", element("code", "", t.path), " at ", element("code", "", t.base)));
+    if (t.base !== projectHead) {
+      section.append(element("p", "explain", "The project revision changed. Create a new ticket for the current revision."));
+      return section;
+    }
+  }
   if (pendingRun || tickets.some(ticket => ticket.status === "running")) {
     section.append(element("p", "explain", "Wait for the current run to finish before previewing this ticket."));
   } else if (codex.ready && codex.unlocked) {
-    section.append(element("p", "explain", "Preview checks the model without submitting ticket text. " +
-      "After approval, Codex writes a Markdown brief. ChatGPT usage limits or charges may apply."),
+    section.append(element("p", "explain", t.edit ?
+      "Preview the committed file locally. After approval, OpenAI receives the entire file and ticket to propose a replacement. Charges may apply." :
+      "Preview checks the model without submitting ticket text. After approval, Codex writes a Markdown brief. ChatGPT usage limits or charges may apply."),
       action("Preview request", () => request("/api/tickets/" + t.id + "/preview", {})));
   } else if (codex.unlocked) {
     section.append(action("Check Codex", () => request("/api/codex/check", {})));
@@ -86,13 +107,27 @@ function previewRequest(preview) {
       !preview.plan || preview.plan !== codex.plan || !preview.version || preview.version !== codex.version) {
     throw new Error("The Codex setup or ticket changed. Choose Check Codex, then preview the request again.");
   }
-  $("#scope").textContent = t.id + " · Send only the ticket and instructions below to OpenAI for a text brief. " +
-    "Workngn commits it to docs/tasks/" + t.id + ".md on a separate local branch.";
+  if (!matchingRequest(t, preview)) {
+    throw new Error("The request does not match the selected file or ticket. Refresh and check the project.");
+  }
+  $("#edit-disclosure").hidden = !t.edit;
+  $("#payload").open = !t.edit;
+  if (t.edit) {
+    $("#scope").textContent = t.id + " · Send this ticket, instructions and the full committed file to OpenAI. " +
+      "Review for secrets first. Workngn records the proposed edit on a separate local branch.";
+    $("#source-heading").textContent = t.path;
+    $("#source-text").textContent = preview.source.content;
+    $("#ticket-text").textContent = t.title + "\n" + t.description;
+  } else {
+    $("#scope").textContent = t.id + " · Send only the ticket and instructions below to OpenAI for a text brief. " +
+      "Workngn commits it to docs/tasks/" + t.id + ".md on a separate local branch.";
+  }
   const fields = {
     Account: "ChatGPT " + preview.plan + " · " + preview.account,
     Model: preview.model + " · Codex " + preview.version,
     Base: preview.base
   };
+  if (t.edit) fields.Blob = t.blob;
   $("#consent dl").replaceChildren(...Object.entries(fields).flatMap(([key, value]) =>
     [element("dt", "", key), element("dd", "", value)]));
   $("#instructions").textContent = preview.instructions;
@@ -112,15 +147,18 @@ function previewRequest(preview) {
     clearTimeout(timer);
     approve.onclick = null;
     approve.disabled = true;
-    $("#prompt").textContent = "";
-    $("#instructions").textContent = "";
+    for (const field of consent.querySelectorAll("pre, dl, #scope, #source-heading")) field.replaceChildren();
   };
   approve.onclick = () => {
     if (!consent.open || !valid() || pendingRun || restarted || selected() !== t) return;
     consent.close();
     runCodex(t.id, preview.approval);
   };
+  // A file preview can exceed the screen. Start at the disclosure, never the approval.
+  $("#dismiss").autofocus = !t.edit;
+  $("#consent-title").autofocus = !!t.edit;
   consent.showModal();
+  if (t.edit) $("#consent-title").focus();
   consent.scrollTop = 0;
 }
 $("#dismiss").onclick = () => consent.close();
@@ -150,7 +188,9 @@ function observeRun(final = false) {
   }, final ? 100 : 900);
 }
 
-async function api(url, data, key = owner) {
+async function api(url, data, key = owner, verified = false) {
+  // A stale tab must not attach its owner header to a new server on this port.
+  if (key && !verified) await api("/api/state", undefined, null);
   const headers = {};
   if (key) headers["X-Workngn-Owner"] = key;
   if (data) {
@@ -167,6 +207,13 @@ async function api(url, data, key = owner) {
   if (!url.endsWith("/preview")) {
     if (!state.workspaceID || (workspaceID && workspaceID !== state.workspaceID)) {
       restarted = true;
+      owner = undefined;
+      codex = {};
+      tickets = tickets.map(visibleTicket);
+      consent.close();
+      dialog.close();
+      updateAccount();
+      render();
       throw new Error("Workngn restarted. Copy any draft and reload this tab to verify the project.");
     }
     workspaceID = state.workspaceID;
@@ -176,7 +223,7 @@ async function api(url, data, key = owner) {
 
 async function unlock(code) {
   const key = crypto.randomUUID();
-  const { state } = await api("/api/codex/unlock", { code }, key);
+  const { state } = await api("/api/codex/unlock", { code }, key, true);
   if (!state.codex?.unlocked) throw new Error("Codex is still locked. Check the local server terminal.");
   owner = key;
   try {
@@ -204,6 +251,13 @@ function element(tag, className, ...children) {
   node.className = className;
   node.append(...children);
   return node;
+}
+
+function visibleTicket(t) {
+  if (t.edit && !codex.unlocked) {
+    return { id: t.id, status: t.status, edit: true, title: "Locked edit", description: "" };
+  }
+  return t;
 }
 
 function selected() {
@@ -246,6 +300,16 @@ function action(label, onClick) {
   return element("div", "actions", button);
 }
 
+async function accept(ticket) {
+  const data = { commit: ticket.commit };
+  if (ticket.edit) {
+    const bytes = new TextEncoder().encode(ticket.patch);
+    const hash = await crypto.subtle.digest("SHA-256", bytes);
+    data.patchDigest = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("");
+  }
+  if (selected() === ticket) request("/api/tickets/" + ticket.id + "/accept", data);
+}
+
 function review(ticket, path) {
   const accepted = ticket.status === "accepted";
   const diff = element("pre", "");
@@ -259,6 +323,7 @@ function review(ticket, path) {
   const section = element("section", "section",
     element("h2", "", accepted ? "Accepted locally" : "Review changes"),
     element("p", "explain", accepted ? "The commit stays on its own branch. Nothing was merged or pushed." :
+      ticket.edit ? "Check the proposed change before accepting. No project commands were run." :
       "Check the local brief before accepting. Your checkout stays unchanged."),
     element("p", "explain", "Base ", element("code", "", ticket.base.slice(0, 8)),
       " → Commit ", element("code", "", ticket.commit.slice(0, 8))),
@@ -273,7 +338,7 @@ function review(ticket, path) {
     $("#confirm-text").append(element("code", "", ticket.commit));
     $("#confirm").onclick = () => {
       dialog.close();
-      request("/api/tickets/" + ticket.id + "/accept", { commit: ticket.commit });
+      accept(ticket).catch(() => showError(new Error("Could not verify the diff. Refresh before accepting.")));
     };
     dialog.showModal();
   }));
@@ -282,11 +347,20 @@ function review(ticket, path) {
 
 function renderTicket(t) {
   const article = $("#ticket");
-  const path = "docs/tasks/" + t.id + ".md";
+  if (t.edit && !codex.unlocked) {
+    article.replaceChildren(element("div", "ticket-meta", element("code", "", t.id), badge(t)),
+      element("h1", "", "Locked edit"), element("p", "explain", accountStatus()));
+    return;
+  }
+  const path = t.edit ? t.path : "docs/tasks/" + t.id + ".md";
   article.replaceChildren(element("div", "ticket-meta", element("code", "", t.id), badge(t),
     element("span", "demo", t.provider === "codex" ? "Codex" : "Demo")), element("h1", "", t.title));
   if (t.description) article.append(element("p", "description", t.description));
   if (t.status === "review" || t.status === "accepted") {
+    if (t.edit && (!path || !t.patch || !t.commit || !t.base)) {
+      article.append(element("p", "explain", "The edit could not be verified. Check the Git history and refresh."));
+      return;
+    }
     article.append(review(t, path));
   } else if (t.provider === "codex") {
     article.append(codexActions(t));
@@ -316,6 +390,7 @@ function render() {
   form.hidden = !workspaceID || !!ticket;
   $("#ticket").hidden = !ticket;
   if (ticket) renderTicket(ticket);
+  else $("#ticket").replaceChildren();
 }
 
 function setBusy(value) {
@@ -340,7 +415,10 @@ async function request(url, data, watching = false, code) {
     connection.textContent = url.endsWith("/run") ? "Running demo…" : "Updating…";
   }
   if (url.endsWith("/run")) $("#ticket button").textContent = "Running demo…";
-  if (creating) $("#title").readOnly = $("#description").readOnly = true;
+  if (creating) {
+    $("#title").readOnly = $("#description").readOnly = true;
+    $("fieldset").disabled = true;
+  }
   try {
     const result = await api(url, data);
     if (current !== revision) return;
@@ -364,19 +442,20 @@ async function request(url, data, watching = false, code) {
     }
     if (!code && firstLoad && state.codex?.enabled) {
       owner = restoreOwner();
-      if (owner) state = (await api("/api/state")).state;
+      if (owner) state = (await api("/api/state", undefined, owner, true)).state;
     }
     codex = state.codex || {};
     updateAccount();
     connection.textContent = "Local workspace";
     connection.classList.add("online");
+    projectHead = state.project.head;
     $("#project").textContent = state.project.name;
     $(".branch").hidden = false;
     $("#branch-name").textContent = state.project.branch || "Detached HEAD";
     $("#head").textContent = state.project.head.slice(0, 8);
     $("#providers").replaceChildren(...state.providers.filter(p => p.id !== "demo").map(p =>
       element("li", "", p.name, element("span", p.available ? "found" : "", p.available ? "On PATH" : "Off PATH"))));
-    tickets = (state.tickets || []).reverse();
+    tickets = (state.tickets || []).map(visibleTicket).reverse();
     if (creating) {
       form.reset();
       draftChanged();
@@ -398,6 +477,7 @@ async function request(url, data, watching = false, code) {
   } finally {
     if (current === revision) {
       $("#loading").hidden = true;
+      $("fieldset").disabled = false;
       $("#title").readOnly = $("#description").readOnly = false;
       setBusy(false);
       if (!watching) observeRun();
@@ -406,6 +486,8 @@ async function request(url, data, watching = false, code) {
 }
 
 function draftChanged() {
+  if (!codexOption.checked) editing.checked = false;
+  updateFileChoice();
   $("#example").hidden = !!($("#title").value || $("#description").value);
   $("#title").setCustomValidity("");
   setBusy(busy);
@@ -413,7 +495,7 @@ function draftChanged() {
 
 form.oninput = draftChanged;
 window.onbeforeunload = event => {
-  if ($("#title").value || $("#description").value) {
+  if ($("#title").value || $("#description").value || filePath.value) {
     event.preventDefault();
     event.returnValue = true;
   }
@@ -433,9 +515,22 @@ form.onsubmit = event => {
     return;
   }
   if (codexOption.checked && codexOption.disabled) return;
-  request("/api/tickets", { title, description: $("#description").value, provider: form.elements.provider.value });
+  const data = { title, description: $("#description").value, provider: form.elements.provider.value };
+  if (codexOption.checked && editing.checked) {
+    if (!filePath.value || filePath.value.trim() !== filePath.value) {
+      filePath.setCustomValidity("Enter the exact path without surrounding spaces.");
+      filePath.reportValidity();
+      return;
+    }
+    data.path = filePath.value;
+  }
+  request("/api/tickets", data);
 };
 $("#cancel").onclick = () => dialog.close();
+dialog.onclose = () => {
+  $("#confirm-text").replaceChildren();
+  $("#confirm").onclick = null;
+};
 $("#search").oninput = renderQueue;
 for (const button of document.querySelectorAll("[data-filter]")) {
   button.onclick = () => {

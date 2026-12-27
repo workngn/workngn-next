@@ -6,6 +6,7 @@
   <meta name="color-scheme" content="light">
   <title>Workngn</title>
   <link rel="stylesheet" href="/app.css">
+  <script src="/disclosure.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -99,11 +100,19 @@
             <label class="runner" id="codex-choice" hidden>
               <input type="radio" name="provider" value="codex" disabled>
               <span>
-                <strong>Codex brief writer</strong> <span class="demo">ChatGPT</span>
-                <span class="hint">Sends the ticket to OpenAI only after approval. Usage limits or charges may apply.</span>
+                <strong>Codex</strong> <span class="demo">ChatGPT</span>
+                <span class="hint">Draft a brief or propose one file change. Sending text to OpenAI requires approval. Charges may apply.</span>
                 <span class="account"></span>
               </span>
             </label>
+            <div id="edit-options" hidden>
+              <label class="edit-toggle"><input id="edit" type="checkbox" autocomplete="off">Edit one tracked file instead of writing a brief</label>
+              <div id="file-fields" hidden>
+                <label for="file-path">Path from the repository root</label>
+                <input id="file-path" placeholder="src/message.js" autocomplete="off" spellcheck="false" autocapitalize="none" maxlength="240" aria-describedby="file-guidance">
+                <p id="file-guidance">Choose a non-sensitive .go, .js, .ts, .tsx or .css file up to 32 KiB. You’ll review the full committed file before sharing it. Staged and unsaved changes stay local.</p>
+              </div>
+            </div>
             <button class="small check" type="button" hidden>Check Codex</button>
           </fieldset>
           <div class="row footer">
@@ -124,13 +133,21 @@
     </div>
   </dialog>
   <dialog id="consent" aria-labelledby="consent-title">
-    <h2 id="consent-title">Review Codex request</h2>
+    <h2 id="consent-title" tabindex="-1">Review Codex request</h2>
     <p id="scope"></p>
     <dl></dl>
     <h3>Instructions</h3>
     <pre id="instructions"></pre>
-    <h3>Ticket text sent to OpenAI</h3>
-    <pre id="prompt" tabindex="0"></pre>
+    <section id="edit-disclosure" hidden>
+      <h3>Ticket</h3>
+      <pre id="ticket-text"></pre>
+      <h3 id="source-heading"></h3>
+      <pre id="source-text" tabindex="0" aria-labelledby="source-heading"></pre>
+    </section>
+    <details id="payload">
+      <summary>Exact request text sent to OpenAI</summary>
+      <pre id="prompt" tabindex="0"></pre>
+    </details>
     <p class="warning">This run may use your ChatGPT plan allowance or credits. Charges may apply. Stopping cannot undo usage or charges. No API key or alternate provider will be used.</p>
     <p id="expires" role="status"></p>
     <div class="actions">
