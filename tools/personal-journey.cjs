@@ -1,5 +1,6 @@
 // Run from a trusted checkout with Playwright installed:
 // node tools/personal-journey.cjs "/path/to/Workngn Next.app/Contents/Helpers/workngn"
+// Add --supervision to test a second ticket, cancellation and stopped request recovery.
 // The test-only bridge forwards UI requests. No native UI, account or Git project.
 const { chromium, webkit, expect } = require("@playwright/test");
 const assert = require("node:assert/strict");
@@ -11,6 +12,8 @@ const os = require("node:os");
 const path = require("node:path");
 const { createInterface } = require("node:readline");
 
+const supervision = process.argv.includes("--supervision");
+const limit = supervision ? 3 : 2;
 const draft = "Reminder: our meeting starts at noon.";
 const revised = "Book club meets at noon in the library.";
 const title = "Write a short invitation";
@@ -26,9 +29,9 @@ async function walk(engine, width, helper) {
   const errors = [];
   const approvals = new Set();
 
-  async function session(connected) {
+  async function session(connected, recovering = false) {
     const args = [helper, "-desktop", "-listen", "127.0.0.1:0", "-data", path.join(home, "data")];
-    if (connected) args.push("-desktop-request-limit", "2", "-codex-bin", mock, "-codex-home", profile);
+    if (connected) args.push("-desktop-request-limit", String(limit), "-codex-bin", mock, "-codex-home", profile);
     // Give the desktop helper a real parent pipe and an isolated home.
     const child = spawn("/bin/sh", ["-c", 'cat | "$@"', "fixture", ...args],
       { cwd: home, env: { HOME: home, TMPDIR: home, PATH: "/usr/bin:/bin" }, stdio: ["pipe", "pipe", "ignore"] });
@@ -51,7 +54,7 @@ async function walk(engine, width, helper) {
       if (connected) {
         await page.exposeFunction("bridge", async ({ path, workspaceID, body }) => {
           assert(page.url().startsWith(origin));
-          assert.match(path, /^\/api\/workspace(?:\/(?:channels|projects|messages|agents|items(?:\/WNG-1(?:\/codex)?)?))?$/);
+          assert.match(path, /^\/api\/workspace(?:\/(?:channels|projects|messages|agents|items(?:\/WNG-[12](?:\/codex)?)?))?$/);
           const input = body && JSON.parse(body);
           if (input?.action === "approve") {
             assert(input.approved && input.approval && !approvals.has(input.approval));
@@ -81,33 +84,88 @@ async function walk(engine, width, helper) {
         await el(".composer textarea").press("Enter");
         await page.getByText(text, { exact: true }).waitFor();
       }
+      const message = dialog.locator('[name=message][value="M-1"]');
+      const activity = id => el('.task-activity [href="#item/WNG-' + id + '"]');
+      if (recovering) {
+        await nav('[href="#agents"]');
+        await activity(2).click();
+        await el("[data-task=recover]").press("Enter");
+        await expect(message).toBeChecked();
+        await expect(dialog).toContainText("new preview and approval");
+        await submit();
+        await expect(dialog).toContainText("3 of 3 remaining");
+        await dialog.locator("[data-keep]").press("Enter");
+        await el("[data-task=discard]").press("Enter");
+        await expect(el("[data-task=review]")).toHaveCount(0);
+        await expect(el("#error")).toBeHidden();
+        assert.equal(approvals.size, 3);
+        assert(!fs.existsSync(called));
+        return;
+      }
+      async function prepareWhileRunning() {
+        await page.getByRole("link", { name: "Open thread in #events" }).click();
+        await el("#message-M-1 [data-action=ticket]").click();
+        await dialog.locator("[name=assigneeID]").selectOption("A-1");
+        await submit();
+        mode("hang");
+        await el("[data-task=select]").click();
+        await message.check();
+        await submit();
+        await dialog.getByRole("button", { name: "Approve and run Codex" }).click();
+        await expect.poll(() => fs.existsSync(called)).toBe(true);
+        await expect(el("[data-task=cancel]")).toBeVisible();
+        await nav('[href="#agents"]');
+        await activity(1).click();
+        await el("[data-task=compose]").press("Enter");
+        await expect(dialog.locator("[type=submit]")).toHaveCount(0);
+        await dialog.locator("[name=feedback]").fill(feedback);
+        await message.check();
+        await dialog.locator("[data-save-draft]").press("Enter");
+        await expect(el("[data-task=draft]")).toBeFocused();
+        await nav('[href="#agents"]');
+        await expect(activity(1)).toContainText("Needs new preview");
+        await expect(activity(2)).toContainText("Running");
+        await activity(2).click();
+        await el("[data-task=cancel]").click();
+        await expect(el("[data-task=recover]")).toBeVisible();
+        assert.equal(approvals.size, 2);
+        fs.unlinkSync(called);
+        await nav('[href="#agents"]');
+        await activity(1).click();
+      }
       async function request(revision) {
-        await el("[data-task=select]").press("Enter");
-        if (revision) await dialog.locator("[name=feedback]").fill(feedback);
-        await dialog.locator('[name=message][value="M-1"]').check();
+        if (supervision && revision) {
+          await el("[data-task=draft]").press("Enter");
+          await expect(dialog.locator("[name=feedback]")).toHaveValue(feedback);
+          await expect(message).toBeChecked();
+        } else {
+          await el("[data-task=select]").press("Enter");
+          if (revision) await dialog.locator("[name=feedback]").fill(feedback);
+          await message.check();
+        }
         await submit();
         await expect(dialog).toContainText("Review one Codex request");
         for (const text of [title, "Keep it short.", "No files or tools", "Charges may apply", "test-model",
-          "Book club at noon in the library", (revision ? "1" : "2") + " of 2 remaining"]) {
+          "Book club at noon in the library", (revision ? 1 : limit) + " of " + limit + " remaining"]) {
           await expect(dialog).toContainText(text);
         }
         if (revision) {
           await expect(dialog).toContainText(feedback);
           await expect(dialog).toContainText(draft);
         }
-        assert.equal(approvals.size, revision ? 1 : 0);
+        assert.equal(approvals.size, revision ? limit - 1 : 0);
         assert(!fs.existsSync(called));
         await dialog.getByRole("button", { name: "Approve and run Codex" }).press("Enter");
         await expect(el(".task")).toContainText("Waiting for Codex");
         await expect(el(".task h4").first()).toContainText("Ready to review");
         await expect(el(".task .check-text").first()).toHaveText(revision ? revised : draft);
-        assert.equal(approvals.size, revision ? 2 : 1);
+        assert.equal(approvals.size, revision ? limit : 1);
         assert(fs.existsSync(called));
         fs.unlinkSync(called);
         await nav('[href="#inbox"]');
         await expect(el(".inbox-review")).toContainText(title);
         await expect(el(".inbox")).not.toContainText(draft);
-        await el(".inbox-item").press("Enter");
+        await el(".inbox-review .inbox-item").press("Enter");
         await expect(el("#task-title")).toBeFocused();
       }
 
@@ -142,23 +200,24 @@ async function walk(engine, width, helper) {
       }
       await nav('[href="#project/P-1"]');
       await el('a[href="#project/P-1/board"]').click();
-      await expect(el(".board .ticket")).toContainText("Robin");
-      await expect(el(".board .ticket")).toContainText("Urgent");
-      await expect(el(".board .ticket")).toContainText("In progress");
-      await el(".board .ticket").press("Enter");
+      await expect(el('.board .ticket[href="#item/WNG-1"]')).toContainText("Robin");
+      await expect(el('.board .ticket[href="#item/WNG-1"]')).toContainText("Urgent");
+      await expect(el('.board .ticket[href="#item/WNG-1"]')).toContainText("In progress");
+      await el('.board .ticket[href="#item/WNG-1"]').press("Enter");
       await expect(el(".ticket-history li")).toHaveCount(3);
       await expect(el(".ticket-history")).toContainText("Backlog → In progress");
       await expect(el(".ticket-history")).toContainText("High → Urgent");
       await expect(el(".ticket-history")).toContainText("Unassigned → Robin");
       if (connected) {
         await request(false);
+        if (supervision) await prepareWhileRunning();
         mode("taskrevision");
         await request(true);
         await el("[data-task=accept]").click();
         await expect(el("[data-task=share]")).toBeVisible();
         await nav('[href="#inbox"]');
         await expect(el(".inbox-reply")).toContainText(title);
-        await el(".inbox-thread").click();
+        await el(".inbox-reply .inbox-thread").click();
         await expect(el(".message")).toHaveCount(2);
         await el('#message-M-2 a[href="#item/WNG-1"]').click();
         await el("[data-task=share]").click();
@@ -174,7 +233,10 @@ async function walk(engine, width, helper) {
       await expect(el("#message-M-3")).toContainText(revised);
       await expect(el(".history")).not.toContainText(draft);
       await nav('[href="#inbox"]');
-      await expect(el(".empty")).toContainText("Inbox clear");
+      if (supervision) {
+        await expect(el(".inbox-stopped")).toContainText("WNG-2");
+        await expect(el(".inbox-item")).toHaveCount(1);
+      } else await expect(el(".empty")).toContainText("Inbox clear");
       assert(!fs.existsSync(called));
       assert.deepEqual(errors, []);
     } finally {
@@ -190,6 +252,7 @@ async function walk(engine, width, helper) {
     fs.writeFileSync(mock, fs.readFileSync("internal/providers/testdata/codex.sh"), { mode: 0o700 });
     mode("task");
     await session(true);
+    if (supervision) await session(true, true);
     fs.unlinkSync(mock);
     await session(false);
     console.log(engine.name(), "personal journey and offline restart passed");

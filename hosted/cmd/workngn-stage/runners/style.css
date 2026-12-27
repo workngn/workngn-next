@@ -1,0 +1,34 @@
+* { box-sizing: border-box }
+body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #202328; background: #f6f7f9 }
+header { background: #202328; color: white }
+header div, main { width: min(92%, 680px); margin: auto }
+header div, .row { display: flex; align-items: center; flex-wrap: wrap; gap: 12px }
+header div { padding: 16px 0; font-size: 14px }
+header strong { font-size: 18px; letter-spacing: -.6px }
+header span { color: #ffb28e }
+a { color: inherit; margin-left: auto }
+main { padding: clamp(16px, 5vw, 48px) 0 }
+h1, h2 { margin: 0; letter-spacing: -.035em }
+h1 { font-size: 32px }
+h2 { font-size: 22px }
+p, small, h2 { overflow-wrap: anywhere }
+p { color: #505661; margin: 8px 0 18px }
+#scope, small { display: block; font-size: 14px }
+section, article { padding: clamp(14px, 4vw, 24px); border-radius: 16px; background: white; border: 1px solid #dee0e5; margin: 20px 0 }
+section p { margin-bottom: 0 }
+label { display: block; font-weight: 600; margin-bottom: 8px }
+button, select, input { font: inherit; color: inherit; padding: 9px 12px; background: white; border: 1px solid #9398a1; border-radius: 9px; min-height: 44px }
+select, input { min-width: 0; width: 100%; flex: 1 1 235px }
+button { cursor: pointer; font-weight: 600 }
+.primary { color: white; background: #202328; border-color: transparent }
+.stop { color: #a1311b; margin-top: 12px; border-color: #daa491 }
+:focus-visible { outline: 3px solid #3469d0; outline-offset: 3px }
+small { color: #804212; font-weight: 600 }
+article section { padding: 16px 0 0; border: 0; border-top: 1px solid #dee0e5; border-radius: 0; margin-bottom: 8px }
+h3, h4 { margin: 0 0 12px }
+.snapshot { margin: 14px 0; overflow-wrap: anywhere }
+.snapshot p { font-size: 14px; margin: 4px 0 }
+pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext; background: #f2f4f7; border-radius: 8px; padding: 12px; margin: 12px 0 }
+article select { margin-bottom: 8px; max-width: 100% }
+
+article section > p:last-of-type { margin-bottom: 14px }

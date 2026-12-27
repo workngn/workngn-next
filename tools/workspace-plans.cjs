@@ -75,6 +75,76 @@ async function readiness({ context, page, target, post, snapshot }) {
   await expect(agentTask.locator('[href="#item/WNG-1"]')).toBeFocused();
   assert.equal((await snapshot()).taskResults?.length || 0, 0);
   await editor.close();
+  await page.goto(route("#item/WNG-1"));
+  await page.getByText("View project goals").press("Enter");
+  const goals = page.locator(".goals");
+  const publish = goals.locator('[data-subtask="WNG-3"]');
+  await expect(goals.locator("section")).toHaveCount(2);
+  await expect(publish).toContainText("2 ready tasks");
+  await fits("#view");
+  await post("agents",{name:"Writer",role:"Draft",provider:"codex"});
+  await post("agents",{name:"Designer",role:"Layout",provider:"claude"});
+  await post("items/WNG-2",{assigneeID:"A-2"});
+  await post("items/WNG-5",{assigneeID:"A-3",status:"review"});
+  await expect(goals).toContainText("Designer",{timeout:10000});
+  await expect(goals).toContainText("Writer");
+  await expect(publish).not.toContainText("2 ready tasks");
+  await goals.getByText("Review · Ticket review").press("Enter");
+  await expect(page.locator(".detail-top .number")).toHaveText("WNG-5");
+  await page.goBack();
+  await post("items/WNG-3",{status:"done"});
+  await expect(goals).toContainText("2 of 2 done",{timeout:10000});
+  await goals.getByText("Review goal for completion").press("Enter");
+  await expect(page.locator("#plan-title")).toHaveText("Subtasks · 2 of 2 done");
+  await post("items/WNG-1",{status:"done"});
+  assert.equal((await snapshot()).taskResults?.length || 0, 0);
+}
+
+async function dependencies({context, page, target, snapshot}) {
+  const second = await context.newPage();
+  await second.goto(target);
+  const edit = "[data-plan=dependencies]";
+  await page.locator(edit).press("Enter");
+  const form = page.locator("dialog[open]");
+  const first = form.locator("fieldset").first();
+  const last = form.locator("fieldset").last();
+  const save = form.locator("[type=submit]");
+  await expect(save).toBeDisabled();
+  await first.locator("summary").press("Enter");
+  await first.locator("input").press("Space");
+  await expect(form.locator(".form-error")).toContainText("cycle");
+  await expect(save).toBeDisabled();
+  await page.keyboard.press("Escape");
+  assert.deepEqual((await snapshot()).plans[0].tasks[0].dependsOn, []);
+  await page.locator(edit).press("Enter");
+  await second.locator(edit).press("Enter");
+  await last.locator("summary").press("Enter");
+  await last.locator("input").press("Space");
+  await first.locator("summary").press("Enter");
+  await first.locator("input").press("Space");
+  await expect(form.locator("[data-changes]")).toContainText("WNG-2 · none → WNG-3");
+  assert(await form.evaluate(el => el.scrollWidth <= el.clientWidth));
+  await save.press("Enter");
+  await expect(page.locator("#plan-title")).toBeFocused();
+  await expect(page.locator(".plan-task").first()).toContainText("Waiting on WNG-3");
+  const stale = second.locator("dialog[open]");
+  await stale.locator("summary").last().click();
+  await stale.locator("input").last().uncheck();
+  await stale.locator("[type=submit]").click();
+  await expect(stale.locator(".form-error")).toContainText("changed");
+  await expect(stale.locator("input").last()).not.toBeChecked();
+  await second.close();
+  const state = await snapshot();
+  assert.deepEqual(state.plans[0].tasks.map(t => t.dependsOn), [["WNG-3"],[]]);
+  assert.equal(state.items.length, 3);
+  assert.equal(state.taskResults?.length || 0, 0);
+  await page.locator(edit).click();
+  await first.locator("summary").click();
+  await first.locator("input").uncheck();
+  await last.locator("summary").click();
+  await last.locator("input").check();
+  await save.click();
+  await expect(page.locator(".plan-task").last()).toContainText("Waiting on WNG-2");
 }
 
 async function journey(engine, width, tmp, binary, coding) {
@@ -116,6 +186,23 @@ async function journey(engine, width, tmp, binary, coding) {
           const node = document.querySelector(q);
           return !node || node.scrollWidth <= node.clientWidth;
         })));
+      if (restart === "completed") {
+        await page.goto(target.replace("#item/WNG-1","#project/P-1/goals"));
+        const goals = page.locator(".goals");
+        await expect(goals).toContainText("2 of 2 done");
+        await expect(goals).toContainText("Designer");
+        await post("items/WNG-2",{status:"in_progress"});
+        await expect(goals).toContainText("Goal marked done",{timeout:10000});
+        await expect(goals).toContainText("Recheck dependencies");
+        await post("items/WNG-3",{status:"backlog"});
+        const blocker = goals.locator('[data-subtask="WNG-3"] b a');
+        await expect(blocker).toHaveText("WNG-2",{timeout:10000});
+        await assertFits();
+        await blocker.press("Enter");
+        await expect(page.locator(".detail-top .number")).toHaveText("WNG-2");
+        assert.equal((await snapshot()).taskResults?.length || 0, 0);
+        return;
+      }
       if (restart) {
         await page.goto(target);
         await expect(title).toHaveText("Subtasks · 1 of 2 done");
@@ -181,6 +268,7 @@ async function journey(engine, width, tmp, binary, coding) {
       await other.locator(".plan-editor [type=submit]").click();
       await expect(other.locator(".form-error")).toContainText("already belongs");
       await other.close();
+      await dependencies({context,page,target,snapshot});
       const saved = await snapshot();
       assert.deepEqual(saved.items.map(t => [t.assigneeID,t.messageID]), [["","M-1"],["me","M-1"],["A-1","M-1"]]);
       assert.equal(saved.taskResults?.length || 0, 0);
@@ -220,6 +308,7 @@ async function journey(engine, width, tmp, binary, coding) {
       assert.equal(report.tickets, 5);
     }
     await run(true);
+    if (!coding) await run("completed");
     if (coding) assert.equal(git("status","--porcelain"), "");
     assert.deepEqual(errors, []);
     console.log(engine.name(), coding ? "checkout" : "personal", "plan and restart passed");

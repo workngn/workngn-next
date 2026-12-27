@@ -71,6 +71,7 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           node tools/personal-journey.cjs "$RUNNER_TEMP/workngn"
+          node tools/personal-journey.cjs "$RUNNER_TEMP/workngn" --supervision
           node tools/workspace-plans.cjs
           node tools/review-inbox.cjs
           node tools/linked-reviews.cjs
@@ -86,6 +87,8 @@ jobs:
           go test -race -tags teamsmoke -count=1 -v -run '^TestTeamBrowserWalkthrough$' . | tee "$RUNNER_TEMP/team.log"
           # Go can return success when the test is missing or skipped.
           grep -q '^--- PASS: TestTeamBrowserWalkthrough ' "$RUNNER_TEMP/team.log"
+          go test -race -tags teamsmoke -count=1 -v -run '^TestStageBrowser$' ./cmd/workngn-stage | tee "$RUNNER_TEMP/stage.log"
+          grep -q '^--- PASS: TestStageBrowser ' "$RUNNER_TEMP/stage.log"
 
   hosted:
     name: Hosted ticket storage

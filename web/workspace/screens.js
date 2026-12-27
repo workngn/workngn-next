@@ -1,3 +1,4 @@
+import { goals } from "./goals.js";
 import { taskIndex, taskLinks } from "./readiness.js";
 import { planPanel } from "./plans.js";
 import { ticketHistory } from "./ticket-history.js";
@@ -122,18 +123,22 @@ function ticketRow(state, item, tasks) {
   return task ? html`<div class="subtask">${row}${taskLinks(item.id, task)}</div>` : row;
 }
 
-export function tickets(state, project, board, filters = {}) {
+export function tickets(state, project, board, filters = {}, goalGroups) {
   const items = state.items.filter(t => t.projectID === project.id);
   const tasks = taskIndex(state);
-  const visible = items.filter(item => matches(item, filters, tasks));
-  return html`<div class="tickets" data-project="${project.id}" data-layout="${board ? "board" : "list"}">
-    <div class="toolbar">
+  const toolbar = html`<div class="toolbar">
       <div role="group" aria-label="Ticket layout">
-        <a href="#project/${project.id}/list" ${!board ? "aria-current=page" : ""}>${icon("list")}List</a>
+        <a href="#project/${project.id}/list" ${!board && !goalGroups ? "aria-current=page" : ""}>${icon("list")}List</a>
         <a href="#project/${project.id}/board" ${board ? "aria-current=page" : ""}>${icon("board")}Board</a>
+        <a href="#project/${project.id}/goals" ${goalGroups ? "aria-current=page" : ""}>${icon("ticket")}Goals</a>
       </div>
       <button class="primary" data-action="ticket">${icon("plus")}New ticket</button>
-    </div>
+    </div>`;
+  if (goalGroups) return html`<div class="tickets" data-project="${project.id}" data-layout="goals">
+    ${toolbar}${goals(state, project.id, tasks, goalGroups)}</div>`;
+  const visible = items.filter(item => matches(item, filters, tasks));
+  return html`<div class="tickets" data-project="${project.id}" data-layout="${board ? "board" : "list"}">
+    ${toolbar}
     ${items.length ? ticketControls(state, filters, visible.length, items.length, items.some(t => tasks.has(t.id))) : ""}
     <div class="ticket-results">${!items.length && !board ?
       html`<div class="empty"><span class="tile">${icon("ticket")}</span><h2>No tickets yet</h2>

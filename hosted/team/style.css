@@ -17,15 +17,7 @@ button:disabled { cursor: wait; opacity: .65 }
 .skip:not(:focus) { clip-path: inset(50%); width: 1px; height: 1px; position: absolute; overflow: hidden }
 .skip:focus { background: white; padding: 12px; position: fixed; z-index: 2 }
 aside { background: #202126; color: #edeef1; display: flex; flex-direction: column; min-height: 0; padding: 0 14px }
-.brand { display: flex; align-items: center; gap: 11px; font-size: 18px; letter-spacing: -.5px; font-weight: 650; padding: 0 8px }
-.brand, header { height: 68px; flex: none }
-.brand svg { color: #ff744b }
-.brand span { margin-left: auto; font-size: 12px; color: #bbbcc3; font-weight: 500; letter-spacing: 0 }
-nav { flex: 1; overflow-y: auto; padding: 10px 3px }
-aside button { width: 100%; background: transparent; text-align: left; color: #dbdce1; border: 0; margin-bottom: 4px }
-aside button:hover, aside button[aria-current] { background: #36373e; color: white }
-nav strong { display: block; margin: 22px 12px 8px; text-transform: uppercase; color: #b7bac4; font-size: 12px; letter-spacing: 1px }
-#logout { margin-block: 10px; border: 1px solid #545662 }
+.brand, header { height: 62px; flex: none }
 main { display: flex; flex-direction: column; min-height: 0 }
 header { padding: 0 var(--pad); display: flex; gap: 12px; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--line) }
 #view { overflow: auto; min-height: 0; flex: 1; padding: var(--pad) }
@@ -41,23 +33,9 @@ label { display: grid; gap: 6px; font-size: 14px; font-weight: 600 }
 input, select, textarea { width: 100%; font-size: 16px; font-weight: 400 }
 textarea { resize: vertical }
 blockquote, .text { background: #f5f6f8; border-radius: 9px; padding: 16px; white-space: pre-wrap }
-#view.chat { display: flex; flex-direction: column; padding-block: 0 18px }
-#messages { overflow-y: auto; min-height: 0; padding: 6px 6px 20px; flex: 1 }
-.message { padding: 18px 0 12px; border-bottom: 1px solid var(--line) }
-.message p { margin-block: 7px; white-space: pre-wrap }
-.message small { color: var(--muted) }
-.message button { padding: 6px 10px; font-size: 13px }
-.reply { margin: 10px 0 0 15px; padding: 3px 0 3px 13px; border-left: 2px solid #dbdfe5 }
-#composer { padding-top: 12px; border-top: 1px solid var(--line); flex: none; display: grid; gap: 8px }
-#composer textarea { max-height: 30dvh }
-#composer blockquote { max-height: 14dvh; overflow-y: auto }
-nav select { display: none }
-nav strong.workspace-name { margin-top: 6px; font-size: 14px; text-transform: none; letter-spacing: 0 }
 .panel button.choice { width: 100%; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; text-align: left; padding: 14px }
 .choice small { flex-basis: 100%; font-weight: 400 }
-.choice span { color: var(--muted); text-transform: capitalize }
-.message button { margin-right: 6px }
-article:focus { outline: 2px solid #de5832; background: #fff5ef }
+.choice span:not(.avatar) { color: var(--muted); text-transform: capitalize }
 #usage-summary { display: grid; gap: 12px; background: #f5f6f8; padding: 18px; border-radius: 12px; margin-top: 12px }
 .usage strong { font-size: 22px; line-height: 1.2; letter-spacing: -.5px }
 .usage p { font-size: 14px }
@@ -68,22 +46,10 @@ article:focus { outline: 2px solid #de5832; background: #fff5ef }
 @media(max-width:760px) {
   .usage dl { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   body { display: flex; flex-direction: column }
-  .brand { height: 50px }
-  aside { padding: 0 12px; flex: none }
-  aside button { flex: none; width: auto; white-space: nowrap; min-height: 42px; padding: 8px 12px }
-  #logout { position: absolute; top: 6px; right: 12px; margin: 0; min-height: 36px }
-  .brand span { display: none }
-  nav:empty, nav strong { display: none }
+  aside { flex: none }
   header { height: auto; min-height: 56px; padding-block: 6px }
   main { flex: 1 }
-  #view.chat { padding-bottom: 10px }
   .panel { margin-top: 8px }
-  .message button { min-height: 42px }
-  nav { padding: 4px; display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 3px }
-  nav button { margin: 0; text-align: center; padding-inline: 3px }
-  nav select { display: block; min-height: 40px; grid-column: 1 / -1; padding: 6px 10px; color: white; background: #36373e; border-color: #545662 }
-  nav:not(.compact) select { grid-column: 2 }
-  nav .channel-link { display: none }
 }
 .ticket-filters, .ticket-facts { display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: 10px; margin: 0 }
 .ticket-filters label { min-width: 0 }
@@ -108,8 +74,187 @@ article:focus { outline: 2px solid #de5832; background: #fff5ef }
 .compare-reference input { flex: none; width: 18px; height: 18px; margin: 2px 6px 0 0 }
 .request-code, .confirmation { padding: 14px; background: #f5f6f8; border-radius: 8px; user-select: all }
 
-.recipient { display: grid; gap: 3px; padding: 12px 6px; border-bottom: 1px solid var(--line) }
-.recipient small { color: var(--muted); user-select: all }
-.recipient strong, .direct-choices strong { unicode-bidi: isolate }
-.direct-choices small { font-variant-numeric: tabular-nums }
-.direct-choices > small { user-select: all }
+/* Workspace context and navigation */
+.icon { width: 19px; height: 19px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round }
+.brand { display: flex; align-items: center; gap: 10px; padding: 0 9px; font-size: 18px; font-weight: 650; letter-spacing: -.6px }
+.brand svg { color: #ff744b }
+.brand span { margin-left: auto; color: #bbbcc3; font-size: 12px; font-weight: 450; letter-spacing: 0 }
+nav { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 4px }
+aside button { display: flex; align-items: center; gap: 12px; padding: 9px 11px; text-align: left; border: 0; background: transparent; color: #d5d6dc; width: 100%; margin-bottom: 3px; min-height: 42px }
+aside button:hover { background: #34353b }
+aside button[aria-current], .channel-switch.active { background: #40342f; color: #ffb296 }
+aside :focus-visible { outline-color: #ffb296 }
+#logout { margin: 12px 0; border-top: 1px solid #424349; border-radius: 0 }
+.workspace-switch { background: #303137; color: white; margin-bottom: 14px; border: 1px solid #44454b }
+.workspace-switch .icon:first-child { color: #ffa986 }
+.workspace-switch span { flex: 1; min-width: 0 }
+.workspace-switch strong { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.workspace-switch small { color: #ccced5; text-transform: capitalize; font-weight: 450 }
+.workspace-switch .icon:last-child { transform: rotate(90deg); width: 16px }
+.channels-title { display: block; margin: 23px 10px 10px; text-transform: uppercase; letter-spacing: 1px; font-size: 12px; color: #b9bbc5 }
+.new-channel { color: #bfc2cc }
+.channel-link { padding-left: 15px; font-weight: 480 }
+.channel-switch, .mobile { display: none }
+#refresh { display: grid; place-items: center; padding: 10px; border: none; color: var(--muted) }
+header h1 { min-width: 0; max-height: 3em; overflow: auto }
+header h1:focus { outline: none }
+
+/* Conversations */
+#view.chat { display: flex; flex-direction: column; padding-block: 0 18px }
+#messages { overflow-y: auto; min-height: 0; padding: 10px 6px 18px; flex: 1 }
+.avatar { width: 36px; height: 36px; display: inline-grid; place-items: center; border-radius: 11px; font-weight: 650; font-size: 14px; letter-spacing: -.4px; flex: none; overflow: hidden }
+.tone-0 { color: #963c1e; background: #ffe5da }
+.tone-1 { color: #235b50; background: #cef1e5 }
+.tone-2 { color: #68418d; background: #ecdefa }
+.tone-3 { color: #255781; background: #d9ebff }
+.tone-4 { color: #79500c; background: #fbe9bd }
+.message, .reply { position: relative; padding: 13px 4px 8px 50px }
+.message .avatar { position: absolute; left: 0; top: 14px }
+.message strong { unicode-bidi: isolate; font-size: 15px }
+.message time { font-size: 12px; margin-left: 9px; white-space: nowrap }
+.message p { margin: 3px 0; white-space: pre-wrap }
+.message button { padding: 4px 8px; color: var(--muted); background: transparent; border-color: transparent; font-size: 13px }
+.message button:first-of-type { margin-left: -8px }
+.message button:hover { color: #252833; background: #f4f5f7; border-color: var(--line) }
+.reply { border-left: 2px solid var(--line); padding: 6px 0 4px 53px; margin-top: 7px }
+.reply .avatar { top: 6px; left: 13px; width: 29px; height: 29px; border-radius: 9px; font-size: 12px }
+article:focus { outline: 2px solid #de5832; background: #fff5ef }
+form#composer { flex: none; display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px; align-items: center; padding: 8px; border: 1px solid #ced0d6; border-radius: 15px; box-shadow: 0 3px 10px #191d2809; margin: 3px; background: white }
+form#composer:focus-within { border-color: #536bb4; box-shadow: 0 0 0 2px #dce5ff }
+#composer textarea { border: 0; outline: none; padding: 7px; resize: vertical; min-height: 44px; max-height: 19dvh; line-height: 1.4 }
+#composer .primary { width: 44px; height: 44px; padding: 0; display: grid; place-items: center; border-radius: 11px }
+#composer .primary:hover { background: #474a53 }
+#composer blockquote { max-height: 10dvh; overflow-y: auto; padding: 8px; font-size: 14px }
+#composer button:not(.primary) { font-size: 13px; padding: 8px }
+#composer.empty { color: var(--muted); padding: 12px }
+#messages .empty { margin: 24px 0; text-align: center }
+
+/* Direct conversation selector and participant verification */
+.direct-panel { max-width: 660px; gap: 10px }
+.direct-panel .direct-choices { gap: 6px }
+.direct-panel .direct-choices h3 { font-size: 13px; color: var(--muted); margin: 16px 0 4px }
+.panel .direct-choices button.choice { display: grid; grid-template-columns: auto minmax(0,1fr) auto auto; gap: 12px; align-items: center; padding: 11px; border: 1px solid var(--line); font-size: 15px }
+.direct-choices .choice strong { unicode-bidi: isolate }
+.direct-choices button .icon { color: var(--muted); width: 16px }
+.direct-choices button span:not(.avatar) { font-size: 13px }
+.recipient { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 10px; align-items: center; padding: 12px 5px; border-bottom: 1px solid var(--line) }
+.recipient select { min-width: 0; font-weight: 600; font-size: 15px; width: fit-content; max-width: 100%; border: 0; background-color: #f4f5f7; padding: 8px }
+.verify-peer { font-size: 14px; color: var(--muted) }
+.verify-peer summary { cursor: pointer; font-weight: 560; padding: 8px 0; color: #475163 }
+.verify-peer[open] { grid-column: 1/-1; max-height: 24dvh; overflow: auto; border-radius: 9px; padding: 4px 12px 12px; background: #f5f6f8 }
+.verify-peer bdi { display: block; font-weight: 560; margin-top: 10px }
+.verify-peer code { user-select: all; font-size: 13px; color: #202126 }
+
+@media (max-width:760px) {
+  aside { display: block; position: relative; padding: 0 9px }
+  .brand { height: 50px; padding-inline: 5px }
+  .brand span, aside:has(nav:not(:empty)) .brand { font-size: 0 }
+  .brand svg { width: 29px }
+  #logout { position: absolute; top: 4px; right: 10px; width: auto; margin: 0; border: none; font-size: 13px; border-radius: 8px }
+  nav:empty, .channels-title, .channel-link, .destination span:not(.mobile) { display: none }
+  nav { padding: 3px 1px 6px; display: flex; gap: 3px }
+  .workspace-switch { position: absolute; left: 49px; top: 4px; width: calc(100% - 142px); margin: 0; background: transparent; padding: 4px; border: none; gap: 3px }
+  .workspace-switch .icon:first-child { display: none }
+  .workspace-switch small { font-size: 11px }
+  .workspace-switch strong { font-size: 14px }
+  .mobile { display: block }
+  .destination, .channel-switch { flex: 1; min-width: 0; position: relative; font-size: 12px; font-weight: 500; margin: 0; padding: 5px 0; display: flex; flex-direction: column; align-items: center; gap: 3px; color: #e0e1e5; border-radius: 9px; cursor: pointer }
+  .channel-switch { order: -1 }
+  .channel-switch select { position: absolute; inset: 0; height: 100%; cursor: pointer; opacity: 0 }
+  .channel-switch:focus-within { outline: 2px solid #ffb296 }
+  .new-channel { flex: .64 }
+  #view.chat { padding-block-end: 9px }
+  .message { padding-left: 41px }
+  .message .avatar { width: 31px; height: 31px }
+  .reply { margin-left: -19px; padding-left: 47px }
+  .reply .avatar { left: 9px; width: 28px; height: 28px }
+  .message button { min-height: 40px }
+  .recipient { gap: 6px; padding: 9px 3px }
+  .recipient select { font-size: 16px; width: 100%; min-height: 42px }
+  .recipient summary { font-size: 13px; min-height: 40px; display: grid; align-items: center; text-decoration: underline }
+}
+
+/* Shared tickets keep the same controls and reading order in both views. */
+.ticket-index { max-width: 1480px; margin: 0 auto; gap: 16px }
+.ticket-toolbar, .ticket-modes, .ticket-modes button { display: flex; align-items: center; gap: 6px }
+.ticket-toolbar { justify-content: space-between; flex-wrap: wrap }
+.ticket-modes { border-radius: 10px; padding: 3px; gap: 2px; background: #f1f2f4 }
+.ticket-modes button { padding: 8px 13px; border: 1px solid transparent; background: transparent; color: var(--muted) }
+.ticket-modes button[aria-pressed=true] { color: inherit; background: white; border-color: var(--line); box-shadow: 0 1px 2px #21232812 }
+.ticket-modes .icon { width: 17px }
+.ticket-index .ticket-filters { max-width: 820px }
+.ticket-index .filter-summary { justify-content: flex-start }
+.filter-summary button { padding: 6px 10px; border-color: transparent; color: #444b58 }
+.ticket-board, .ticket-list { display: grid; gap: 12px; align-items: start; grid-template-columns: minmax(0, 1fr) }
+.ticket-board { grid-template-columns: repeat(4, minmax(0,1fr)) }
+.ticket-board > p { grid-column: 1/-1 }
+.ticket-board .lane:only-of-type { grid-column: 1/-1; max-width: 480px }
+.lane { display: grid; background: #f4f5f7; border-radius: 14px; gap: 10px; padding: 10px; min-width: 0; grid-template-columns: minmax(0,1fr) }
+.lane h3, .card-status { display: flex; align-items: center; gap: 7px }
+.lane h3 { padding: 4px 4px 7px; font-size: 14px }
+.lane h3 span { margin-left: auto; font-size: 13px; color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums }
+.lane h3::before, .card-status::before { content: ""; width: 9px; height: 9px; flex: none; box-sizing: border-box; border: 2px solid var(--mark); border-radius: 50% }
+.backlog { --mark: #797f8e }
+.in_progress { --mark: #2464b5 }
+.review { --mark: #a96a07 }
+.done { --mark: #23845f }
+.done h3::before, .done::before { background: var(--mark) }
+.lane-empty { border: 1px dashed #cdd1da; padding: 22px 4px; text-align: center; font-size: 13px; border-radius: 10px }
+.panel button.ticket-card { display: grid; min-width: 0; grid-template-columns: minmax(0,1fr) minmax(110px,.38fr) minmax(80px,.29fr) minmax(110px,.42fr); align-items: center; column-gap: 14px; row-gap: 5px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 1px 2px #21232808 }
+.panel button.ticket-card:hover { border-color: #bdc3cf; background: #fafbfc }
+.ticket-card small:first-child { grid-column: 1; font-size: 12px; display: flex; align-items: center; gap: 5px }
+.ticket-card strong { grid-column: 1; font-weight: 620; font-size: 15px; line-height: 1.4 }
+.ticket-card .icon { width: 15px; height: 15px; flex: none }
+.ticket-card .card-assignee { text-transform: none; display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500 }
+.ticket-card .avatar { width: 23px; height: 23px; font-size: 11px; border-radius: 7px; flex: none }
+.ticket-list .ticket-card :is(.card-status,.priority,.card-assignee) { grid-row: 1/3 }
+.ticket-list .card-status { grid-column: 2 }
+.ticket-list .priority { grid-column: 3 }
+.ticket-list .card-assignee { grid-column: 4 }
+.ticket-card .priority { width: fit-content; padding: 2px 7px; font-size: 12px; font-weight: 550; border-radius: 6px; background: #f1f2f5; color: #505666 }
+.ticket-card .high { background: #fff2d7; color: #86520d }
+.ticket-card .urgent { background: #ffe8e2; color: #a83b1d }
+.ticket-card .low { background: #e8f0fd; color: #315d98 }
+.ticket-board button.ticket-card { display: flex; align-items: center; gap: 10px; padding: 12px }
+.ticket-board .ticket-card strong { flex-basis: 100%; margin-bottom: 6px }
+.ticket-board .ticket-card .priority { flex-basis: auto }
+.ticket-index > form { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 20px; max-width: 640px }
+@media (max-width:1170px) {
+  .ticket-board { grid-template-columns: repeat(2,minmax(0,1fr)) }
+}
+@media (max-width:925px) {
+  .ticket-list button.ticket-card { display: flex; align-items: center; gap: 9px }
+  .ticket-list .ticket-card strong { flex-basis: 100% }
+  .ticket-list .ticket-card :is(.priority,.card-status) { flex-basis: auto }
+}
+@media (max-width:600px) {
+  .ticket-board { grid-template-columns: minmax(0,1fr) }
+  .ticket-index { gap: 10px }
+  .ticket-modes button, .ticket-toolbar .primary { min-height: 44px; padding-inline: 9px }
+  .ticket-index .ticket-filters { gap: 6px }
+  .ticket-filters label { gap: 3px; font-size: 13px }
+  .lane-empty { display: none }\n  .lane:has(.lane-empty) h3 { padding-block: 0 }
+}
+
+#search { margin-left: auto; display: flex; align-items: center; gap: 7px; padding: 7px 12px; color: #434955 }
+.finder { color: inherit; width: min(620px,94vw); max-height: 88dvh; padding: 22px; border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 20px 60px #15162040 }
+.finder[open] { display: flex; flex-direction: column; gap: 12px }
+.finder::backdrop { background: #18191f66; backdrop-filter: blur(5px) }
+.finder.cover-private::backdrop { background: #31343b }
+.search-hit mark { color: #6d3218; background: #ffeadb; border-radius: 3px }
+.finder-heading, .finder-tools { display: flex; align-items: center; gap: 10px; justify-content: space-between }
+.finder-heading h2 { font-size: 21px; max-height: 20vh; overflow: auto }
+.finder p { color: var(--muted); font-size: 14px }
+.finder-tools button { flex: none }
+.finder > button { align-self: start }
+.search-results { overflow: auto; padding: 5px; margin: -5px }
+.search-hit { display: grid; gap: 6px; width: 100%; padding: 12px; font-size: 15px; font-weight: 400; text-align: left; border: none; border-radius: 8px }
+.search-hit strong { display: flex; align-items: center; gap: 6px; color: #505767; font-size: 13px; font-weight: 550 }
+.search-hit .icon { width: 16px; height: 16px }
+.search-hit + .search-hit { margin-top: 4px; border-top: 1px solid var(--line) }
+@media(max-width:760px) {
+  #search { border: none; padding: 10px }
+  #search span { display: none }
+  .finder[open] { padding: 14px; gap: 8px }
+  .finder-tools input { padding-inline: 8px }
+}

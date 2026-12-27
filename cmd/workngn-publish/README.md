@@ -1,6 +1,6 @@
 # Publish an accepted brief or source change
 
-This command runs separately from the workspace. Use a trusted Mac or Linux computer and stop the workspace first. Choose an accepted demo or Codex brief, a Codex source edit, or a [Mac handoff of one to eight files](../../desktop/macos/README.md#hand-off-files-to-your-own-tool) accepted in the Git window. The remote base must still equal the parent of the accepted commit. Keep the local review branch and its Git objects.
+This command runs separately from the workspace. Use a trusted Mac or Linux computer. You can keep the workspace open for a read-only preview. Stop the workspace before all other commands. Choose an accepted demo or Codex brief, a Codex source edit, or a [Mac handoff of one to eight files](../../desktop/macos/README.md#hand-off-files-to-your-own-tool) accepted in the Git window. The remote base must still equal the parent of the accepted commit. Keep the local review branch and its Git objects.
 
 For a Mac file handoff, use the original checkout and keep the handoff folder intact. Find the folder named `handoff-WNG-…` that contains the editable `files` directory. Its parent, which contains `state.json`, is the `-data` directory. The publisher verifies the original task, ordered file selection, committed blobs, review and acceptance records against the exact commit. A standalone `workngn-handoff` folder has no accepted desktop ticket and cannot be published this way.
 
@@ -15,12 +15,22 @@ go build -o /path/to/workngn-publish ./cmd/workngn-publish
 Replace the example paths and values. Use the checkout and data folder that the workspace opened, the full accepted commit SHA and the exact case of the GitHub repository. The data directory contains `state.json` and must be private to the owner. The command supports version 1 histories up to 64 MiB. Git and the GitHub CLI must be trusted executables outside the checkout. The owner’s separate, private GitHub CLI configuration must already support authentication. Do not pass secrets on the command line. Local receipt verification uses system Git.
 
 ```sh
-/path/to/workngn-publish preview \
+/path/to/workngn-publish preview -while-open \
   -repo /path/to/checkout -data /path/to/tickets \
   -ticket WNG-1 -commit FULL_ACCEPTED_SHA \
   -repository OWNER/REPOSITORY -base main \
   -git /usr/bin/git -gh /path/to/gh -gh-config /path/to/private-gh-config
 ```
+
+## Preview with the workspace open
+
+Run the command above in a separate private terminal. The `-while-open` option reads one saved, accepted Git ticket from the private data folder. It uses the publisher’s existing GitHub CLI configuration to contact the destination. No access code or browser connection is needed. It does not write to the workspace, push code, save a receipt or authorize publication.
+
+A new Git ticket save, even on another ticket, can invalidate the preview. A changed file, moved branch or changed destination can also stop it. Check the accepted ticket, original copy and destination, then retry. The preview describes the last verified snapshot. Work can continue changing after it appears.
+
+## Other commands
+
+Close the Mac Git window or stop the server using this data folder. Omit `-while-open` and use the same checkout, ticket, commit and destination. Publication requires a fresh preview and your separate approval.
 
 - **preview** is the default. It contacts GitHub for the base, repository visibility, branch and matching pull request. It does not push.
 - **draft** takes the same flags. It shows a new preview, then reads one confirmation directly from the controlling terminal. Review the destination, visibility, branch, exact diff, ticket ID and commit metadata. Incomplete preview output blocks confirmation. The confirmation expires after two minutes. Anything except the displayed phrase cancels. The branch can be visible before draft creation. If delivery is uncertain, check GitHub, then preview again. A matching draft is reused. A saved receipt for this destination makes a repeat draft command refresh its status.

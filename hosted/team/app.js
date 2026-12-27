@@ -67,6 +67,43 @@ function button(text, fn, style = "") {
   return result;
 }
 
+// The same small set of line icons as the personal workspace. This staging
+// client runs on its own origin and never loads an external asset.
+const symbols = {
+  search: "M17 17l5 5M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0",
+  board: "M3 4h4v16H3zM10 4h4v10h-4zM17 4h4v13h-4z",
+  list: "M4 6h1m3 0h12M4 12h1m3 0h12M4 18h1m3 0h12",
+  plus: "M5 12h14M12 5v14",
+  refresh: "M20 11a8 8 0 1 0-2 6m2-13v7h-7",
+  hash: "M5 8h16M3 16h16M10 3 6 21M18 3l-4 18",
+  project: "M2 7q0-2 2-2h5l2 2h9q2 0 2 2v9q0 2-2 2H4q-2 0-2-2ZM2 10h20",
+  ticket: "M5 4h14q2 0 2 2v4a2 2 0 0 0 0 4v4q0 2-2 2H5q-2 0-2-2v-4a2 2 0 0 0 0-4V6q0-2 2-2ZM8 12l3 3 5-6",
+  thread: "M7 17H5q-2 0-2-2V6q0-2 2-2h14q2 0 2 2v9q0 2-2 2h-7l-5 4zM8 9h8m-8 4h4",
+  send: "M3 3l19 9-19 9 3-9zM6 12h15",
+  arrow: "M4 12h16m-6-6 6 6-6 6",
+  person: "M5 21a7 7 0 0 1 14 0M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0",
+};
+
+function icon(name) {
+  const image = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  const path = document.createElementNS(image.namespaceURI, "path");
+  image.setAttribute("viewBox", "0 0 24 24");
+  image.setAttribute("aria-hidden", "true");
+  image.setAttribute("class", "icon");
+  path.setAttribute("d", symbols[name]);
+  image.append(path);
+  return image;
+}
+
+function avatar(name, id) {
+  const base = name.split(" · ")[0].replace(/^(Owner|Member|Viewer) [a-f\d-]{8,}$/, "$1");
+  const initials = base.trim().split(/\s+/).slice(0,2).map(w => Array.from(w)[0]).join("");
+  const tone = base === "You" ? 0 : 1 + Array.from(id).reduce((sum, c) => sum + c.codePointAt(0), 0) % 4;
+  const mark = node("span", initials.toUpperCase(), "avatar tone-" + tone);
+  mark.setAttribute("aria-hidden", "true");
+  return mark;
+}
+
 function field(name, caption, max = 512, value = "") {
   const label = node("label", caption);
   const input = node(name === "body" ? "textarea" : "input");
@@ -98,6 +135,8 @@ function form(fields, label, submit) {
 }
 
 function screen(title, ...children) {
+  closeSearch();
+  $("search").hidden = true;
   direct = null;
   $("refresh").hidden = true;
   channel = null;
@@ -113,6 +152,9 @@ function screen(title, ...children) {
 }
 
 function clear() {
+  closeSearch();
+  $("search").hidden = true;
+  ticketView = undefined;
   direct = null;
   privateDrafts.clear();
   drafts.clear();
@@ -270,18 +312,40 @@ async function enterSpace(id) {
 
 function sidebar() {
   const nav = $("nav");
-  nav.classList.toggle("compact", membership.role !== "owner");
-  nav.replaceChildren(node("strong", membership.name + " · " + membership.role, "workspace-name"),
-    button("Workspaces", choose), button("Tickets", tickets), button("People", people), button("Direct messages", directList));
-  if (direct) nav.lastChild.setAttribute("aria-current", "page");
-  if (membership.role === "owner") nav.append(button("+ New channel", newChannel));
+  const switcher = button(undefined, choose, "workspace-switch");
+  switcher.setAttribute("aria-label", "Workspaces");
+  switcher.setAttribute("aria-description", membership.name + " · " + membership.role);
+  switcher.title = membership.name + " · " + membership.role + " · Switch workspace";
+  const context = node("span");
+  context.append(node("strong", membership.name), node("small", membership.role));
+  switcher.append(icon("project"), context, icon("arrow"));
+  function destination(name, symbol, fn, compact = name) {
+    const link = button(undefined, fn, "destination");
+    link.setAttribute("aria-label", name);
+    link.append(icon(symbol), node("span", name.replace(/^\+ /, "")), node("span", compact, "mobile"));
+    if (name === $("title").textContent || (name === "Direct messages" && direct)) link.setAttribute("aria-current","page");
+    return link;
+  }
+  nav.replaceChildren(switcher, destination("Tickets","ticket",tickets),
+    destination("People","person",people), destination("Direct messages","thread",directList,"Messages"));
+  const heading = node("strong", "Channels", "channels-title");
+  nav.append(heading);
+  if (membership.role === "owner") {
+    const add = destination("+ New channel", "plus", newChannel, "New");
+    add.classList.add("new-channel");
+    add.title = "New channel";
+    nav.append(add);
+  }
   if (!channels.length) return;
-  nav.append(node("strong", "Channels"));
+  const control = node("label", undefined, "channel-switch");
+  control.append(icon("hash"), node("span", "Channels"));
+  if (channel) control.classList.add("active");
   const picker = node("select");
   picker.setAttribute("aria-label", "Switch channel");
   picker.add(new Option("Channels", ""));
   picker.firstChild.disabled = true;
-  nav.append(picker);
+  control.append(picker);
+  nav.append(control);
   for (const entry of channels) {
     const open = button("# " + entry.name, () => openChannel(entry), "channel-link");
     if (channel?.id === entry.id) open.setAttribute("aria-current", "page");
@@ -639,31 +703,85 @@ function ticketSelect(name, caption, choices, value, all = false) {
   return label;
 }
 
-async function tickets() {
+// Retain controls and an unfinished creation only inside this workspace.
+// Never infer the version to save from a card. Opening it reads fresh details.
+let ticketView;
+
+function ticketCard(ticket, people, board) {
+  const card = button(undefined, () => readTicket(ticket), "choice ticket-card");
+  card.dataset.ticket = ticket.id;
+  const origin = channels.find(entry => entry.id === ticket.channelID);
+  const reference = node("small", ticket.messageID && origin ?
+    "#" + origin.name + " · " + ticket.id.slice(0,8) : ticketReference(ticket));
+  if (ticket.messageID) reference.prepend(icon("thread"));
+  const priority = node("small", priorities.get(ticket.priority), "priority " + ticket.priority);
+  const person = assignee(people, ticket.assigneeID);
+  const label = node("span", person, "card-assignee");
+  label.prepend(ticket.assigneeID ? avatar(person,ticket.assigneeID) : icon("person"));
+  const excerpt = Array.from(ticket.body.slice(0,240));
+  card.append(reference, node("strong", excerpt.slice(0,120).join("") + (excerpt.length > 120 ? "…" : "")));
+  if (!board) card.append(node("small", statuses.get(ticket.status), "card-status " + ticket.status));
+  card.append(priority, label);
+  return card;
+}
+
+function drawBoard(collection, visible, people, status) {
+  for (const [id,name] of statuses) {
+    if (status !== "*" && status !== id) continue;
+    const tickets = visible.filter(ticket => ticket.status === id);
+    const lane = node("section", undefined, "lane " + id);
+    lane.dataset.status = id;
+    const title = node("h3", name);
+    title.append(node("span", String(tickets.length)));
+    lane.append(title);
+    for (const ticket of tickets) lane.append(ticketCard(ticket, people, true));
+    if (!tickets.length) lane.append(node("p", "No tickets", "lane-empty"));
+    collection.append(lane);
+  }
+}
+
+async function ticketSnapshot() {
   const items = (await list("tickets", space)).reverse();
   const people = await assignable();
   for (const { assigneeID } of items) people.set(assigneeID, assignee(people, assigneeID));
-  const collection = node("section");
+  return { items, people };
+}
+
+async function tickets(focusID) {
+  let { items, people } = await ticketSnapshot();
+  const state = ticketView ?? { mode:"List", selections:{}, draft:{} };
+  const collection = node("div");
   const filters = node("div", undefined, "ticket-filters");
-  filters.append(ticketSelect("status", "Status", statuses, undefined, true),
-    ticketSelect("priority", "Priority", priorities, undefined, true),
-    ticketSelect("assigneeID", "Assigned to", people, undefined, true));
+  filters.append(ticketSelect("status", "Status", statuses, state.selections.status, true),
+    ticketSelect("priority", "Priority", priorities, state.selections.priority, true),
+    ticketSelect("assigneeID", "Assigned to", people, state.selections.assigneeID, true));
   const controls = [...filters.querySelectorAll("select")];
   const total = node("span");
   total.setAttribute("role", "status");
+  const modes = node("div", undefined, "ticket-modes");
+  modes.setAttribute("role", "group");
+  modes.setAttribute("aria-label", "Ticket view");
+  for (const mode of ["List","Board"]) {
+    const toggle = button(mode, () => { state.mode = mode; draw(); });
+    toggle.prepend(icon(mode.toLowerCase()));
+    modes.append(toggle);
+  }
   function draw() {
+    const board = state.mode === "Board";
+    for (const toggle of modes.children) toggle.setAttribute("aria-pressed", String(toggle.textContent === state.mode));
+    state.selections = Object.fromEntries(controls.map(s => [s.name,s.value]));
     const visible = items.filter(t => controls.every(s => s.value === "*" || t[s.name] === s.value));
     total.textContent = visible.length + " of " + items.length + " tickets";
+    collection.className = board ? "ticket-board" : "ticket-list";
     collection.replaceChildren();
-    for (const ticket of visible) {
-      const option = button(undefined, () => readTicket(ticket), "choice");
-      option.append(node("strong", ticket.body.slice(0, 120)),
-        node("small", ticketReference(ticket)),
-        node("small", [statuses.get(ticket.status), priorities.get(ticket.priority),
-          assignee(people, ticket.assigneeID)].join(" · ")));
-      collection.append(option);
-    }
     if (!visible.length) collection.append(node("p", items.length ? "No matching tickets." : "No tickets yet."));
+    else if (board) drawBoard(collection, visible, people, state.selections.status);
+    else for (const ticket of visible) collection.append(ticketCard(ticket,people,false));
+  }
+  function focusCard(id) {
+    const card = [...collection.querySelectorAll("button")].find(item => item.dataset.ticket === id);
+    (card || controls[0]).focus();
+    card?.scrollIntoView({ block:"nearest" });
   }
   filters.onchange = draw;
   const summary = node("div", undefined, "filter-summary");
@@ -672,15 +790,65 @@ async function tickets() {
     draw();
     controls[0].focus();
   }));
-  draw();
-  const panel = screen("Tickets", node("h2", "Shared tickets"), filters, summary, collection);
-  if (membership.role !== "viewer") panel.append(
-    form([node("h3", "Create a ticket"), field("ticketID", "Unique ticket ID", 120),
-      field("body", "Ticket text", 32768)], "Create ticket", async data => {
+  const toolbar = node("div", undefined, "ticket-toolbar");
+  toolbar.append(modes);
+  const panel = screen("Tickets", toolbar, filters, summary, collection);
+  panel.classList.add("ticket-index");
+  if (membership.role !== "viewer") {
+    const editor = form([node("h3", "Create a ticket"), field("ticketID", "Unique ticket ID", 120, state.draft.ticketID),
+      field("body", "Ticket text", 32768, state.draft.body)], "Create ticket", async data => {
       await post("tickets/create", { workspaceID: space, ...data });
+      state.draft = {};
+      editor.reset();
       await readTicket({ id: data.ticketID });
-    }));
+    });
+    const hide = button("Hide form", () => {
+      editor.hidden = true;
+      if (state.draft.ticketID || state.draft.body) create.textContent = "Resume draft";
+      create.setAttribute("aria-expanded","false");
+      create.focus();
+    });
+    editor.append(hide);
+    editor.oninput = () => { state.draft = Object.fromEntries(new FormData(editor)); };
+    const create = button("New ticket", () => {
+      create.textContent = "New ticket";
+      editor.hidden = false;
+      create.setAttribute("aria-expanded","true");
+      editor.elements.ticketID.focus();
+    }, "primary");
+    editor.id = "create-ticket";
+    editor.hidden = !(state.draft.ticketID || state.draft.body);
+    create.setAttribute("aria-controls",editor.id);
+    create.setAttribute("aria-expanded",String(!editor.hidden));
+    toolbar.append(create);
+    panel.append(editor);
+  }
+  state.panel = panel;
+  state.update = async () => {
+    const next = await ticketSnapshot();
+    if (!panel.isConnected) return;
+    const namesChanged = people.size !== next.people.size || [...people].some(([id,name]) => next.people.get(id) !== name);
+    if (!namesChanged && items.length === next.items.length &&
+        items.every((item,i) => item.id === next.items[i].id && item.version === next.items[i].version)) return;
+    const focused = collection.contains(document.activeElement) ? document.activeElement.dataset.ticket : null;
+    items = next.items;
+    people = next.people;
+    if (namesChanged) {
+      const picker = controls.find(s => s.name === "assigneeID");
+      const selected = picker.value;
+      picker.replaceChildren(new Option("All","*"));
+      for (const [id,label] of people) picker.add(new Option(label,id));
+      if (people.has(selected)) picker.value = selected;
+    }
+    draw();
+    if (focused) focusCard(focused);
+  };
+  ticketView = state;
+  draw();
+  $("search").hidden = false;
+  $("refresh").hidden = false;
   sidebar();
+  if (focusID) focusCard(focusID);
 }
 
 async function activityPanel(target, current, people) {
@@ -822,7 +990,8 @@ async function readTicket(ticket) {
       }
     }
   });
-  panel.append(activity, reload, button("All tickets", tickets));
+  $("search").hidden = false;
+  panel.append(activity, reload, button("All tickets", () => tickets(ticket.id)));
   sidebar();
 }
 
@@ -874,9 +1043,11 @@ function closeDirect() {
 
 async function directList() {
   const panel = screen("Direct messages", node("h2", "Choose a teammate"),
-    node("p", "Only the two participants can open a conversation here. Messages are stored on the server. Names are unverified. Compare member references with your teammate before sending."));
+    node("p", "Only the two of you can open this chat. Messages are saved on the server. Verify unfamiliar names before sending."));
+  panel.classList.add("direct-panel");
   direct = { panel };
   sidebar();
+  $("search").hidden = false;
   $("refresh").hidden = false;
   await refreshDirect(direct);
 }
@@ -887,9 +1058,22 @@ async function openDirect(memberID, existing) {
   screen("Direct messages");
   direct = { id: entry.id, memberID, rows: [] };
   sidebar();
+  $("search").hidden = false;
   $("refresh").hidden = false;
   await refreshDirect(direct);
   if (direct?.writable) $("composer").elements.body.focus();
+}
+
+function verification(members, labels, peer) {
+  const details = node("details", undefined, "verify-peer");
+  details.append(node("summary", peer ? "Verify recipient" : "Verify member references"),
+    node("p", "Names are unverified. Compare these references with your teammate in a trusted place before sending."));
+  for (const member of members.filter(m => m.self || !peer || m.id === peer.id)) {
+    const row = node("div");
+    row.append(node("bdi", member.self ? "Your member reference" : labels.get(member.id)), node("code", member.id));
+    details.append(row);
+  }
+  return details;
 }
 
 function drawDirectList(chat, members, conversations, labels) {
@@ -897,7 +1081,9 @@ function drawDirectList(chat, members, conversations, labels) {
   const items = node("section", undefined, "direct-choices");
   chat.current = new Map(conversations.map(c => [c.memberID, c]));
   const current = document.activeElement.dataset.peer;
-  items.append(node("small", "Your member reference · " + members.find(m => m.self).id));
+  const references = verification(members, labels);
+  references.open = !!chat.panel.querySelector(".verify-peer[open]");
+  items.append(references);
   for (const resume of [true, false]) {
     const choices = peers.filter(member => resume ? chat.current.has(member.id) :
       !chat.current.has(member.id) && member.role !== "viewer" && membership.role !== "viewer");
@@ -906,8 +1092,8 @@ function drawDirectList(chat, members, conversations, labels) {
     for (const peer of choices) {
       const open = button(undefined, () => openDirect(peer.id, chat.current.get(peer.id)), "choice");
       open.dataset.peer = peer.id;
-      open.append(node("strong", labels.get(peer.id)), node("span", peer.role),
-        node("small", "Member reference · " + peer.id));
+      const name = labels.get(peer.id);
+      open.append(avatar(name, peer.id), node("strong", name), node("span", peer.role), icon("arrow"));
       items.append(open);
     }
   }
@@ -915,22 +1101,62 @@ function drawDirectList(chat, members, conversations, labels) {
     "No conversations to read. Viewers cannot start or send direct messages." : "No teammates available. A member or owner can join you here."));
   const previous = chat.panel.querySelector(".direct-choices");
   if (previous?.isEqualNode(items)) return;
+  const checking = previous?.querySelector("summary") === document.activeElement;
   if (previous) previous.replaceWith(items);
   else chat.panel.append(items);
+  if (checking) references.querySelector("summary").focus({ preventScroll:true });
   if (current) {
     const next = [...items.querySelectorAll("button")].find(el => el.dataset.peer === current);
     (next || $("title")).focus({preventScroll:true});
   }
 }
 
-function drawDirectChat(chat, peer, labels, changed) {
-  const name = labels.get(peer.id);
+function recipientControls(chat, peer, members, labels, conversations) {
+  const recipient = $("recipient");
+  const picker = node("select");
+  picker.setAttribute("aria-label", "Switch conversation");
+  for (const conversation of conversations) {
+    const label = labels.get(conversation.memberID);
+    if (!label) continue;
+    // Keep similar long names distinguishable even when a phone clips the end.
+    const choice = label.length > 24 ? conversation.memberID.slice(0,8) + " · " + label : label;
+    picker.add(new Option(choice, conversation.id));
+  }
+  picker.add(new Option("Choose another teammate…", ""));
+  picker.value = chat.id;
+  picker.onchange = () => {
+    const next = conversations.find(c => c.id === picker.value);
+    picker.value = chat.id;
+    action(() => next ? openDirect(next.memberID, next) : directList());
+  };
+  const references = verification(members, labels, peer);
+  references.open = !!recipient.querySelector("details[open]");
+  const key = JSON.stringify([conversations, Array.from(picker.options, option => option.label)]);
+  if (key === chat.selector) return;
+  chat.selector = key;
+  const focused = recipient.contains(document.activeElement) && document.activeElement.tagName;
+  recipient.replaceChildren(avatar(labels.get(peer.id), peer.id), picker, references);
+  if (focused) recipient.querySelector(focused)?.focus({preventScroll:true});
+}
+
+function messageRow(msg, author, reply = false) {
+  const article = node("article", undefined, reply ? "reply" : "message");
+  const date = new Date(msg.createdAt);
+  const time = node("time", date.toLocaleString(undefined, {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}));
+  time.dateTime = msg.createdAt;
+  time.title = date.toLocaleString();
+  article.append(avatar(author, msg.authorID), node("strong", author), time, node("p", msg.body));
+  return article;
+}
+
+function drawDirectChat(chat, peer, members, labels, conversations, changed) {
+  // The picker keeps the full disambiguated label. Only these two people
+  // can speak here. Never shorten a name that could impersonate the sender.
+  const name = peer.name && !/^you(?:$|\s)/i.test(peer.name.normalize("NFKC")) ? peer.name : labels.get(peer.id);
   const canWrite = membership.role !== "viewer" && peer.role !== "viewer";
   if (!$("messages")) {
     const recipient = node("div", undefined, "recipient");
-    const who = node("strong");
-    who.id = "recipient";
-    recipient.append(who, node("small", "Member reference · " + peer.id));
+    recipient.id = "recipient";
     const history = node("div");
     history.id = "messages";
     history.tabIndex = 0;
@@ -939,17 +1165,12 @@ function drawDirectChat(chat, peer, labels, changed) {
     view.className = "chat";
     view.replaceChildren(recipient, history);
   }
-  $("recipient").textContent = "Direct message with " + name;
+  recipientControls(chat, peer, members, labels, conversations);
   const history = $("messages");
   if (changed || chat.name !== name) {
     const bottom = history.scrollHeight - history.scrollTop - history.clientHeight < 6;
     const top = history.scrollTop;
-    history.replaceChildren(...chat.rows.map(msg => {
-      const article = node("article", undefined, "message");
-      article.append(node("strong", msg.authorID === peer.id ? name : "You"),
-        node("small", " · " + new Date(msg.createdAt).toLocaleString()), node("p", msg.body));
-      return article;
-    }));
+    history.replaceChildren(...chat.rows.map(msg => messageRow(msg, msg.authorID === peer.id ? name : "You")));
     if (!chat.rows.length) history.append(node("p", "No direct messages yet.", "empty"));
     history.scrollTop = bottom ? history.scrollHeight : top;
     chat.name = name;
@@ -976,7 +1197,7 @@ function drawDirectChat(chat, peer, labels, changed) {
         submit.elements.body.focus();
       }
     });
-  submit.id = "composer";
+  styleComposer(submit);
   submit.elements.body.oninput = event => privateDrafts.set(chat.id, event.target.value);
   submit.elements.body.onkeydown = event => {
     if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
@@ -1003,7 +1224,7 @@ async function refreshDirect(chat) {
       !visible.some(c => c.id === chat.id && c.memberID === peer.id) ||
       received.some(m => m.authorID !== peer.id && m.authorID !== self.id)) throw 403;
   chat.rows.push(...received);
-  drawDirectChat(chat, peer, labels, received.length > 0);
+  drawDirectChat(chat, peer, members, labels, visible, received.length > 0);
 }
 
 function drawMessages() {
@@ -1017,10 +1238,8 @@ function drawMessages() {
     replies.get(msg.parentID).push(msg);
   }
   function line(msg) {
-    const article = node("article", undefined, msg.parentID ? "reply" : "message");
+    const article = messageRow(msg, authors.get(msg.authorID) || "Former member", Boolean(msg.parentID));
     article.id = "message-" + msg.id;
-    article.append(node("strong", authors.get(msg.authorID) || "Former member"),
-      node("small", " · " + new Date(msg.createdAt).toLocaleString()), node("p", msg.body));
     if (membership.role !== "viewer") {
       const create = button("Make ticket", () => makeTicket(msg));
       create.id = "make-" + msg.id;
@@ -1042,6 +1261,19 @@ function drawMessages() {
   history.scrollTop = wasAtBottom ? history.scrollHeight : top;
 }
 
+function styleComposer(submit) {
+  submit.id = "composer";
+  const input = submit.elements.body;
+  const caption = input.parentElement.firstChild;
+  input.placeholder = caption.textContent;
+  input.setAttribute("aria-label", caption.textContent);
+  caption.remove();
+  const send = submit.querySelector(".primary");
+  send.title = send.textContent + " (Enter)";
+  send.setAttribute("aria-label", send.textContent);
+  send.replaceChildren(icon("send"));
+}
+
 function composer(parent) {
   const label = parent ? "Reply in thread" : "Message #" + channel.name;
   const old = $("composer");
@@ -1053,7 +1285,7 @@ function composer(parent) {
     await refresh();
     $("composer")?.elements.body.focus();
   });
-  submit.id = "composer";
+  styleComposer(submit);
   submit.elements.body.oninput = event => drafts.set(key, event.target.value);
   submit.elements.body.onkeydown = event => {
     if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
@@ -1072,6 +1304,7 @@ async function openChannel(entry, targetID) {
   const result = await list("messages", space, entry.id);
   authors = memberLabels(await roster());
   screen("# " + entry.name);
+  $("search").hidden = false;
   $("refresh").hidden = false;
   channel = entry;
   messages = result;
@@ -1092,6 +1325,197 @@ async function openChannel(entry, targetID) {
     target.scrollIntoView({ block: "center" });
   }
 }
+
+// Search uses only the existing authorized team pages. Text stays local,
+// never in a URL, request, saved form field, log or direct-message lookup.
+async function* sharedRows(workspaceID, signal) {
+  async function* pages(kind, channelID) {
+    let after = "";
+    for (;;) {
+      const query = {workspaceID, after, limit:"25"};
+      if (channelID) query.channelID = channelID;
+      const rows = (await post(kind + "/list", query, signal))[kind];
+      yield rows;
+      if (rows.length < 25) return;
+      after = rows.at(-1).id;
+    }
+  }
+  for await (const page of pages("tickets")) {
+    for (const ticket of page) yield {ticket};
+    yield null; // A page boundary also counts when there are no matches.
+  }
+  for await (const entries of pages("channels")) {
+    yield null;
+    for (const entry of entries) {
+      for await (const rows of pages("messages", entry.id)) {
+        for (const message of rows) yield {entry, message};
+        yield null;
+      }
+    }
+  }
+}
+
+function searchHit({ticket, entry, message}, query) {
+  const body = (ticket ?? message).body;
+  const match = query.exec(body);
+  const idMatch = ticket && query.exec(ticket.id);
+  if (!match && !idMatch) return;
+  const label = ticket ? "Ticket · " + (ticket.messageID && !idMatch ? ticket.id.slice(0,8) : ticket.id) :
+    (message.parentID ? "Reply" : "Message") + " · #" + entry.name;
+  const hit = button(undefined, async () => {
+    closeSearch();
+    if (ticket) await readTicket(ticket);
+    else {
+      if (!channels.some(c => c.id === entry.id)) channels = await list("channels", space);
+      await openChannel(entry, message.id);
+    }
+  }, "search-hit");
+  const start = Math.max(0, (match?.index ?? 0) - 55);
+  const end = start + Math.max(155, (match?.[0].length ?? 0) + 75);
+  const excerpt = node("span");
+  if (start) excerpt.append("…");
+  if (match) {
+    excerpt.append(body.slice(start, match.index), node("mark",match[0]),
+      body.slice(match.index + match[0].length,end));
+  } else excerpt.append(body.slice(start,end));
+  if (end < body.length) excerpt.append("…");
+  const context = node("strong", label);
+  context.prepend(icon(ticket ? "ticket" : "thread"));
+  hit.append(context, excerpt);
+  return hit;
+}
+
+let finder;
+function closeSearch() {
+  if (!finder) return;
+  finder.cancel();
+  finder.dialog.close();
+  finder.dialog.remove();
+  finder = undefined;
+}
+
+function searchWorkspace() {
+  if (finder || busy || !space || $("search").hidden) return;
+  const workspace = space;
+  const dialog = node("dialog", undefined, "finder");
+  const title = node("h2", "Search " + membership.name);
+  title.id = "search-title";
+  dialog.setAttribute("aria-labelledby",title.id);
+  const heading = node("div", undefined, "finder-heading");
+  heading.append(title, button("Close",closeSearch));
+  const scope = node("p", "Shared ticket IDs and text, channel messages and replies. Direct messages are excluded.");
+  scope.id = "search-scope";
+  const tools = node("div", undefined, "finder-tools");
+  const input = node("input");
+  input.type = "search";
+  input.maxLength = 160;
+  input.setAttribute("autocorrect","off");
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  input.setAttribute("aria-label","Search text");
+  input.setAttribute("aria-describedby",scope.id);
+  input.placeholder = "Find a ticket or message";
+  const submit = node("button","Search","primary");
+  const stop = node("button","Stop search");
+  const more = node("button","Continue search");
+  const summary = node("p");
+  summary.setAttribute("role","status");
+  const hits = node("div", undefined, "search-results");
+  tools.append(input, submit, stop);
+  dialog.append(heading,scope,tools,summary,hits,more);
+  let controller, rows, query, count;
+  function cancel() {
+    controller?.abort();
+    rows = controller = undefined;
+    hits.replaceChildren();
+    summary.textContent = "";
+    more.hidden = stop.hidden = true;
+    submit.hidden = false;
+    submit.disabled = !input.value.trim();
+  }
+  async function run(continuing) {
+    if (!continuing) {
+      cancel();
+      const text = input.value.trim();
+      if (!text) return;
+      // Match literal text, preserving the original offsets for highlighting.
+      query = new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "iu");
+      count = 0;
+      controller = new AbortController();
+      rows = sharedRows(workspace, controller.signal);
+    }
+    const {signal} = controller;
+    hits.replaceChildren();
+    more.hidden = submit.hidden = true;
+    stop.hidden = false;
+    summary.textContent = "Searching shared work…";
+    if (continuing) stop.focus();
+    try {
+      const batch = [];
+      let complete = false;
+      let pages = 0;
+      while (pages < 8 && batch.length < 20) {
+        const {done,value} = await rows.next();
+        if (signal.aborted) return;
+        if (done) { complete = true; break; }
+        if (!value) { pages++; continue; }
+        const hit = searchHit(value,query);
+        if (hit) batch.push(hit);
+      }
+      // A successful earlier page is insufficient if access changed in flight.
+      await post("channels/list", {workspaceID:workspace,after:"",limit:"1"}, signal);
+      if (signal.aborted) return;
+      const first = count + 1;
+      count += batch.length;
+      hits.append(...batch);
+      summary.textContent = complete && !count ? "No matches in shared work." :
+        (complete ? "Search complete. " : "Partial results. ") +
+        (batch.length ? "Showing " + (batch.length === 1 ? "match " + count :
+          "matches " + first + "–" + count) + "." : "No matches in this batch.") +
+        (complete ? "" : " Continue to check more.");
+      more.hidden = complete;
+      stop.hidden = true;
+      submit.hidden = false;
+      if (continuing) (hits.firstChild || (complete ? input : more)).focus();
+      hits.scrollTop = 0;
+    } catch {
+      if (signal.aborted) return;
+      cancel();
+      summary.textContent = "Unable to verify results. Please try again.";
+      await access(generation);
+    }
+  }
+  input.oninput = cancel;
+  input.onkeydown = event => {
+    if (event.key === "Enter" && !event.isComposing && stop.hidden) {
+      event.preventDefault();
+      run(false);
+    }
+  };
+  submit.onclick = () => run(false);
+  more.onclick = () => run(true);
+  stop.onclick = () => {
+    cancel();
+    summary.textContent = "Search stopped.";
+    input.focus();
+  };
+  dialog.oncancel = event => { event.preventDefault(); closeSearch(); };
+  cancel();
+  finder = {dialog,cancel};
+  if (direct) dialog.classList.add("cover-private");
+  document.body.append(dialog);
+  dialog.showModal();
+  input.focus();
+}
+
+$("search").append(icon("search"),node("span","Search"));
+$("search").onclick = searchWorkspace;
+document.addEventListener("keydown", event => {
+  if (event.isComposing || event.altKey || event.shiftKey || !(event.metaKey || event.ctrlKey) ||
+      event.key.toLowerCase() !== "k" || $("search").hidden) return;
+  event.preventDefault();
+  searchWorkspace();
+});
 
 async function access(stamp) {
   if (stamp !== generation) return false;
@@ -1120,6 +1544,7 @@ async function refresh() {
     }
     const added = await list("channels", space, undefined, channels.at(-1)?.id);
     if (direct) await refreshDirect(direct);
+    if (ticketView?.panel.isConnected) await ticketView.update();
     const received = channel ? await list("messages", space, channel.id, messages.at(-1)?.id) : [];
     const active = channel || $("roster") ? await roster() : null;
     if (stamp !== generation) return;
@@ -1138,6 +1563,9 @@ async function refresh() {
   }
 }
 
+$("refresh").setAttribute("aria-label", "Refresh");
+$("refresh").title = "Refresh";
+$("refresh").replaceChildren(icon("refresh"));
 $("refresh").onclick = () => action(refresh);
 $("logout").onclick = () => action(async () => {
   const stamp = generation;
@@ -1158,7 +1586,8 @@ async function sync() {
   updating = true;
   const stamp = generation;
   try {
-    if (choices) showChoices(choices, await directory());
+    if (finder && !direct) await access(stamp);
+    else if (choices) showChoices(choices, await directory());
     else await refresh();
   } catch {
     if (stamp === generation) {
@@ -1169,7 +1598,10 @@ async function sync() {
   finally { updating = false; }
 }
 setInterval(sync, 4000);
-document.addEventListener("visibilitychange", sync);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) closeSearch();
+  else sync();
+});
 changes.onmessage = () => {
   signedOut();
   notice("Another tab changed the session. Check the current session or sign in.");

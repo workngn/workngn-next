@@ -337,3 +337,25 @@ func TestPersonalAccountChangeBeforeTurn(t *testing.T) {
 		t.Fatal("sent a task to a different account")
 	}
 }
+
+func TestPersonalDiscardPreview(t *testing.T) {
+	f := twoTaskFixture(t)
+	one := f.call(t, f.owner, taskEndpoint, plainPreview, 200)
+	second := f.call(t, f.owner, secondTask, plainPreview, 200)
+	replacement := f.call(t, f.owner, secondTask, plainPreview, 200)
+	revoke := func(p response) string { return `{"action":"discard","approval":"` + p.Approval + `"}` }
+	f.call(t, "", taskEndpoint, revoke(one), 403)
+	f.call(t, f.owner, secondTask, revoke(one), 409)
+	f.call(t, f.owner, secondTask, revoke(second), 409)
+	f.app.worker.Lock()
+	func() {
+		defer f.app.worker.Unlock()
+		f.call(t, f.owner, taskEndpoint, revoke(one), 200)
+	}()
+	f.call(t, f.owner, taskEndpoint, revoke(one), 409)
+	f.call(t, f.owner, taskEndpoint, approveTask(one), 409)
+	state := f.call(t, f.owner, secondTask, approveTask(replacement), 200)
+	if len(state.TaskResults) != 1 || state.TaskResults[0].ItemID != "WNG-2" || state.TaskResults[0].Status != "review" {
+		t.Fatal("discard affected another preview or dispatched unexpected work")
+	}
+}

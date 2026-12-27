@@ -38,13 +38,13 @@ Open **People** in the shared workspace. Everyone, including a viewer, can choos
 
 These names are voluntary and unverified. Leave out email addresses and private details. Only the operator’s identity provider can verify an identity. A name does not change someone’s role. Owners manage invitations and access separately.
 
-The directory and conversations update when names change. Open **Tickets** or reload a ticket to refresh names in assignments and history. Matching names include a short reference. People without names have a role and reference. Removed members leave the directory and their old messages show **Former member**.
+The directory and conversations update when names change. The open board and list refresh assignments automatically. Reload an individual ticket to refresh its history. Matching names include a short reference. People without names have a role and reference. Removed members leave the directory and their old messages show **Former member**.
 
 ## Send a direct message
 
-1. In a workspace choose **Direct messages**. Find the teammate under **Start a conversation** or **Conversations**. Names are unverified. Compare the full member reference with the other person's **Your member reference** in this same workspace. References are different in other workspaces.
-2. Open the conversation and check the name and reference above the messages. Enter sends the text and Shift+Enter adds a line break. Both participants must be active owners or members to send.
-3. Return through **Direct messages** to resume the conversation. New messages arrive while the tab is active. After reload, choose the workspace again. Drafts stay separate from channels and other recipients in this tab. Reloading, switching workspaces or losing access discards unsent text.
+1. In a workspace choose **Direct messages** (**Messages** on a phone). Find the teammate under **Start a conversation** or **Conversations**. Names are unverified. Open **Verify member references** and compare the full reference with the other person’s **Your member reference** in the same workspace. References differ across workspaces.
+2. Open the conversation and check the name above the messages. Use **Verify recipient** to compare both full references. Enter sends the text and Shift+Enter adds a line break. Both participants must be active owners or members to send.
+3. Use the name above a conversation to switch chats or choose another teammate. Return through **Direct messages** to resume a conversation. New messages arrive while the tab is active. After reload, choose the workspace again. Drafts stay separate from channels and other recipients in this tab. Reloading, switching workspaces or losing access discards unsent text.
 
 Only the two active participants can read the conversation in Workngn. Other workspace owners have no special access. If either participant becomes a viewer, both can read existing messages but neither can send. Removal closes the conversation for both. Rejoining starts fresh. A failed access check hides the conversation. Once access returns, reopen it to check which messages arrived before retrying.
 
@@ -64,9 +64,23 @@ As an owner, open **People → View usage**. Use **Refresh usage** to get a new 
 
 The [staging plan](README.md#workspace-usage-and-seats) is optional. Without a configured plan, the summary shows the active count alone. If the workspace is full, a pending invitation can be reviewed and accepted again when a seat opens, provided it has not expired or been revoked. No price, checkout or provider charges are included.
 
+## Find a ticket, message or reply
+
+Open **Search workspace** from a channel, direct conversation, ticket board, list or ticket reader. The keyboard shortcut is ⌘K on Mac or Ctrl+K. Check the workspace name, type a word or phrase and press Enter. Matching ignores case and treats punctuation literally. Search covers shared ticket IDs and text, public channel posts and replies. It excludes direct messages and unsent drafts.
+
+Use Tab and Enter to open a ticket or focus the exact post or reply. Return to the original channel, thread, direct conversation or ticket list to resume a draft. Escape closes the dialog. Finish or cancel an open ticket edit before searching.
+
+The browser checks authorized pages when you submit. It does not send the search text to the server, put it in the URL or save it. Each batch reads up to eight pages of 25 items, plus an access check, and shows at most 20 matches. **Partial results** means more records may remain even when a batch has no matches. **Continue search** replaces the current results. **Stop search** cancels the current scan. Run the search again for recent changes.
+
+Closing the dialog, hiding the tab or losing workspace access clears the search. This staging approach may transfer many authorized records when a workspace grows. There is no separate search index.
+
 ## Triage shared tickets
 
-In **Tickets**, filter by status, priority and assignee. Filters apply together to the loaded workspace. Choose **Clear filters** to see all tickets. Reopen **Tickets** to refresh the list.
+Open **Tickets** and choose **List** or **Board**. The board groups cards by status, with each column stacked on a phone. Filter by status, priority and assignee together. Both views share the same filters. **Clear filters** shows all tickets. The active tab checks for changes every four seconds. **Refresh** checks immediately.
+
+Open a card with Enter. To move it, choose **Update details**, select a new status and save. **All tickets** returns to the selected view and focuses the card if it still matches the filters. For a linked ticket, **Open conversation** returns to its source message or reply.
+
+Owners and members can start a standalone ticket with **New ticket**. **Hide form** keeps unsent text available under **Resume draft**. The draft and filters stay in memory in this workspace. Reloading the page, switching workspaces or losing access clears them.
 
 Owners and members can open a ticket and choose **Update details**. Assign it to an active owner or member or leave it unassigned. Check the person in **People** before assigning work. Your own assignment is labeled **You**. Member references work only in their workspace. An inactive assignment can be kept or cleared. Viewers can inspect tickets and activity.
 
@@ -90,10 +104,12 @@ The channel walkthrough configures a two-seat example plan only in its test data
 3. The member replies while keeping a channel draft. Returning members choose an active workspace by name and role. Matching names include a workspace ID to distinguish them.
 4. Both people choose **Make ticket** on the same reply and review the proposed text. The first save creates one ticket. The other person keeps their draft and can open the existing ticket. **Tickets** lists both linked and standalone tickets. **Open conversation** returns to the exact source in the thread.
 5. Both edit the same standalone ticket. Each save requires the version originally read. If a teammate saved first, the editor displays the latest saved text beside the unsaved draft. Compare and adjust the draft before choosing **Save reviewed changes**. The same check applies again on every save.
-6. Both people change the same ticket’s details and review a conflict. They combine filters and inspect activity.
+6. Both people change the same ticket’s details and review a conflict. They combine filters, inspect activity and switch between list and board. One teammate moves a card and adds tickets while the other keeps an unsent draft. They check all four columns, keyboard focus, a narrow screen and a return to the exact source reply.
 7. Save your contributions and inspect the JSON. Check that a viewer can export only their own contributions. Cancel a download during its second batch and retry after an interrupted request.
-8. The owner confirms removal while another member window is preparing a download. No file is offered. The member loses the open view and the workspace disappears from the directory. A new invitation as a viewer restores read access only. They check that a second workspace can reuse the same ticket ID with independent details and history. Both people sign out.
+8. The owner confirms removal while another member window is preparing a download. No file is offered. The member loses the open board and editor, and the workspace disappears from the directory. A new invitation as a viewer restores read access only. They check that a second workspace can reuse the same ticket ID with independent details and history. Both people sign out.
 
-Use the channel selector on narrow screens. Enter sends a message and Shift+Enter adds a line break. Workspace changes, sign-out and reload discard unsaved text.
+Choose **Channels** on narrow screens to switch channels. The workspace name at the top opens the workspace chooser. Enter sends a message and Shift+Enter adds a line break. Workspace changes, sign-out and reload discard unsaved text.
 
-A second walkthrough uses three independent browser sessions and two workspaces in a fresh cluster. Two members open the same conversation at once, exchange a private message and keep separate channel and direct drafts. The owner outside that conversation cannot list or read it. The checks cover duplicate names, keyboard navigation, a 390-pixel viewport, reload, an interrupted permission check, removal between read and display, and rejoining as a viewer and later a member. To run only this walkthrough, use the same command with the test pattern `'^TestTeamBrowserWalkthrough$/Direct'`.
+A second walkthrough uses three independent browser sessions and two workspaces in a fresh cluster. Two members open the same conversation at once, exchange a private message and keep separate channel and direct drafts. The owner outside that conversation cannot list or read it. The checks cover duplicate names, keyboard navigation, long names, switching conversations at phone widths, 320- and 390-pixel layouts, scrolling through history, reload, an interrupted permission check, removal between read and display, and rejoining as a viewer and later a member. To run only this walkthrough, use the same command with the test pattern `'^TestTeamBrowserWalkthrough$/Direct'`.
+
+The Search walkthrough uses two accounts, two workspaces and a separate direct conversation. It checks literal matches, exact reply focus, draft retention, cancellation, continuation limits and access removed both during and after a scan. Use the test pattern `'^TestTeamBrowserWalkthrough$/Search'` to run it alone.
