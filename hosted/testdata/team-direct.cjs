@@ -87,6 +87,7 @@ async function journey(wide, phone) {
   await expect(owner.locator(".workspace-switch")).toContainText("Studio");
   await checkPage(owner,"owner");
   await button(owner,"Tickets").press("Enter");
+  await expect(owner.locator("#title")).toHaveText("Tickets");
   await direct(owner);
   await expect(owner.locator(".direct-choices button")).toHaveCount(2);
   await owner.setViewportSize({width:1280,height:780});
