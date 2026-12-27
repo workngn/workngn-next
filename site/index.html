@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Workngn Next · Local Git review from a ticket</title>
-  <meta name="description" content="Try the open-source Workngn Next developer preview. Write a sample ticket, run a local demo and review the resulting Git commit on a separate branch.">
+  <meta name="description" content="Try the open-source Workngn Next developer preview. Run the no-account demo or approve one Codex file edit and review the resulting Git commit on a separate branch.">
   <link rel="icon" href="images/mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="styles.css">
   <script src="copy.js" defer></script>
@@ -16,6 +16,7 @@
     <nav aria-label="Main">
       <a href="#quickstart">Quickstart</a>
       <a href="#workflow">Workflow</a>
+      <a href="#codex">Codex</a>
       <a href="#status">Status</a>
       <a href="#docs">Docs</a>
     </nav>
@@ -26,7 +27,7 @@
       <div class="intro">
         <a class="preview" href="#status">Developer preview <span aria-hidden="true">→</span></a>
         <h1>One ticket. <span>One branch.</span></h1>
-        <p>Review a local Git commit without switching branches. Workngn’s open-source demo turns your ticket into a Markdown brief and keeps your working files intact.</p>
+        <p>Review a Git change without switching branches. Try a local demo with no account, then choose whether to share one file with Codex.</p>
         <div class="buttons">
           <a class="primary" href="#quickstart"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 5 7 7-7 7m9-1h7"/></svg>Try it locally</a>
           <a href="https://github.com/workngn/workngn-next/archive/refs/heads/main.zip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Source ZIP</a>
@@ -56,12 +57,12 @@ cd workngn-next
 go run . -repo "$PWD"</code></pre>
           </div>
           <span role="status" class="sr"></span>
-          <p>Once the server starts, copy <code>http://127.0.0.1:8787/</code> and paste it into your browser’s address bar. The local server has no login. Other processes on this computer can access it, so use sample data.</p>
+          <p>Once the server starts, copy <code>http://127.0.0.1:8787/</code> and paste it into your browser’s address bar. The demo needs no account or model credits. Other processes on this computer can read demo tickets, so use sample data.</p>
         </div>
       </section>
       <section id="workflow">
         <div class="label">Workflow</div>
-        <h2>Follow a ticket through review.</h2>
+        <h2>Review your first local brief.</h2>
         <ol>
           <li>
             <h3>Create a ticket</h3>
@@ -73,7 +74,33 @@ go run . -repo "$PWD"</code></pre>
           </li>
           <li>
             <h3>Review the diff</h3>
-            <p>Check the file and commit. Choose <strong>Accept result</strong> and confirm to record your review locally. This leaves merging and pushing up to you.</p>
+            <p>Check the file and commit. Choose <strong>Accept result</strong> and confirm to record your review locally. Your working files stay in place. Nothing is merged or pushed.</p>
+          </li>
+        </ol>
+      </section>
+      <section id="codex" class="split">
+        <div>
+          <div class="label">Optional · Codex</div>
+          <h2>Ask for one file change.</h2>
+          <p>Codex is off by default. A run sends the selected file and ticket to OpenAI. It may use your ChatGPT plan allowance or credits and incur charges.</p>
+          <a class="more" href="https://github.com/workngn/workngn-next/blob/main/docs/codex.md">Open the Codex setup guide <span aria-hidden="true">↗</span></a>
+        </div>
+        <ol>
+          <li>
+            <h3>Connect a dedicated profile</h3>
+            <p>Stop the demo with <kbd>Ctrl+C</kbd>. Follow the guide to sign in through a supported Codex CLI and restart Workngn. Open the private terminal link within five minutes. Keep it secret.</p>
+          </li>
+          <li>
+            <h3>Choose the file</h3>
+            <p>On a new ticket, choose <strong>Codex</strong>. It writes a brief by default. Select <strong>Edit one tracked file</strong> and enter a path such as <code>site/styles.css</code> from the repository root. Only committed text is eligible.</p>
+          </li>
+          <li>
+            <h3>Check exactly what leaves your computer</h3>
+            <p>Choose <strong>Preview request</strong>. Check the full file, revision, ticket, instructions, model and account. Cancel to keep the file local. <strong>Approve and run Codex</strong> allows one attempt.</p>
+          </li>
+          <li>
+            <h3>Inspect the proposed edit</h3>
+            <p>Workngn records the replacement on a separate local branch. Review the diff before accepting. No project tests run automatically. Acceptance records a decision locally.</p>
           </li>
         </ol>
       </section>
@@ -81,16 +108,32 @@ go run . -repo "$PWD"</code></pre>
         <div>
           <div class="label">Project status</div>
           <h2>What works today?</h2>
-          <p>The local demo is available from source. We’re building toward developing Workngn with Workngn.</p>
-          <a class="more" href="https://github.com/workngn/workngn-next/milestone/1">Track the first milestone <span aria-hidden="true">↗</span></a>
+          <p>Workngn Next is an open-source developer preview. The goal is to build Workngn with Workngn, from the first ticket through a reviewed pull request.</p>
+          <a class="more" href="#changes">See the changelog <span aria-hidden="true">↓</span></a>
         </div>
         <dl>
-          <dt>Local review <span>Available</span></dt>
-          <dd>Create tickets, inspect a real Git diff and record acceptance. Codex and Claude Code indicators only check installation.</dd>
-          <dt>Agent runs and pull requests <span>Planned</span></dt>
-          <dd>Start a coding agent with explicit approval and publish a reviewed commit as a draft pull request.</dd>
-          <dt>Hosted preview <span>Planned</span></dt>
-          <dd>A hosted version is on the roadmap. There’s no hosted service or sign-up yet.</dd>
+          <dt>Local app <span>Source only</span></dt>
+          <dd>Clone the repository to try the demo or the experimental Codex workflow. There’s no packaged release. The source ZIP is for reading the code.</dd>
+          <dt>Drafts from file edits <span>Planned</span></dt>
+          <dd>Review and acceptance happen locally. Follow the <a href="https://github.com/workngn/workngn-next/milestone/1">first milestone</a> for progress on draft pull requests.</dd>
+          <dt>Hosted access and pricing <span>Planned</span></dt>
+          <dd>There’s no hosted sign-up or published Workngn pricing. The local demo has no service fee. Optional Codex usage is subject to your own provider plan.</dd>
+        </dl>
+      </section>
+      <section id="changes" class="split">
+        <div>
+          <div class="label">Changelog</div>
+          <h2>In the source preview</h2>
+          <p>These changes are on the main branch. No numbered release has shipped.</p>
+          <a class="more" href="https://github.com/workngn/workngn-next/blob/main/docs/roadmap.md">View the roadmap <span aria-hidden="true">↗</span></a>
+        </div>
+        <dl>
+          <dt><a href="https://github.com/workngn/workngn-next/issues/28">Single-file review ↗</a></dt>
+          <dd>Preview one tracked file before sending it to Codex. Review the proposed change in an unlocked session.</dd>
+          <dt><a href="https://github.com/workngn/workngn-next/pull/27">Codex briefs ↗</a></dt>
+          <dd>Check the account, approve a single request and stop an active run. Usage already submitted can still count.</dd>
+          <dt><a href="https://github.com/workngn/workngn-next/pull/7">Local demo ↗</a></dt>
+          <dd>Create a ticket, generate a Markdown brief without a provider and accept the exact local commit.</dd>
         </dl>
       </section>
       <section id="docs" class="split">
@@ -106,11 +149,15 @@ go run . -repo "$PWD"</code></pre>
           </details>
           <details>
             <summary>How do I stop and resume?</summary>
-            <p>Press <kbd>Ctrl+C</kbd> in the terminal running the server. Run <code>go run . -repo "$PWD"</code> again from the same checkout and reload the page.</p>
+            <p>Press <kbd>Ctrl+C</kbd> in the terminal running the server. For the demo, run <code>go run . -repo "$PWD"</code> again from the same checkout and reload. For Codex edits, restart with the <a href="#codex">dedicated profile</a> and open the new private link.</p>
           </details>
           <details>
             <summary>Where does my work live?</summary>
             <p>Ticket history lives in your user configuration directory under <code>workngn-next</code>. Keep the generated Git branches. To back up a project, stop the server and save the checkout, its Git history and the matching <code>state.json</code> together.</p>
+          </details>
+          <details>
+            <summary>Does detecting a CLI sign me in?</summary>
+            <p>Detection only checks whether the executable is on your PATH. Codex needs a dedicated ChatGPT profile and an unlocked session. Claude Code detection is informational only.</p>
           </details>
           <details>
             <summary>Can I install a packaged release?</summary>

@@ -14,15 +14,17 @@ cd workngn-next
 go run . -repo "$PWD"
 ```
 
-Open [the local workspace](http://127.0.0.1:8787/). Choose **Use example**, create the ticket and run the local brief writer. Review the diff and accept the commit. Inspect the resulting branches with `git branch --list 'workngn/*'`.
+Paste `http://127.0.0.1:8787/` into your browser’s address bar. Choose **Use example**, create the ticket and run the local brief writer. Review the diff and accept the commit. Inspect the resulting branches with `git branch --list 'workngn/*'`.
 
-The demo adds a Markdown task brief to a new local branch based on the current commit. The brief includes your ticket text, so use sample data. Your active branch, staged changes and uncommitted files stay in place. Accepting records your decision without merging or pushing. The demo does not call a provider. To try a text-only request with a dedicated ChatGPT profile, read [Codex setup, costs and limitations](docs/codex.md). Claude Code detection checks installation only.
+The demo adds a Markdown task brief to a new local branch based on the current commit. The brief includes your ticket text, so use sample data. Your active branch, staged changes and uncommitted files stay in place. Accepting records your decision without merging or pushing. The demo does not call a provider.
+
+**Optional Codex review.** With a dedicated CLI profile, request a brief or a proposed edit to one tracked file. Review the full committed text before sending it to OpenAI. An approved run may use ChatGPT allowance or credits and incur charges. Read [Codex setup, costs and limitations](docs/codex.md) first. [Claude Code](docs/claude.md) detection checks installation only.
 
 Stop with Ctrl+C. Restart with the same checkout to reopen its ticket history. Workngn saves it outside the checkout in the user configuration directory under `workngn-next`. To choose another location, pass `-data` with a private folder outside the checkout.
 
 Keep the generated branches. Back up the checkout with its Git history and the matching `state.json` together while the server is stopped. Workngn checks saved reviews against their Git commits on startup. If a commit is missing, restore the matching Git history before reopening the project.
 
-Use a trusted computer and a regular, non-bare checkout with at least one commit. The server listens on IPv4 loopback and has no user login. Processes on your computer can access it.
+Use a trusted computer and a regular, non-bare checkout with at least one commit. The server listens on IPv4 loopback. Local processes can access the demo and brief tickets. Codex operations and file edit details require an unlocked owner session.
 
 ## First milestone
 
