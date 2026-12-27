@@ -2,21 +2,29 @@ import Foundation
 
 @main
 struct OriginTests {
-    static func main() throws {
+    @MainActor static func main() async throws {
         // Git → project → Git replaces the web view while its read can still be in flight.
         let firstView = NSObject(), nextView = NSObject()
         let firstID = ObjectIdentifier(firstView), nextID = ObjectIdentifier(nextView)
-        var activity = HandoffActivity()
-        precondition(activity.begin(firstID, action: "read"))
-        precondition(!activity.begin(firstID, action: "read"))
-        precondition(!activity.begin(nextID, action: "share"))
-        precondition(activity.begin(nextID, action: "read"))
-        activity.finish(firstID)
-        precondition(!activity.begin(nextID, action: "accept"))
-        activity.finish(nextID)
-        precondition(activity.begin(nextID, action: "accept"))
-        precondition(!activity.begin(firstID, action: "read"))
-        activity.finish(nextID)
+        let activity = HandoffActivity()
+        var order = [String]()
+        let first = activity.submit(firstID, action: "read") {
+            await Task.yield()
+            order.append("saved")
+        }
+        precondition(first != nil)
+        precondition(activity.submit(firstID, action: "read") {} == nil)
+        precondition(activity.submit(nextID, action: "share") {} == nil)
+        let next = activity.submit(nextID, action: "read") {
+            precondition(activity.submit(nextID, action: "accept") {} == nil)
+            order.append("reopened")
+        }
+        await next?.value
+        precondition(order == ["saved", "reopened"])
+        let accept = activity.submit(nextID, action: "accept") {}
+        precondition(accept != nil)
+        precondition(activity.submit(firstID, action: "read") {} == nil)
+        await accept?.value
 
         let base = "http://127.0.0.1:4321/"
         let launch = Origin(base)!
