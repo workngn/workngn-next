@@ -2,7 +2,7 @@
 
 **Installed** means the server found a `claude` executable on its search path. Workngn does not launch it, check the account, offer Claude sign-in or send tickets to Anthropic. Claude requests are rejected even when an owner has unlocked Codex. Workngn will never switch a rejected request to another provider.
 
-Use the [local demo](../README.md#try-a-local-review) for a task brief without a provider account. To work in Claude Code independently, use Anthropic’s own application. Do not copy credentials into Workngn or put them in a ticket.
+Use the [local demo](../README.md#try-a-local-review) for a task brief without a provider account. On a personal ticket, [manual handoff](manual-handoff.md) lets you review and copy a prompt, use Anthropic’s own application independently and paste an answer back for review. You control what leaves the workspace. A Claude agent assignment never connects an account or verifies a subscription. Workngn labels pasted answers as user supplied and unverified. Anyone with local workspace access can read saved prompts and answers. Keep credentials out of tickets and prompts.
 
 ## Why ticket runs are disabled
 

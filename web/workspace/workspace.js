@@ -5,6 +5,7 @@ import { desktopHandlers, hasDrafts } from "./desktop.js";
 import { personalSession } from "./task-request.js";
 import { setupTasks, taskPending } from "./tasks.js";
 import { setupChecklists } from "./checklists.js";
+import { setupHandoff } from "./handoff.js";
 import { renderAgents } from "./agents.js";
 import { conversation, details, dialogForm, sidebar, ticketResults, tickets, welcome } from "./screens.js";
 import { html, icon } from "./ui.js";
@@ -74,6 +75,7 @@ const context = {
 const messageSearch = setupMessageSearch(view, context);
 const filters = setupTriage(view, context, ticketResults);
 setupChecklists({ view, modal, context, request, error });
+setupHandoff({ view, modal, context, request, error, blocked: () => busy });
 const observeTask = setupTasks({ view, modal, context, request, exchange, error, render, blocked: () => busy });
 
 watchWorkspace({

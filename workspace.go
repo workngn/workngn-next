@@ -29,13 +29,14 @@ type workspaceStore struct {
 }
 
 type workspaceData struct {
-	TaskResults []taskResult   `json:"taskResults"`
-	Checklists  []checklist    `json:"checklists"`
-	Projects    []localProject `json:"projects"`
-	Channels    []channel      `json:"channels"`
-	Messages    []message      `json:"messages"`
-	Items       []workItem     `json:"items"`
-	Agents      []localAgent   `json:"agents"`
+	Handoffs    []personalAnswer `json:"handoffs,omitempty"`
+	TaskResults []taskResult     `json:"taskResults"`
+	Checklists  []checklist      `json:"checklists"`
+	Projects    []localProject   `json:"projects"`
+	Channels    []channel        `json:"channels"`
+	Messages    []message        `json:"messages"`
+	Items       []workItem       `json:"items"`
+	Agents      []localAgent     `json:"agents"`
 }
 
 type workspaceFile struct {
@@ -91,7 +92,7 @@ func (a *app) openWorkspace() error {
 	}
 	info, err := a.root.Lstat(ws.path)
 	if errors.Is(err, os.ErrNotExist) {
-		ws.data = workspaceData{[]taskResult{}, []checklist{}, []localProject{}, []channel{}, []message{}, []workItem{}, []localAgent{}}
+		ws.data = workspaceData{[]personalAnswer{}, []taskResult{}, []checklist{}, []localProject{}, []channel{}, []message{}, []workItem{}, []localAgent{}}
 		return nil
 	}
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Sys().(*syscall.Stat_t).Nlink != 1 {
@@ -115,7 +116,10 @@ func (a *app) openWorkspace() error {
 	if ws.data.TaskResults == nil {
 		ws.data.TaskResults = []taskResult{}
 	}
-	if a.repo != "" && len(ws.data.TaskResults) != 0 {
+	if ws.data.Handoffs == nil {
+		ws.data.Handoffs = []personalAnswer{}
+	}
+	if a.repo != "" && (len(ws.data.TaskResults) != 0 || len(ws.data.Handoffs) != 0) {
 		return errors.New("personal task results cannot be loaded in a checkout")
 	}
 	for i, result := range ws.data.TaskResults {
@@ -159,8 +163,9 @@ func (a *app) writeWorkspace(w http.ResponseWriter, r *http.Request, data worksp
 		WorkspaceID     string            `json:"workspaceID"`
 		ReviewAvailable bool              `json:"reviewAvailable"`
 		User            map[string]string `json:"user"`
+		Handoffs        []personalAnswer  `json:"handoffs"`
 		workspaceData
-	}{codex, a.workspaceID, a.repo != "", map[string]string{"id": "me", "name": "You"}, data})
+	}{codex, a.workspaceID, a.repo != "", map[string]string{"id": "me", "name": "You"}, data.Handoffs, data})
 }
 
 func validField(s string, n int, multiline bool) bool {
@@ -237,6 +242,9 @@ func (w workspaceData) validate() error {
 			}
 			linked[t.MessageID] = true
 		}
+	}
+	if err := w.validateHandoffs(messages); err != nil {
+		return err
 	}
 	if err := w.validateTasks(messages); err != nil {
 		return err
