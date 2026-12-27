@@ -18,7 +18,7 @@
       <a href="#workflow">Workflow</a>
       <a href="#agents">Agents</a>
       <a href="#review">Git review</a>
-      <a href="#status">Status</a>
+      <a href="#team">Team preview</a>
       <a href="#docs">Docs</a>
     </nav>
     <a class="github" href="https://github.com/workngn/workngn-next">GitHub <span aria-hidden="true">↗</span></a>
@@ -28,12 +28,12 @@
       <div class="intro">
         <a class="preview" href="#status">Open-source preview <span aria-hidden="true">→</span></a>
         <h1>The all-in-one workspace <span>for people and agents.</span></h1>
-        <p>Start a conversation, turn a message into a ticket and track it on your board. Work locally, even offline.</p>
+        <p>Start a conversation, turn a message into a ticket and track it on your board. Work offline in your browser or the Mac app.</p>
         <div class="buttons">
           <a class="primary" href="#quickstart"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 5 7 7-7 7m9-1h7"/></svg>Try it locally</a>
           <a href="https://github.com/workngn/workngn-next/archive/refs/heads/main.zip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Source ZIP</a>
         </div>
-        <small>No account, subscription or Git checkout required.</small>
+        <small>Build from source. No account or Git checkout required.</small>
       </div>
       <figure class="wrap">
         <picture>
@@ -48,7 +48,8 @@
         <div>
           <div class="label">Quickstart</div>
           <h2>Open your own workspace.</h2>
-          <p>Install Go 1.27 on macOS or Linux. Download the <a href="https://github.com/workngn/workngn-next/archive/refs/heads/main.zip">source ZIP</a>, unpack it and open a terminal in the folder containing <code>go.mod</code>.</p>
+          <p>Install Go 1.27 on macOS or Linux. Download the <a href="https://github.com/workngn/workngn-next/archive/refs/heads/main.zip">source ZIP</a>, unpack it and open a terminal in the folder containing <code>main.go</code> and <code>go.mod</code>.</p>
+          <p>Prefer a Mac window? Follow the <a href="https://github.com/workngn/workngn-next/blob/main/desktop/macos/README.md#build-locally">Mac build guide</a> on macOS 13 or later with the Xcode command line tools. The app and browser use the same personal data folder. Quit one before starting the other.</p>
         </div>
         <div>
           <div class="terminal">
@@ -56,7 +57,7 @@
             <pre tabindex="0" aria-label="Quickstart command"><code>go build -o workngn-next . &amp;&amp; ./workngn-next</code></pre>
           </div>
           <span role="status" class="sr"></span>
-          <p>Once the server starts, paste <code>http://127.0.0.1:8787/</code> into your browser’s address bar. If the port is busy, run <code>./workngn-next -listen 127.0.0.1:0</code> and use the printed address.</p>
+          <p>Keep the terminal open. Open the address it prints, usually <code>http://127.0.0.1:8787/</code>. If the port is busy, run <code>./workngn-next -listen 127.0.0.1:0</code> and use the printed address.</p>
           <p>Use a trusted computer and sample data. Other local processes can access the workspace. Its files are unencrypted.</p>
         </div>
       </section>
@@ -66,7 +67,7 @@
         <ol>
           <li>
             <h3>Start a project</h3>
-            <p>Give your project a name. In <strong>#general</strong>, write a note like “Interview the community gardeners.” Add questions in a thread.</p>
+            <p>Give your project a name. In <strong>#general</strong>, write a note like “Interview the community gardeners.” Reply in the thread with “When is the harvest?”</p>
           </li>
           <li>
             <h3>Give the task an owner</h3>
@@ -74,7 +75,7 @@
           </li>
           <li>
             <h3>Follow the work</h3>
-            <p>Select the project and switch between <strong>List</strong> and <strong>Board</strong>. Open a ticket to change its status or return to the original thread.</p>
+            <p>Select the project and switch between <strong>List</strong> and <strong>Board</strong>. Use <strong>Search project messages</strong> or press <kbd>⌘ K</kbd> on Mac or <kbd>Ctrl K</kbd> on Linux. Search for “harvest” to reopen the reply.</p>
           </li>
         </ol>
       </section>
@@ -83,13 +84,14 @@
           <div class="label">Agents and local tools</div>
           <h2>Choose what leaves your device.</h2>
           <p>The <a href="https://github.com/workngn/workngn-next#start-a-personal-workspace">local checklist</a> works offline in the browser and Mac app. On a ticket linked to a message, choose up to 40 messages from the thread. Workngn groups their lines into tasks and open questions without a model or charges.</p>
+          <p>Prefer your own tool? Choose <a href="https://github.com/workngn/workngn-next/blob/main/docs/manual-handoff.md">Prepare handoff</a> on an open ticket. Review the prompt, copy it and paste an answer back yourself. Workngn labels it unverified. Anyone with local workspace access can read saved prompts and answers.</p>
           <p>The Mac app starts offline. To try a Codex text task, save drafts and choose <strong>Agents → Set up Codex</strong>.</p>
           <a class="more" href="https://github.com/workngn/workngn-next/blob/main/docs/codex.md#run-a-personal-task">Try a personal Codex task <span aria-hidden="true">↗</span></a>
         </div>
         <ol>
           <li>
-            <h3>Connect on Mac or in a browser</h3>
-            <p>Follow the <a href="https://github.com/workngn/workngn-next/blob/main/docs/codex.md#connect-in-the-mac-app">Mac setup</a> or the <a href="https://github.com/workngn/workngn-next/blob/main/docs/codex.md#prepare-a-dedicated-profile">browser guide</a> to connect a dedicated ChatGPT profile. Only browser setup uses a private terminal link. Keep it secret.</p>
+            <h3>Optional Codex setup</h3>
+            <p>Follow the <a href="https://github.com/workngn/workngn-next/blob/main/docs/codex.md#connect-in-the-mac-app">Mac setup</a> or the <a href="https://github.com/workngn/workngn-next/blob/main/docs/codex.md#prepare-a-dedicated-profile">browser guide</a> to connect a dedicated ChatGPT profile. Browser setup uses a private terminal link. Keep it secret. The Mac connection has been tested with a simulated CLI.</p>
           </li>
           <li>
             <h3>Preview a single request</h3>
@@ -112,7 +114,7 @@
         <ol>
           <li>
             <h3>Choose a checkout</h3>
-            <p>Stop the personal workspace with <kbd>Ctrl+C</kbd>. From the Workngn source folder run <code>./workngn-next -repo "/absolute/path/to/checkout"</code> with your own path. Reload the local address.</p>
+            <p>Quit the Mac app or stop the browser server with <kbd>Ctrl+C</kbd>. From the Workngn source folder run <code>./workngn-next -repo "/absolute/path/to/checkout"</code> with your own path. Reload the local address.</p>
           </li>
           <li>
             <h3>Try a local review</h3>
@@ -123,6 +125,24 @@
             <p>Codex is off by default. With a dedicated CLI profile, preview a brief or a single-file edit. Approval sends the ticket and any selected file to OpenAI. Plan usage or charges may apply.</p>
           </li>
         </ol>
+      </section>
+      <section id="team">
+        <div class="label">Team preview · Staging only</div>
+        <h2>Two people, one conversation.</h2>
+        <div class="team-story">
+          <p>In a local test, an owner invited a member to <strong>Design studio</strong>. They turned a reply into a ticket and followed it back to the thread. When both edited a ticket, the second editor could compare their draft with the latest saved text.</p>
+          <div>
+            <p>Removing the member cleared their view. A new invitation let them return as a viewer. This separate test uses disposable accounts. There’s no hosted service or public signup.</p>
+            <a class="more" href="https://github.com/workngn/workngn-next/blob/main/hosted/BROWSER.md#try-two-people-locally">Run the two-browser test <span aria-hidden="true">↗</span></a>
+          </div>
+        </div>
+        <figure>
+          <div class="team-screens">
+            <img loading="lazy" src="images/team-desktop.png" width="1320" height="780" alt="The owner’s planning channel with a timeline question, a threaded reply and Make ticket controls.">
+            <img loading="lazy" src="images/team-mobile.png" width="390" height="780" alt="The member’s phone view of the same conversation, with a channel selector and an unsent draft.">
+          </div>
+          <figcaption>Sample data. <a href="images/team-desktop.png">Desktop view</a> · <a href="images/team-mobile.png">Phone view</a></figcaption>
+        </figure>
       </section>
       <section id="status" class="split">
         <div>
@@ -136,8 +156,10 @@
           <dd>Create channels, reply in threads and plan work on a board. Reopen the same workspace to pick up where you left off.</dd>
           <dt>Agent profiles <span>Opt-in runs</span></dt>
           <dd>Save roles and instructions locally. The Mac preview and browser support approved Codex text requests. Assigning a ticket never authorizes a run.</dd>
-          <dt>Shared and hosted workspaces <span>Planned</span></dt>
-          <dd>Team access, a packaged desktop release and optional hosting are on the roadmap. There’s no hosted sign-up or published pricing.</dd>
+          <dt>Team workspaces <span>Staging</span></dt>
+          <dd>The <a href="#team">two-browser walkthrough</a> uses a separate HTTPS server and PostgreSQL. Starting the personal app keeps your projects local.</dd>
+          <dt>Hosted service <span>Unavailable</span></dt>
+          <dd>Public accounts, hosted workspaces and pricing are still on the roadmap.</dd>
         </dl>
       </section>
       <section id="changes" class="split">
@@ -148,6 +170,12 @@
           <a class="more" href="https://github.com/workngn/workngn-next/blob/main/docs/roadmap.md">View the roadmap <span aria-hidden="true">↗</span></a>
         </div>
         <dl>
+          <dt><a href="https://github.com/workngn/workngn-next/blob/main/hosted/BROWSER.md">Two-person staging test ↗</a></dt>
+          <dd>Choose a workspace by name and role, create a shared ticket from a reply and review conflicting edits.</dd>
+          <dt><a href="https://github.com/workngn/workngn-next/blob/main/docs/manual-handoff.md">Manual handoff ↗</a></dt>
+          <dd>Copy a prompt, paste your own answer and keep earlier versions when you revise it.</dd>
+          <dt><a href="https://github.com/workngn/workngn-next#start-a-personal-workspace">Project search and Mac setup ↗</a></dt>
+          <dd>Find a posted message or reply across a personal project. Connect an optional Codex profile from the Mac app.</dd>
           <dt><a href="https://github.com/workngn/workngn-next/issues/49">Personal ticket results ↗</a></dt>
           <dd>Prepare a checklist offline or approve a Codex text task. Review a draft, request changes and share the accepted result with the original thread.</dd>
           <dt><a href="https://github.com/workngn/workngn-next/issues/13">Personal workspace ↗</a></dt>
@@ -167,7 +195,7 @@
         <div>
           <details>
             <summary>How do I stop and resume?</summary>
-            <p>Press <kbd>Ctrl+C</kbd> in the terminal. Run <code>./workngn-next</code> again in the Workngn source folder and reload your browser. With Git review, reuse the same checkout path.</p>
+            <p>On Mac, quit and reopen the app. For the browser, press <kbd>Ctrl+C</kbd> in the terminal. Run <code>./workngn-next</code> again in the Workngn source folder and reload your browser. With Git review, reuse the same checkout path.</p>
           </details>
           <details>
             <summary>Where does my work live?</summary>

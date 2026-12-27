@@ -2,7 +2,7 @@
 
 **The all-in-one workspace for people and agents.**
 
-We’re building an open-source desktop and web app where a conversation can become a task, a person or agent can take it on, and the result comes back to the thread. Start on your own computer. Shared workspaces and optional hosting are part of the [product roadmap](docs/roadmap.md).
+We’re building an open-source desktop and web app where a conversation can become a task, a person or agent can take it on, and the result comes back to the thread. Start on your own computer. The personal workspace runs offline after setup. A separate [two-person staging test](#shared-workspace-staging-test) exercises team access. There is no hosted service or signup.
 
 Workngn Next is a new implementation. The [original project](https://github.com/workngn/workngn) remains available separately.
 
@@ -10,7 +10,10 @@ Workngn Next is a new implementation. The [original project](https://github.com/
 
 ## Start a personal workspace
 
-On macOS or Linux, install Go 1.27 and open a terminal in a copy of the source. A source ZIP is enough. No Git checkout, account or subscription is required.
+On macOS or Linux, install Go 1.27. Unpack the [source ZIP](https://github.com/workngn/workngn-next/archive/refs/heads/main.zip) and open a terminal in the top-level folder containing `main.go` and `go.mod`. No Git checkout, account or subscription is required.
+
+- **Mac app.** On macOS 13 or later with the Xcode command line tools, follow the [Mac build guide](desktop/macos/README.md#build-locally). Open the app and start with the Book club example below.
+- **Browser.** Start the local server with these commands.
 
 ```sh
 go build -o workngn-next .
@@ -33,13 +36,13 @@ Assignment records who should handle the work. It never starts a provider or inc
 
 **Optional personal Codex tasks.** [Connect on Mac](docs/codex.md#connect-in-the-mac-app) or [start a browser owner session](docs/codex.md#prepare-a-dedicated-profile). Assign an open ticket to a Codex profile and review the exact disclosure before deciding whether to send it to OpenAI. No Git checkout is needed. Usage or charges may apply. A [Git review](#try-a-local-review) is a separate workflow.
 
-The [Mac desktop preview](desktop/macos/README.md) starts offline every time. For optional access, choose **Agents → Set up Codex**. Save drafts before switching modes. The app and browser server share the default personal data folder. Quit one before starting the other.
+The [Mac desktop preview](desktop/macos/README.md) starts offline every time. Its optional Codex setup has been tested with a simulated CLI. To connect, choose **Agents → Set up Codex**. Save drafts before switching modes. The app and browser server share the default personal data folder. Quit one before starting the other.
 
 ### Personal data and recovery
 
 Use a trusted single-user computer. Workngn listens on IPv4 loopback and checks the browser origin. Other local processes and users on the same machine can reach the workspace. There is no local sign-in. Files are stored as unencrypted JSON. Never put passwords or provider credentials in messages or agent instructions. Personal Codex results are saved locally with the workspace. Before sharing, the app shows their text only to the unlocked owner. Anyone with access to the data file can read it. After sharing, anyone with local workspace access can read the reply.
 
-Press Ctrl+C to stop. After the first change, the default data file is `personal.json` inside the following folder.
+Quit the Mac app or press Ctrl+C in the browser server’s terminal to stop. After the first change, the default data file is `personal.json` inside the following folder.
 
 - macOS uses `~/Library/Application Support/workngn-next/personal/`.
 - Linux uses `$XDG_CONFIG_HOME/workngn-next/personal/` or `~/.config/workngn-next/personal/` when that variable is unset.
@@ -47,6 +50,12 @@ Press Ctrl+C to stop. After the first change, the default data file is `personal
 Use `-data "/absolute/path/to/private-folder"` to choose a different folder. Keep it outside the application and any repository. Stop the app before copying the whole folder to a private backup. To test a restore, copy the backup into a fresh private folder, preserve owner-only file permissions and launch with `-data` pointing to the copy. Check the project, conversation, ticket link and agent assignment before replacing existing data. Never combine two workspace files. If the app detects an outside change, stop and inspect both copies before continuing.
 
 Back up the data **before** changing builds. Newer workspaces can contain checklist, manual handoff and Codex result history that older builds cannot open. To roll back, use the older build with a separate copy of its matching pre-update backup. Keep the newer data so you do not lose later work. Back up the data folder separately from the dedicated Codex profile.
+
+## Shared workspace staging test
+
+The [two-browser walkthrough](hosted/BROWSER.md#try-two-people-locally) runs separately from the personal app. It uses a temporary PostgreSQL database, local HTTPS and two test identities. The owner invites a member who opens the workspace in a second browser at phone width. They reply, make a ticket from the conversation, compare conflicting edits and verify that removing access clears the member’s view.
+
+The test uses synthetic data. It does not share your personal projects or provide a hosted account. Running the staging client outside the test requires an operator to configure [identity verification and storage](hosted/BROWSER.md#mount-the-client). See the [roadmap](docs/roadmap.md) for remaining team and hosting work.
 
 ## Try a local review
 
