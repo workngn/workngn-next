@@ -1,6 +1,6 @@
-# Hosted ticket storage
+# Hosted workspace storage
 
-This staging module exercises the [workspace policy](../internal/hosted/access.go) against PostgreSQL. It adds no network endpoint. The local app still builds with the root Go module alone.
+This staging module exercises the [workspace policy](../internal/hosted/access.go) against PostgreSQL. The [staging HTTPS adapter](HTTP.md) runs only in an explicitly configured server. The local app still builds with the root Go module alone.
 
 ## Run locally or in CI
 
@@ -19,7 +19,7 @@ Run these checks separately from the root module. Missing tools fail the test. N
 
 ## Database roles and migration
 
-The disposable cluster gives a non-superuser migration owner a new database. The owner applies [001](migrations/001_tickets.sql), [002](migrations/002_runtime.sql) and [003](migrations/003_invitations.sql) together. The second migration invalidates legacy sessions. The cluster administrator creates the following two separate group roles before migration. Both are non-login roles with no administrative powers.
+The disposable cluster gives a non-superuser migration owner a new database. The owner applies [001](migrations/001_tickets.sql), [002](migrations/002_runtime.sql), [003](migrations/003_invitations.sql), [004](migrations/004_channels.sql) and [005](migrations/005_invitation_preview.sql) together. The second migration invalidates legacy sessions. The cluster administrator creates the following two separate group roles before migration. Both are non-login roles with no administrative powers.
 
 - `workngn_identity` can issue a session after trusted verification. Its login has no ticket access.
 - `workngn_runtime` can read and create tickets and update their body, subject to PostgreSQL row policies. It can resolve the current session, check membership, create a workspace for that session and revoke the session. It cannot list sessions, change membership directly, alter a ticket's workspace or issue sessions.
@@ -29,7 +29,7 @@ Neither login may own the schema, inherit the other role or bypass row security.
 ## Staging request flow
 
 1. A trusted server calls `Issuer.SignIn` with evidence validated by its configured verifier. The verifier must check issuer, signature, audience, expiry and replay protection. Only the issuer and subject pair identifies a user. The test verifier recognizes invented identities only. No real verifier, browser callback or deployment is included.
-2. A future HTTPS handler sets the returned host-only, secure, HTTP-only, strict SameSite cookie. It returns the separate request value to same-origin code with caching disabled. Keep this value in memory. Never log either value or put them in URLs. The database stores a digest of the pair. Sessions last at most one hour.
+2. The HTTPS handler sets the returned host-only, secure, HTTP-only, strict SameSite cookie. It returns the separate request value to same-origin code with caching disabled. Keep this value in memory. Never log either value or put them in URLs. The database stores a digest of the pair. Sessions last at most one hour.
 3. Call `Gate.Resolve` on every same-origin HTTPS POST, including reads. Configure the exact trusted host and require the separate value in `X-Workngn-CSRF`. The resulting reference grants nothing on its own. Store methods bind it to one transaction, resolve current server records and hold row locks across the operation. The database enforces membership and ticket scope as well as the Go checks.
 4. `CreateWorkspace` creates a new workspace and its initial owner together. Only the display name comes from the client. Equal names produce separate tenants. Ticket keys always include the workspace. Concurrent edits serialize and the last committed text wins. Reconcile uncertain commits before retrying.
 5. On sign-out, call `Store.SignOut` to invalidate the server session before clearing both browser values. If a reload loses the in-memory request value, return to verified sign-in and replace the cookie and request value together. A cookie alone cannot resume access. The abandoned pair expires at its original deadline. There is no recovery from local storage or an unverified client claim.
@@ -40,7 +40,15 @@ Owners can invite an exact identity provider issuer and subject pair, including 
 
 Invitations grant viewer or member access. An owner can promote a member separately, change a role or remove access. Membership changes serialize per workspace. The database checks the owner again after waiting for the workspace and refuses to remove or demote the last owner. Removing or demoting an owner revokes pending invitations they issued. A removed member needs a fresh invitation to rejoin.
 
-This is a staging adapter. The caller needs a trusted way to identify recipients, deliver invitations privately and show the intended workspace and role before acceptance. The adapter sends no messages and exposes no public directory.
+The intended recipient can check the workspace name and offered role before joining. An expired, replaced, revoked or accepted invitation reveals neither field. The caller still needs a trusted way to identify recipients and deliver invitations privately. The adapter sends no messages and exposes no public directory.
+
+## Channels and replies
+
+Migration 004 adds workspace channels and one level of replies. Apply it once as the migration owner to a version 3 staging database, inside a transaction, before enabling [channel requests](HTTP.md#requests). The empty database fixture runs all four migrations together. To roll back, disable channel requests and use the earlier application with a separate pre-migration backup. Preserve the newer data for recovery.
+
+Every active workspace role can read the full channel history. Owners create channels. Members and owners can post or reply. There are no private channels or direct messages. The runtime role reads rows under membership policies. It has no direct write grant on either table. Restricted functions assign author IDs from the session and check membership before writes. Posts in one channel serialize through commit so a later page cannot skip an earlier pending post.
+
+From this directory run `go test -race -count=1 -run 'TestTeamChannel|TestChannelDatabasePolicy' .` with the disposable fixture prerequisites above. These tests cover two independent sign-ins, cross-workspace and cross-channel rejection, direct database permissions, a role change while writing, 20 simultaneous replies and pagination. They restore channels and messages to a fresh database without restoring sessions, invitations or memberships. Access stays closed until a fresh sign-in and independent membership reconciliation. A removed member stays locked out.
 
 ## Recovery rehearsal and limits
 
