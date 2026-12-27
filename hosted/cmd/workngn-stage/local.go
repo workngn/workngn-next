@@ -17,17 +17,20 @@ import (
 )
 
 const localIssuer = "operator.local.v1"
-const localVersion = "workngn-local-1-pg19-schema15"
+const localVersion = "workngn-local-1-pg19-schema16"
 
 var errUnsafe = errors.New("unsafe private directory or unexpected local storage")
 
-type localOptions struct{ mode, dir, accounts, archive, grants string }
+type localOptions struct{ mode, dir, accounts, archive, grants, closed string }
 
 func (o localOptions) valid() bool {
 	if o.mode == "" {
 		return o == (localOptions{})
 	}
 	if runtime.GOOS != "darwin" || o.dir == "" || o.dir == o.archive {
+		return false
+	}
+	if (o.mode == "restore") != (o.closed != "") {
 		return false
 	}
 	switch o.mode {
@@ -238,9 +241,11 @@ func runLocal(ctx context.Context, bin string, o localOptions) (err error) {
 		case "backup":
 			return backup(setup, tx, o.archive)
 		case "restore":
-			return restore(setup, tx, o.archive, o.grants)
+			return restore(setup, tx, o.archive, o.grants, o.closed)
 		case "open":
-			rows, err := tx.Query(setup, "SELECT alias,subject::text FROM operator.accounts WHERE enabled")
+			rows, err := tx.Query(setup, `SELECT alias,subject::text FROM operator.accounts a WHERE enabled
+ AND NOT EXISTS(SELECT FROM hosted.identities i JOIN hosted.users u ON i.user_id=u.id
+ WHERE i.issuer=$1 AND i.subject=a.subject::text AND u.closed_at IS NOT NULL)`, localIssuer)
 			if err != nil {
 				return err
 			}
@@ -315,10 +320,18 @@ func (c *cluster) inspect(ctx context.Context) (string, error) {
 
 func validateSchema(ctx context.Context, tx pgx.Tx) error {
 	var ok bool
-	err := tx.QueryRow(ctx, `SELECT (SELECT array_agg(version ORDER BY version) FROM hosted.schema_version)=ARRAY(SELECT generate_series(1,15))
+	err := tx.QueryRow(ctx, `SELECT (SELECT array_agg(version ORDER BY version) FROM hosted.schema_version)=ARRAY(SELECT generate_series(1,16))
+ AND NOT EXISTS (SELECT FROM hosted.users u WHERE u.closed_at IS NOT NULL AND (
+     EXISTS (SELECT FROM hosted.memberships m WHERE m.user_id=u.id AND m.active)
+     OR EXISTS (SELECT FROM hosted.sessions s WHERE s.user_id=u.id AND s.active)))
+ AND (SELECT count(*) FROM pg_trigger WHERE tgenabled='O' AND
+     (tgrelid,tgname) IN (('hosted.sessions'::regclass,'require_open_session'),
+                          ('hosted.memberships'::regclass,'require_open_member')))=2
  AND NOT EXISTS(SELECT FROM pg_roles WHERE rolname IN ('app','auth') AND (
    has_schema_privilege(oid,'operator','USAGE') OR has_table_privilege(oid,'hosted.sessions','SELECT,INSERT,UPDATE,DELETE')
    OR has_table_privilege(oid,'hosted.identities','SELECT,INSERT,UPDATE,DELETE')
+   OR has_function_privilege(oid,'hosted.prepare_closure()','EXECUTE')<>(rolname='app')
+   OR has_function_privilege(oid,'hosted.close_account(uuid)','EXECUTE')<>(rolname='app')
    OR has_function_privilege(oid,'hosted.issue(text,text,text)','EXECUTE')<>(rolname='auth')
    OR has_table_privilege(oid,'hosted.tickets','SELECT')<>(rolname='app')))
  AND NOT EXISTS(SELECT FROM pg_roles r WHERE r.rolname IN ('app','auth') AND (
@@ -333,7 +346,10 @@ func validateSchema(ctx context.Context, tx pgx.Tx) error {
 
 func changeAccess(ctx context.Context, tx pgx.Tx, name string, enable bool) error {
 	var sub string
-	if err := tx.QueryRow(ctx, "UPDATE operator.accounts SET enabled=$2 WHERE alias=$1 AND enabled<>$2 RETURNING subject::text", name, enable).Scan(&sub); err != nil {
+	if err := tx.QueryRow(ctx, `UPDATE operator.accounts a SET enabled=$2 WHERE alias=$1 AND enabled<>$2
+ AND (NOT $2 OR NOT EXISTS(SELECT FROM hosted.identities i JOIN hosted.users u ON i.user_id=u.id
+ WHERE i.issuer=$3 AND i.subject=a.subject::text AND u.closed_at IS NOT NULL))
+ RETURNING subject::text`, name, enable, localIssuer).Scan(&sub); err != nil {
 		return err
 	}
 	if enable {

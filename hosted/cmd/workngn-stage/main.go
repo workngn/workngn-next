@@ -162,6 +162,7 @@ func main() {
 	flag.StringVar(&opt.dir, "dir", "", "private absolute local cluster folder")
 	flag.StringVar(&opt.accounts, "accounts", "", "comma-separated synthetic aliases (init), or one alias (enable or disable)")
 	flag.StringVar(&opt.archive, "archive", "", "private absolute backup folder (new for backup)")
+	flag.StringVar(&opt.closed, "closed", "", "independently verified closed aliases for restore, comma-separated or - for none")
 	flag.StringVar(&opt.grants, "grants", "", "independently verified workspace:alias:role entries, comma-separated for restore")
 	flag.Parse()
 	if *bin == "" || flag.NArg() != 0 || !opt.valid() {

@@ -57,7 +57,7 @@ psql -X -h "$socket" -U migrator -d staging -c \
   'SELECT current_database(), current_user, system_identifier FROM pg_control_system()'
 ```
 
-For a new database only, inspect migrations 001–015 and run them in
+For a new database only, inspect migrations 001–016 and run them in
 order as one transaction. If your installation already applied them,
 skip this step. Stop on any error.
 
@@ -66,7 +66,7 @@ set --
 for migration in migrations/0[01][0-9]_*.sql; do
   set -- "$@" -f "$migration"
 done
-test "$#" = 30 && psql -X -h "$socket" -U migrator -d staging \
+test "$#" = 32 && psql -X -h "$socket" -U migrator -d staging \
   -v ON_ERROR_STOP=1 --single-transaction "$@"
 ```
 
@@ -83,12 +83,22 @@ psql -X -h "$socket" -U migrator -d staging -v ON_ERROR_STOP=1 \
   -c 'SELECT array_agg(version ORDER BY version) FROM hosted.schema_version'
 ```
 
-Require exactly 1 through 15. Install the guard once, without any prior
+Require exactly 1 through 16. Install the guard once, without any prior
 approval record. The server cannot open until the operator approves.
 
 ```sh
 psql -X -h "$socket" -U migrator -d staging -v ON_ERROR_STOP=1 -f service/guard.sql
 ```
+
+For an existing schema 15 service, stop it and disable approval before
+the upgrade. Take a verified backup. As migration owner, apply only
+`migrations/016_account_closure.sql` in a transaction and install the
+`ready_v16` function and its REVOKE and GRANT statements from the guard
+in that transaction. Keep the existing guard schema and approval table.
+The previous guard function refuses schema 16 and this build requires
+the new function. Verify both triggers are enabled and repeat the role,
+cluster and recovery checks before approving startup. Never roll back
+to an earlier snapshot without reconciling subsequent account closures.
 
 ## Configure the service
 
@@ -180,7 +190,12 @@ approval. Keep the service stopped throughout recovery.
 
 1. Restore the hosted schema and data into an empty database with fresh
    restricted roles. Do not reapply migrations over a restored schema.
-2. Verify schema versions, issuer and identity mappings. Reconcile
+2. Verify schema versions, issuer and identity mappings. Keep every
+   closed identity and its closure timestamp. Before sign-in is possible,
+   reconcile any later closures from independent operator records, including
+   identities first seen after the backup. Preserve the exact issuer and
+   subject binding and keep the user closed even without any memberships.
+   If closure records are incomplete, keep approval disabled. Reconcile
    current access from independent operator records for every workspace.
    Confirm an active owner in each. Keep removed accounts excluded and
    use fresh membership periods to keep historical direct messages sealed.

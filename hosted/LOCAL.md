@@ -38,7 +38,11 @@ Pick 1–32 distinct aliases during init. Start each with a lowercase ASCII
 letter, followed by at most 23 lowercase letters, digits or hyphens.
 Each alias has an immutable, random identity in this database. The roster
 is fixed. Keep an independent record of the intended aliases, workspace
-IDs, roles and removals outside the backup. Never reassign an alias.
+IDs, roles, removals and account closures outside the backup. Never
+reassign an alias. [Account closure](HTTP.md#close-your-team-account)
+permanently blocks that identity, including after restart. The operator
+cannot use `enable` to reopen it. The separate disposable exercise
+discards its whole database when stopped.
 
 ## Start or resume
 
@@ -94,17 +98,23 @@ Keep each backup in a new private folder. It contains unencrypted content,
 including old direct conversations and stable identity mappings. It
 excludes sessions, memberships, invitations, pending requests and which
 aliases can sign in. Checksums detect accidental changes. They cannot
-authenticate an archive. Restore only a trusted backup from this build
-and matching PostgreSQL version. Never restore a live folder or a copy of
+authenticate an archive. Restore only a trusted logical backup from schema 16
+or 15 on PostgreSQL 19. Use the old binary to back up an older schema
+15 directory before restoring into a fresh directory with this binary. Never restore a live folder or a copy of
 the cluster files.
 
 Independently verify the current roster for **every** workspace. For
 example, after checking that Alice is still the owner and Bob no longer
-has access, replace `WORKSPACE_ID` with the recorded ID.
+has access, replace `WORKSPACE_ID` with the recorded ID. This example
+assumes Bob permanently closed his account. Supply all independently
+verified closed aliases in `-closed`, separated by commas. Use `-closed -`
+only after verifying there are no additional closures. Existing closure
+records in the archive always apply. If closure records or identity
+bindings are uncertain, stop recovery.
 
 ```sh
 "$home/stage" -pg-bin "$pg" -local restore -dir "$home/rehearsal" \
-  -archive "$home/copy-01" -grants "WORKSPACE_ID:alice:owner"
+  -archive "$home/copy-01" -closed bob -grants "WORKSPACE_ID:alice:owner"
 "$home/stage" -pg-bin "$pg" -local open -dir "$home/rehearsal"
 ```
 

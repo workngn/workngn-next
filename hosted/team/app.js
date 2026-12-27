@@ -244,6 +244,52 @@ function showChoices(container, entries) {
   if (focused) options.find(item => item.value === focused)?.focus();
 }
 
+async function reviewClosure() {
+  const review = await post("account/review");
+  const panel = screen("Close account", node("h2", "Permanently close your team account"),
+    node("p", "You’ll leave all your workspaces (" + review.memberships +
+      ") on this server. All your sessions will end. You can’t sign back in with this identity."),
+    node("h3", "What stays"),
+    node("p", "Shared messages, tickets, assignments and history remain. Direct conversations become inaccessible, but their records remain. The server keeps your identity reference to prevent reopening. Records and backups have no automatic deletion deadline."),
+    node("p", "Your sign-in provider and personal workspace are unaffected. To download your channel contributions first, open People in each workspace."),
+    button("Cancel", choose));
+  panel.id = "closure";
+  if (review.blocking.length) {
+    panel.append(node("h3", "You’re the only owner"),
+      node("p", "Ask your operator to arrange another active owner for each workspace below. Then review closure again."));
+    for (const entry of review.blocking) panel.append(node("strong", entry.name), node("small", entry.id));
+    return;
+  }
+
+  const label = field("phrase", "Type CLOSE to confirm");
+  const input = label.querySelector("input");
+  const close = button("Permanently close account", async () => {
+    if (input.value !== "CLOSE" || !panel.isConnected) return;
+    const stamp = generation;
+    screen("Close account", node("p", "Checking account status…"));
+    try {
+      await post("account/close", { confirmation:review.confirmation, phrase:input.value });
+    } catch (error) {
+      if (stamp !== generation) return;
+      if (error === 403 || error === 409) {
+        await choose();
+        notice("Confirmation expired or access changed. Review account closure again.", true);
+      } else {
+        signedOut();
+        notice("Could not confirm closure. Check your session before trying again.", true);
+      }
+      return;
+    }
+    changes.postMessage(null);
+    signedOut();
+    notice("Team account closed. Shared work remains available to your team.");
+  }, "danger");
+  close.disabled = true;
+  input.oninput = () => { close.disabled = input.value !== "CLOSE"; };
+  panel.append(node("small", "Confirmation expires at " + new Date(review.expiresAt).toLocaleTimeString() + "."),
+    label, close);
+}
+
 async function choose() {
   clear();
   $("logout").hidden = false;
@@ -251,6 +297,8 @@ async function choose() {
   choices.id = "choices";
   choices.append(node("p", "Loading memberships…"));
   const reference = () => field("workspaceID", "Workspace ID");
+  const close = button("Review account closure", reviewClosure, "danger");
+  close.disabled = true;
   screen("Workspaces", node("h2", "Open a shared workspace"), choices,
     form([node("h3", "Have an invitation?"), reference(), field("inviteID", "Invitation ID")],
       "Review invitation", async data => {
@@ -276,8 +324,10 @@ async function choose() {
       "Create workspace", async data => {
         const result = await post("workspaces/create", data);
         await enterSpace(result.workspaceID);
-      }));
+      }),
+    close);
   showChoices(choices, await directory());
+  close.disabled = false;
 }
 
 async function list(kind, workspaceID, channelID, after = "", endpoint = "list") {
@@ -1626,11 +1676,12 @@ $("logout").onclick = () => action(async () => {
 let updating = false;
 async function sync() {
   const choices = $("choices");
-  if (busy || updating || (!space && !choices) || document.hidden) return;
+  if (busy || updating || (!space && !choices && !$("closure")) || document.hidden) return;
   updating = true;
   const stamp = generation;
   try {
     if (finder && !direct) await access(stamp);
+    else if ($("closure")) await directory();
     else if (choices) showChoices(choices, await directory());
     else await refresh();
   } catch {

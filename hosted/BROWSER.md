@@ -117,3 +117,17 @@ Choose **Channels** on narrow screens to switch channels. The workspace name at 
 A second walkthrough uses three independent browser sessions and two workspaces in a fresh cluster. Two members open the same conversation at once, exchange a private message and keep separate channel and direct drafts. The owner outside that conversation cannot list or read it. The checks cover duplicate names, keyboard navigation, long names, switching conversations at phone widths, 320- and 390-pixel layouts, scrolling through history, reload, an interrupted permission check, removal between read and display, and rejoining as a viewer and later a member. To run only this walkthrough, use the same command with the test pattern `'^TestTeamBrowserWalkthrough$/Direct'`.
 
 The Search walkthrough uses two accounts, two workspaces and a separate direct conversation. It checks literal matches, exact reply focus, draft retention, cancellation, continuation limits and access removed both during and after a scan. Use the test pattern `'^TestTeamBrowserWalkthrough$/Search'` to run it alone.
+
+## Close a team account
+
+Export your channel contributions from **People** in each workspace
+first. From **Workspaces**, select **Review account closure**. The
+review lists any workspace where you are the last active owner. Ask
+your operator to arrange another active owner before continuing.
+This client cannot promote an owner. You can cancel the review.
+
+To permanently close this account across the server, type `CLOSE` and
+activate **Permanently close account** before the review expires.
+This ends all sessions and prevents signing back in with the same
+identity. Shared work stays available to the team. Read the
+[retention details](HTTP.md#close-your-team-account) before confirming.

@@ -1,4 +1,4 @@
--- Install once as the migration owner after migrations 001 through 015.
+-- Install once as the migration owner after migrations 001 through 016.
 -- Keep this schema out of backups. Installation never grants activation.
 BEGIN;
 CREATE SCHEMA workngn_service;
@@ -19,7 +19,7 @@ CREATE TABLE workngn_service.approval (
 
 -- Neither service login may read the approval table, grants or session
 -- history directly. Only report whether this exact binding is usable.
-CREATE FUNCTION workngn_service.ready(expected_host text, expected_issuer text,
+CREATE FUNCTION workngn_service.ready_v16(expected_host text, expected_issuer text,
     expected_client text, runtime_name name, identity_name name)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp AS $$
@@ -36,7 +36,13 @@ SET search_path = pg_catalog, pg_temp AS $$
                 AND a.host=expected_host AND a.issuer=expected_issuer AND a.client_id=expected_client
                 AND a.runtime_login=runtime_name AND a.identity_login=identity_name)
         AND (SELECT array_agg(version ORDER BY version) FROM hosted.schema_version)
-            = ARRAY(SELECT generate_series(1,15))
+            = ARRAY(SELECT generate_series(1,16))
+        AND NOT EXISTS (SELECT FROM hosted.users u WHERE u.closed_at IS NOT NULL AND (
+            EXISTS (SELECT FROM hosted.memberships m WHERE m.user_id=u.id AND m.active)
+            OR EXISTS (SELECT FROM hosted.sessions s WHERE s.user_id=u.id AND s.active)))
+        AND (SELECT count(*) FROM pg_trigger WHERE tgenabled='O' AND
+            (tgrelid,tgname) IN (('hosted.sessions'::regclass,'require_open_session'),
+                                 ('hosted.memberships'::regclass,'require_open_member')))=2
         AND NOT EXISTS (SELECT FROM hosted.workspaces w WHERE NOT EXISTS (
             SELECT FROM hosted.memberships m WHERE m.workspace_id=w.id AND m.active AND m.role='owner'))
         AND NOT EXISTS (SELECT FROM hosted.identities WHERE issuer<>expected_issuer)
@@ -60,6 +66,8 @@ SET search_path = pg_catalog, pg_temp AS $$
                 OR NOT has_schema_privilege(r.oid,'hosted','USAGE')
                 OR has_function_privilege(r.oid,'hosted.issue(text,text,text)','EXECUTE')<>(r.rolname=identity_name)
                 OR has_function_privilege(r.oid,'hosted.resolve_session()','EXECUTE')<>(r.rolname=runtime_name)
+                OR has_function_privilege(r.oid,'hosted.prepare_closure()','EXECUTE')<>(r.rolname=runtime_name)
+                OR has_function_privilege(r.oid,'hosted.close_account(uuid)','EXECUTE')<>(r.rolname=runtime_name)
                 OR has_function_privilege(r.oid,'hosted.lock_owner(text)','EXECUTE')))
         AND (SELECT count(*) FROM pg_class WHERE relnamespace='hosted'::regnamespace AND relkind='r')=16
         AND NOT EXISTS (
@@ -81,7 +89,7 @@ SET search_path = pg_catalog, pg_temp AS $$
                 OR has_column_privilege(runtime_name,a.attrelid,a.attnum,'INSERT')<>
                     (a.attname IN ('workspace_id','id','body','channel_id','message_id'))))
 $$;
-REVOKE ALL ON FUNCTION workngn_service.ready(text,text,text,name,name) FROM PUBLIC;
+REVOKE ALL ON FUNCTION workngn_service.ready_v16(text,text,text,name,name) FROM PUBLIC;
 GRANT USAGE ON SCHEMA workngn_service TO workngn_runtime,workngn_identity;
-GRANT EXECUTE ON FUNCTION workngn_service.ready(text,text,text,name,name) TO workngn_runtime,workngn_identity;
+GRANT EXECUTE ON FUNCTION workngn_service.ready_v16(text,text,text,name,name) TO workngn_runtime,workngn_identity;
 COMMIT;

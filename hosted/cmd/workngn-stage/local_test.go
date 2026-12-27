@@ -158,7 +158,7 @@ func TestLocalStorageGates(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := filepath.Join(root, "restore")
-	if err = run(bin, "-pg-bin", pg, "-local", "restore", "-dir", target, "-archive", copyDir, "-grants", "none"); err == nil {
+	if err = run(bin, "-pg-bin", pg, "-local", "restore", "-dir", target, "-archive", copyDir, "-closed", "-", "-grants", "none"); err == nil {
 		t.Fatal("corrupt archive accepted")
 	}
 	if _, e := os.Stat(target); !os.IsNotExist(e) {
@@ -190,8 +190,8 @@ func TestLocalStorageGates(t *testing.T) {
 	stage(true, "open")
 	modify("DO $$ BEGIN IF EXISTS (SELECT FROM hosted.sessions WHERE active) THEN RAISE EXCEPTION 'active'; END IF; END $$; GRANT workngn_identity TO app")
 	stage(false, "open")
-	modify("REVOKE workngn_identity FROM app; INSERT INTO hosted.schema_version VALUES(16)")
+	modify("REVOKE workngn_identity FROM app; INSERT INTO hosted.schema_version VALUES(17)")
 	stage(false, "open")
-	modify("DELETE FROM hosted.schema_version WHERE version=16")
+	modify("DELETE FROM hosted.schema_version WHERE version=17")
 	stage(true, "open")
 }
