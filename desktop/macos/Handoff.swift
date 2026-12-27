@@ -64,21 +64,25 @@ struct HandoffRequest {
     }
 }
 
-// A replacement Git page may read while the discarded page finishes reading.
-// Writes and native dialogs remain exclusive across page changes.
-struct HandoffActivity {
+// The Git helper has a single worker. A replacement page may queue a read
+// behind the discarded page's read, but never queue a write or a dialog.
+@MainActor
+final class HandoffActivity {
     private var view: ObjectIdentifier?
     private var reading = false
+    private var current: Task<Void, Never>?
 
-    mutating func begin(_ id: ObjectIdentifier, action: String) -> Bool {
-        guard view == nil || (reading && action == "read" && view != id) else { return false }
+    func submit(_ id: ObjectIdentifier, action: String, run: @escaping @MainActor () async -> Void) -> Task<Void, Never>? {
+        guard current == nil || (reading && action == "read" && view != id) else { return nil }
+        let previous = current
         view = id
         reading = action == "read"
-        return true
-    }
-
-    mutating func finish(_ id: ObjectIdentifier) {
-        if view == id { view = nil }
+        current = Task {
+            await previous?.value
+            await run()
+            if view == id { current = nil }
+        }
+        return current
     }
 }
 
@@ -94,7 +98,7 @@ final class HandoffBridge: NSObject, WKScriptMessageHandlerWithReply {
     private var selected: (ticket: String, path: String)?
     private var latest: [String: String] = [:]
     private var review: LinkedDecision?
-    private var activity = HandoffActivity()
+    private let activity = HandoffActivity()
     var origin: Origin?
     private enum Failure: Error { case unavailable }
 
@@ -132,14 +136,15 @@ final class HandoffBridge: NSObject, WKScriptMessageHandlerWithReply {
               let web = message.webView, web === window.contentView, origin.permits(web.url),
               message.name == "workngnHandoff", message.frameInfo.isMainFrame,
               source.protocol == "http", source.host == "127.0.0.1", source.port == origin.url.port,
-              let request = HandoffRequest(message.body),
-              activity.begin(ObjectIdentifier(web), action: request.action) else {
+              let request = HandoffRequest(message.body) else {
             replyHandler(nil, "Open the ticket in the Git review window.")
             return
         }
-        Task {
-            defer { activity.finish(ObjectIdentifier(web)) }
+        let operation = activity.submit(ObjectIdentifier(web), action: request.action) { [self] in
             do {
+                guard self.origin != nil, web === window.contentView, origin.permits(web.url) else {
+                    throw Failure.unavailable
+                }
                 let result = try await perform(request, window, origin, web)
                 guard self.origin != nil, web === window.contentView, origin.permits(web.url) else {
                     throw Failure.unavailable
@@ -149,6 +154,7 @@ final class HandoffBridge: NSObject, WKScriptMessageHandlerWithReply {
                 replyHandler(nil, "Couldn’t verify the handoff. Reopen the ticket before trying again.")
             }
         }
+        if operation == nil { replyHandler(nil, "Finish the current handoff first.") }
     }
 
     private func perform(_ request: HandoffRequest, _ window: NSWindow, _ origin: Origin,
