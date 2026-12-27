@@ -96,6 +96,20 @@ func TestIndependentClusterRecovery(t *testing.T) {
 		checkOutcome(t, err, nil)
 		ticket, err = store.TicketFromMessage(ctx, reader, space, channel.ID, reply.ID, "Book a room")
 		checkOutcome(t, err, nil)
+		choices, err := store.Choices(ctx, writer, space, "", 10)
+		checkOutcome(t, err, nil)
+		for _, choice := range choices {
+			if choice.Self {
+				ticket.AssigneeID = choice.ID
+			}
+		}
+		if ticket.AssigneeID == "" {
+			t.Fatal("missing writer choice")
+		}
+		ticket.Priority = "urgent"
+		triaged, err := store.Triage(ctx, reader, hosted.Target{WorkspaceID: space, TicketID: ticket.ID}, Triage{Status: ticket.Status, Priority: ticket.Priority, AssigneeID: ticket.AssigneeID}, ticket.Version)
+		checkOutcome(t, err, nil)
+		ticket.Version = triaged.Version
 		pending, err = store.Invite(ctx, owner, space, Subject{"other.provider", "first"}, hosted.Member)
 		checkOutcome(t, err, nil)
 		_, err = store.PreviewInvite(ctx, invitee, space, pending)
@@ -150,6 +164,10 @@ func TestIndependentClusterRecovery(t *testing.T) {
 			t.Fatal("unexpected workspace discovery", err)
 		}
 		_, err = store.Messages(ctx, session, space, channel.ID, "", 10)
+		checkOutcome(t, err, hosted.ErrDenied)
+		_, err = store.Activity(ctx, session, target, 0, 10)
+		checkOutcome(t, err, hosted.ErrDenied)
+		_, err = store.Choices(ctx, session, space, "", 10)
 		checkOutcome(t, err, hosted.ErrDenied)
 		_, err = store.TicketSource(ctx, session, target)
 		checkOutcome(t, err, hosted.ErrDenied)
@@ -209,6 +227,14 @@ func TestIndependentClusterRecovery(t *testing.T) {
 		tickets, err := store.Tickets(ctx, session, space, "", 10)
 		if err != nil || !slices.Equal(tickets, []Ticket{ticket}) {
 			t.Fatal("ticket mismatch", err)
+		}
+		page, err := store.Activity(ctx, session, target, 0, 10)
+		if err != nil || len(page.Events) != 2 || page.AssigneeID != ticket.AssigneeID || page.Version != ticket.Version || page.Priority != "urgent" {
+			t.Fatal("lost assignment history", err)
+		}
+		choices, err := store.Choices(ctx, session, space, "", 10)
+		if err != nil || len(choices) != 1 || choices[0].Role != hosted.Owner || choices[0].ID == ticket.AssigneeID {
+			t.Fatal("recovery restored inactive assignee access", err)
 		}
 		source, err := store.TicketSource(ctx, session, target)
 		if err != nil || source != (Source{Channel: channel, Message: reply, Root: root}) {
