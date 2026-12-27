@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/workngn/workngn-next/internal/hosted"
 )
@@ -40,10 +41,22 @@ var versionMigration string
 //go:embed migrations/009_workspace_usage.sql
 var usageMigration string
 
+//go:embed migrations/010_ticket_activity.sql
+var activityMigration string
+
+//go:embed migrations/011_member_names.sql
+var nameMigration string
+
+//go:embed migrations/012_contributions.sql
+var contributionMigration string
+
+//go:embed migrations/013_invite_requests.sql
+var inviteRequestMigration string
+
 // Migrate initializes an empty staging database once. Never run at request time.
 func Migrate(ctx context.Context, db *pgxpool.Pool) error {
 	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
-		for _, sql := range []string{firstMigration, runtimeMigration, invitationMigration, channelMigration, invitationPreviewMigration, sourceMigration, directoryMigration, versionMigration, usageMigration} {
+		for _, sql := range []string{firstMigration, runtimeMigration, invitationMigration, channelMigration, invitationPreviewMigration, sourceMigration, directoryMigration, versionMigration, usageMigration, activityMigration, nameMigration, contributionMigration, inviteRequestMigration} {
 			if _, err := tx.Exec(ctx, sql); err != nil {
 				return err
 			}
@@ -59,24 +72,25 @@ type Store struct{ DB *pgxpool.Pool }
 var ErrTicketConflict = errors.New("ticket changed")
 
 type Revision struct {
+	Triage
 	Body    string `json:"body"`
 	Version string `json:"version"`
 }
 
 func (s Store) Read(ctx context.Context, session Session, t hosted.Target) (Revision, error) {
-	return s.request(ctx, session, hosted.ReadTicket, t, "", "")
+	return s.request(ctx, session, hosted.ReadTicket, t, "", "", nil)
 }
 
 func (s Store) Create(ctx context.Context, session Session, t hosted.Target, body string) error {
-	_, err := s.request(ctx, session, hosted.CreateTicket, t, body, "")
+	_, err := s.request(ctx, session, hosted.CreateTicket, t, body, "", nil)
 	return err
 }
 
 func (s Store) Edit(ctx context.Context, session Session, t hosted.Target, body, version string) (Revision, error) {
-	return s.request(ctx, session, hosted.EditTicket, t, body, version)
+	return s.request(ctx, session, hosted.EditTicket, t, body, version, nil)
 }
 
-func (s Store) request(ctx context.Context, session Session, op hosted.Operation, t hosted.Target, body, version string) (Revision, error) {
+func (s Store) request(ctx context.Context, session Session, op hosted.Operation, t hosted.Target, body, version string, triage *Triage) (Revision, error) {
 	if s.DB == nil {
 		return Revision{}, hosted.ErrUnavailable
 	}
@@ -116,9 +130,21 @@ func (s Store) request(ctx context.Context, session Session, op hosted.Operation
 		if req.current.Version != version {
 			return Revision{}, ErrTicketConflict
 		}
-		err = tx.QueryRow(ctx, `UPDATE hosted.tickets SET body=$3
- WHERE workspace_id=$1 AND id=$2 AND version=$4::uuid RETURNING body,version::text`,
-			t.WorkspaceID, t.TicketID, body, version).Scan(&result.Body, &result.Version)
+		var row pgx.Row
+		if triage == nil {
+			row = tx.QueryRow(ctx, `UPDATE hosted.tickets SET body=$3
+ WHERE workspace_id=$1 AND id=$2 AND version=$4::uuid RETURNING `+revisionFields,
+				t.WorkspaceID, t.TicketID, body, version)
+		} else {
+			row = tx.QueryRow(ctx, `UPDATE hosted.tickets SET status=$3,priority=$4,assignee_id=nullif($5,'')::uuid
+ WHERE workspace_id=$1 AND id=$2 AND version=$6::uuid RETURNING `+revisionFields,
+				t.WorkspaceID, t.TicketID, triage.Status, triage.Priority, triage.AssigneeID, version)
+		}
+		err = row.Scan(&result.Body, &result.Version, &result.Status, &result.Priority, &result.AssigneeID)
+		var dbErr *pgconn.PgError
+		if errors.As(err, &dbErr) && dbErr.Code == "P1001" {
+			return Revision{}, hosted.ErrDenied
+		}
 	default:
 		return Revision{}, hosted.ErrDenied
 	}
@@ -161,13 +187,15 @@ func (r *request) Membership(ctx context.Context, workspace, user string) (hoste
 	return m, lookupError(err)
 }
 
+const revisionFields = `body,version::text,status,priority,coalesce(assignee_id::text,'')`
+
 func (r *request) Ticket(ctx context.Context, workspace, id string) (hosted.Target, error) {
-	query := `SELECT workspace_id,id,body,version::text FROM hosted.tickets WHERE workspace_id=$1 AND id=$2`
+	query := `SELECT workspace_id,id,` + revisionFields + ` FROM hosted.tickets WHERE workspace_id=$1 AND id=$2`
 	if r.writing {
 		query += " FOR UPDATE"
 	}
 	var t hosted.Target
-	err := r.tx.QueryRow(ctx, query, workspace, id).Scan(&t.WorkspaceID, &t.TicketID, &r.current.Body, &r.current.Version)
+	err := r.tx.QueryRow(ctx, query, workspace, id).Scan(&t.WorkspaceID, &t.TicketID, &r.current.Body, &r.current.Version, &r.current.Status, &r.current.Priority, &r.current.AssigneeID)
 	return t, lookupError(err)
 }
 

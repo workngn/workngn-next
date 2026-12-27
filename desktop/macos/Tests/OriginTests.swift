@@ -56,12 +56,13 @@ struct OriginTests {
         var change = ["workspaceID": "sample", "body": "{}"]
         for path in ["/api/codex/check", "/api/workspace/messages", "/api/workspace/agents/A-23",
                      "/api/workspace/items/WNG-1/codex", "/api/workspace/items/WNG-2/checklist",
-                     "/api/workspace/items/WNG-3/handoff"] {
+                     "/api/workspace/items/WNG-3/handoff", "/api/workspace/items/WNG-2/plan"] {
             change["path"] = path
             precondition(OwnerRequest(change) != nil)
         }
         for path in ["/api/codex/unlock", "/api/workspace", "/api/workspace/", "/api/workspace?changes",
-                     "/api/workspace/items/WNG-1/codex?x", "/api/workspace/agents/A-01", "//example.invalid",
+                     "/api/workspace/items/WNG-1/plan/run", "/api/workspace/items/WNG-0/plan",
+                     "/api/workspace/items/WNG-1/plan?x", "/api/workspace/items/WNG-1/codex?x", "/api/workspace/agents/A-01", "//example.invalid",
                      "/api/workspace/../codex/login", "/api/workspace/items/WNG-1\n", "file:///tmp/local"] {
             change["path"] = path
             precondition(OwnerRequest(change) == nil)
@@ -78,6 +79,20 @@ struct OriginTests {
         precondition(valid(#"{"action":"select"}"#))
         precondition(valid(#"{"action":"preview","path":"web/index.js"}"#))
         precondition(!valid(#"{"action":"preview","path":"../web/index.js"}"#))
+        precondition(valid(#"{"action":"preview","paths":["main.go","main_test.go"]}"#))
+        precondition(!valid(#"{"action":"preview","paths":["main.go"]}"#))
+        precondition(!valid(#"{"action":"preview","paths":["main.go","main.go"]}"#))
+        precondition(!valid(#"{"action":"preview","paths":["main.go","../main.go"]}"#))
+        precondition(!valid(#"{"action":"preview","path":"main.go","paths":["main.go","a.go"]}"#))
+        precondition(!valid(#"{"action":"preview","paths":["a.go","b.go","c.go","d.go","e.go","f.go","g.go","h.go","i.go"]}"#))
+        let sourceA = ["path": "web/main.js", "content": "sourceA\n"]
+        let sourceB = ["path": "web/main.test.js", "content": "sourceB\n"]
+        let selection = HandoffFiles(["files": [sourceB, sourceA]], preview: true)
+        precondition(selection?.paths == ["web/main.test.js", "web/main.js"])
+        precondition(selection?.contents?.contains("sourceA\n") == true && selection?.contents?.contains("sourceB\n") == true)
+        precondition(HandoffFiles(["files": [sourceA, sourceB], "path": "other.go"], preview: true) == nil)
+        precondition(HandoffFiles(["files": [sourceA, ["path": "app.js"]]], preview: true) == nil)
+        precondition(HandoffFiles(["files": [sourceA, sourceB]], preview: false)?.contents == nil)
         precondition(!valid(#"{"action":"prepare","approval":"x","approved":1}"#))
         precondition(!valid(#"{"action":"read","path":"/api/state"}"#))
         precondition(!valid(#"{"action":"read"}"#, ticket: "WNG-1/../../codex/check"))

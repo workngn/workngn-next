@@ -2,19 +2,24 @@ import identify from "./identity.js";
 
 const $ = id => document.getElementById(id);
 const drafts = new Map();
+// Other tabs can invalidate this view, never grant access or send credentials.
+const changes = new BroadcastChannel("workngn-team-session");
 const view = $("view");
 let membership;
+let authors = new Map();
 let csrf, space, channel, channels, messages, busy = false, generation = 0;
 
 // The server remains the authority on every operation. Never use names,
 // invitation references or ticket IDs as grants.
-async function post(path, data = {}) {
+async function post(path, data = {}, stop) {
   const start = generation;
   const headers = { "Content-Type": "application/json" };
-  if (csrf) headers["X-Workngn-CSRF"] = csrf;
+  if (path === "session/resume") headers["X-Workngn-Resume"] = "1";
+  else if (csrf) headers["X-Workngn-CSRF"] = csrf;
+  const timeout = AbortSignal.timeout(16000);
   const res = await fetch("/api/" + path, {
     method: "POST", headers, body: JSON.stringify(data), credentials: "same-origin",
-    mode: "same-origin", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(16000),
+    mode: "same-origin", cache: "no-store", redirect: "error", signal: stop ? AbortSignal.any([timeout, stop]) : timeout,
   });
   if (start !== generation) throw Error("View changed");
   if (!res.ok) throw res.status;
@@ -31,8 +36,8 @@ function notice(text = "", failure = false) {
 
 async function action(fn) {
   if (busy) return;
-  busy = true;
   const stamp = ++generation;
+  busy = stamp;
   notice();
   try {
     await fn();
@@ -43,7 +48,7 @@ async function action(fn) {
       err === 400 ? "Check the fields and try again." :
         "Could not confirm the result. Check the workspace before trying again.", true);
   } finally {
-    busy = false;
+    if (busy === stamp) busy = false;
   }
 }
 
@@ -107,6 +112,7 @@ function screen(title, ...children) {
 
 function clear() {
   drafts.clear();
+  authors.clear();
   membership = space = channel = null;
   channels = [];
   messages = [];
@@ -116,8 +122,26 @@ function clear() {
   notice();
 }
 
+async function checkSession(expected, initial = false) {
+  const stamp = generation;
+  screen("Shared workspace", node("p", "Checking this browser’s session…"));
+  try {
+    const result = await post("session/resume");
+    if (stamp !== generation) return;
+    if (!result.csrf || (expected && result.csrf !== expected)) throw 403;
+    csrf = result.csrf;
+    await choose();
+  } catch (error) {
+    if (stamp !== generation) return;
+    signedOut();
+    if (error !== 403) notice("Could not check your session. Check your connection and try again.", true);
+    else if (!initial) notice("No matching session. Allow cookies for this site and sign in again.", true);
+  }
+}
+
 function signedOut() {
   generation++;
+  busy = false;
   clear();
   csrf = undefined;
   $("logout").hidden = true;
@@ -128,13 +152,14 @@ function signedOut() {
     if (typeof proof !== "string" || !proof) return;
     const result = await post("sign-in", { proof });
     if (!result.csrf) throw 403;
-    csrf = result.csrf;
-    await choose();
+    changes.postMessage(null);
+    await checkSession(result.csrf);
   }, "primary");
   enter.disabled = !identify;
   screen("Shared workspace", node("h2", "Work together in one place"),
     node("p", "Use your team’s verified identity to open channels, reply to teammates and review tickets."),
-    enter, node("small", identify ? "Reloading requires a fresh sign-in." : "Your operator needs to configure sign-in."));
+    enter, button("Check session", checkSession),
+    node("small", identify ? "Reloading can reopen a current session. Sign out before leaving a shared device." : "Your operator needs to configure sign-in."));
 }
 
 async function directory() {
@@ -200,6 +225,7 @@ async function choose() {
             }
           }, "primary"), button("Back", choose));
       }),
+    button("Request an invitation", requestInvitation),
     form([node("h3", "Start a team"), field("name", "New workspace name", 120)],
       "Create workspace", async data => {
         const result = await post("workspaces/create", data);
@@ -208,12 +234,12 @@ async function choose() {
   showChoices(choices, await directory());
 }
 
-async function list(kind, workspaceID, channelID, after = "") {
+async function list(kind, workspaceID, channelID, after = "", endpoint = "list") {
   const items = [];
   for (;;) {
     const query = { workspaceID, after, limit: "100" };
     if (channelID) query.channelID = channelID;
-    const page = (await post(kind + "/list", query))[kind];
+    const page = (await post(kind + "/" + endpoint, query))[kind];
     items.push(...page);
     if (page.length < 100) return items;
     after = page.at(-1).id;
@@ -240,9 +266,10 @@ async function enterSpace(id) {
 
 function sidebar() {
   const nav = $("nav");
+  nav.classList.toggle("compact", membership.role !== "owner");
   nav.replaceChildren(node("strong", membership.name + " · " + membership.role, "workspace-name"),
-    button("Workspaces", choose), button("Tickets", tickets));
-  if (membership.role === "owner") nav.append(button("People", people), button("+ New channel", newChannel));
+    button("Workspaces", choose), button("Tickets", tickets), button("People", people));
+  if (membership.role === "owner") nav.append(button("+ New channel", newChannel));
   if (!channels.length) return;
   nav.append(node("strong", "Channels"));
   const picker = node("select");
@@ -327,57 +354,321 @@ function usagePanel() {
   return panel;
 }
 
-function people() {
-  const recipient = () => [field("recipientIssuer", "Identity issuer"), field("recipientID", "Recipient ID")];
+// Names are unverified labels. Use workspace-local IDs for selection and
+// distinguish duplicate names without attributing a role to user input.
+function memberLabels(members, assignment = false) {
+  const labels = new Map(), seen = new Set(), repeated = new Set();
+  const key = text => text.normalize("NFKC").toLowerCase();
+  for (const { name, id } of members) {
+    for (const part of [key(name), id.slice(0, 8)]) {
+      if (seen.has(part)) repeated.add(part);
+      seen.add(part);
+    }
+  }
+  for (const { id, name, role, self } of members) {
+    const short = id.slice(0, 8);
+    const reference = repeated.has(short) ? id : short;
+    const fallback = role[0].toUpperCase() + role.slice(1) + " " + reference;
+    const duplicate = repeated.has(key(name)) || /^(you|unassigned|inactive|former member)(?:$|\s)/.test(key(name));
+    const display = !name ? fallback : duplicate ? name + " · " + reference : name;
+    labels.set(id, self ? (assignment || !name ? "You" : "You · " + display) : display);
+  }
+  return labels;
+}
+
+function drawMembers(list, members) {
+  const labels = memberLabels(members);
+  list.replaceChildren(...members.map(member => {
+    const row = node("li");
+    row.append(node("strong", labels.get(member.id)), node("small", member.role));
+    return row;
+  }));
+}
+
+const roster = () => list("members", space, undefined, "", "directory");
+
+function profile(members) {
+  const current = members.find(member => member.self);
+  if (!current) throw 403;
+  let expectedName = current.name;
+  const name = field("name", "Your display name", 120, expectedName);
+  name.querySelector("input").required = false;
+  const directory = node("ul");
+  directory.id = "roster";
+  drawMembers(directory, members);
+  const editor = form([
+    name, node("small", "Visible to everyone in this workspace. Use up to 60 characters. Leave blank to clear. Avoid email addresses or private details."),
+  ], "Save name", async data => {
+    if (data.name.trim() !== data.name || Array.from(data.name).length > 60) {
+      notice("Use up to 60 characters without spaces at either end.", true);
+      return;
+    }
+    try {
+      const saved = await post("members/name", { workspaceID: space, name: data.name, expectedName });
+      expectedName = saved.name;
+    } catch (error) {
+      if (error !== 409) throw error;
+      const latest = await roster();
+      const own = latest.find(member => member.self);
+      if (!own) throw 403;
+      expectedName = own.name;
+      drawMembers(directory, latest);
+      notice("Your name changed in another window. Compare your draft with " +
+        (own.name ? "the saved name “" + own.name + "”" : "the cleared name") + " before saving again.", true);
+      return;
+    }
+    drawMembers(directory, await roster());
+    notice("Display name saved for this workspace.");
+  });
+  return [editor, node("h3", "Current members"), node("p", "People choose their own names. A display name does not verify identity."), directory];
+}
+
+function exportPanel() {
+  const section = node("section", undefined, "contributions");
+  const label = "Download my contributions";
+  const pageSize = 25;
+  const maxBytes = 64 * 1024 * 1024;
+  const save = node("button", label);
+  save.type = "button";
+  let controller;
+  save.onclick = () => {
+    if (controller) return controller.abort();
+    action(async () => {
+      controller = new AbortController();
+      save.textContent = "Cancel download";
+      const stamp = generation;
+      const cursor = { workspaceID: space, afterChannelID: "", afterMessageID: "", limit: String(pageSize) };
+      const parts = [];
+      let count = 0, size = 2; // Closing bracket and brace.
+      try {
+        while (true) {
+          notice("Preparing download · " + count + " messages collected");
+          const { name, messages } = await post("account/export", cursor, controller.signal);
+          if (controller.signal.aborted || stamp !== generation) break;
+          const prefix = count === 0 ? '{"name":' + JSON.stringify(name) + ',"messages":[' :
+            (messages.length ? "," : "");
+          const chunk = new Blob([prefix, messages.map(row => JSON.stringify(row)).join(",")]);
+          size += chunk.size;
+          if (size > maxBytes) {
+            notice("This export exceeds the browser’s 64 MB limit. No file was created.", true);
+            return;
+          }
+          parts.push(chunk);
+          count += messages.length;
+          if (messages.length < pageSize) break;
+          const last = messages.at(-1);
+          cursor.afterChannelID = last.channelID;
+          cursor.afterMessageID = last.id;
+        }
+
+        // Recheck even after a successful last page. Access might have
+        // changed while the response was in transit.
+        if (controller.signal.aborted || !await access(stamp)) return;
+        if (controller.signal.aborted || stamp !== generation) return;
+        const file = new Blob([...parts, "]}"], { type: "application/json" });
+        const link = node("a");
+        link.download = "workngn-contributions.json";
+        link.href = URL.createObjectURL(file);
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+        notice("Download requested · " + count + (count === 1 ? " message" : " messages"));
+      } catch (error) {
+        if (error === 403) throw error;
+        if (stamp === generation) notice("Download interrupted. No file was created. Try again.", true);
+      } finally {
+        if (controller.signal.aborted && stamp === generation) notice("Download canceled.");
+        controller = undefined;
+        save.textContent = label;
+      }
+    });
+  };
+  section.append(node("h3", "Your contributions"),
+    node("p", "Save your display name, posts and replies from “" + membership.name + "” as JSON. Tickets and other people’s messages are excluded."),
+    node("small", "Messages load in batches. New posts may be missed while you download. Keep the file private."),
+    save);
+  return section;
+}
+
+function requestInvitation() {
+  screen("Request an invitation", form([
+    node("h2", "Ask a workspace owner"),
+    node("p", "Ask the owner for the workspace ID. A new request replaces your previous request, including one for a different workspace."),
+    field("workspaceID", "Workspace ID", 36),
+    node("small", "You’ll still review and accept the invitation before joining.")
+  ], "Create request", async ({workspaceID}) => {
+    const request = await post("invite-requests/create", {workspaceID});
+    screen("Invitation request", node("h2", "Share this code privately"),
+      node("small", "Workspace ID · " + workspaceID),
+      node("p", "Send only the request code to the owner. The code expires by " +
+        new Date(request.expiresAt).toLocaleString() + " or when you sign out."),
+      node("strong", "Request code"), node("code", request.code, "request-code"),
+      node("h3", "Confirm separately"),
+      node("p", "Compare this reference with the owner through a different trusted channel. Keep it separate from the code."),
+      node("strong", "Confirmation reference"), node("code", request.confirmation, "confirmation"),
+      node("small", "Leaving this page hides the code. Create a new request to replace it."),
+      button("Back to workspaces", choose),
+      button("Revoke request", async () => {
+        await post("invite-requests/revoke", {workspaceID, code:request.code});
+        await choose();
+        notice("Request revoked.");
+      }, "danger"));
+  }), button("Cancel", choose));
+}
+
+function invitationRole() {
   const role = node("label", "Access");
   const select = node("select");
   select.name = "role";
   select.add(new Option("Viewer · Read", "viewer"));
   select.add(new Option("Member · Read and contribute", "member"));
   role.append(select);
-  const panel = screen("People", node("h2", "Manage access"),
-    node("p", "Only owners can invite or remove people. Verify the recipient’s identity with your provider first."),
-    node("small", "Workspace ID · " + space), usagePanel(),
-    form([...recipient(), role], "Create invitation", async data => {
-      const invitation = await post("invites/create", { workspaceID: space, ...data });
-      screen("Invitation created", node("h2", "Send both IDs privately"),
-        node("p", "Only the intended recipient can use this invitation. It expires in seven days."),
-        node("strong", "Workspace ID"), node("code", space), node("strong", "Invitation ID"), node("code", invitation.inviteID),
-        button("Revoke invitation", async () => {
-          try {
-            await post("invites/revoke", { workspaceID: space, inviteID: invitation.inviteID });
-          } catch (error) {
-            if (error === 403) people();
-            throw error;
-          }
-          people();
-          notice("Invitation revoked.");
-        }, "danger"), button("Back to people", people));
+  return role;
+}
+
+async function reviewRequest({code}) {
+  const request = await post("invite-requests/read", {workspaceID:space, code});
+  const checked = node("input");
+  checked.type = "checkbox";
+  checked.required = true;
+  const compare = node("label", undefined, "compare-reference");
+  compare.append(checked, "I compared the reference with the requester through a separate trusted channel.");
+  screen("Review request", node("h2", membership.name), node("small", "Workspace ID · " + space),
+    node("p", "This reference identifies the signed-in account for this request. It does not verify a person’s name."),
+    node("strong", "Confirmation reference"), node("code", request.confirmation, "confirmation"),
+    node("small", "Request expires by " + new Date(request.expiresAt).toLocaleString()),
+    form([compare, invitationRole()], "Confirm invitation", async ({role}) => {
+      const stamp = generation;
+      screen("Review request", node("p", "Creating invitation…"));
+      try {
+        showInvitation(await post("invite-requests/confirm", {
+          workspaceID:space, code, confirmation:request.confirmation, role
+        }));
+      } catch (error) {
+        if (stamp === generation) await people();
+        throw error;
+      }
+    }), button("Cancel", people));
+}
+
+function showInvitation(invitation) {
+  screen("Invitation created", node("h2", "Send both IDs privately"),
+    node("p", "Only the intended recipient can use this invitation. It expires in seven days."),
+    node("strong", "Workspace ID"), node("code", space), node("strong", "Invitation ID"), node("code", invitation.inviteID),
+    button("Revoke invitation", async () => {
+      try {
+        await post("invites/revoke", { workspaceID: space, inviteID: invitation.inviteID });
+      } catch (error) {
+        if (error === 403) await people();
+        throw error;
+      }
+      await people();
+      notice("Invitation revoked.");
+    }, "danger"), button("Back to people", people));
+}
+
+async function people() {
+  const panel = screen("People", node("h2", membership.name), ...profile(await roster()), exportPanel());
+  sidebar();
+  if (membership.role !== "owner") return;
+  const recipient = () => [field("recipientIssuer", "Identity issuer"), field("recipientID", "Recipient ID")];
+  panel.append(node("h3", "Manage access"),
+    node("p", "Share this workspace ID privately. A teammate can use it to request an invitation from Workspaces."),
+    node("small", "Workspace ID · " + space, "workspace-reference"), usagePanel(),
+    form([field("code", "Request code", 43)], "Review request", reviewRequest),
+    form([node("h3", "Invite by identity provider"),
+      node("small", "Use this option if you already verified the exact provider and recipient IDs."),
+      ...recipient(), invitationRole()], "Create invitation", async data => {
+      showInvitation(await post("invites/create", { workspaceID: space, ...data }));
     }));
   panel.append(form([node("h3", "Remove a member"), ...recipient()], "Review removal", data => {
     screen("Remove access", node("h2", "Remove this person?"),
       node("p", data.recipientIssuer + " · " + data.recipientID),
       node("p", "They will lose access to this workspace. Any copies they already have remain with them."),
       button("Remove member", async () => {
-        people();
-        await post("members/remove", { workspaceID: space, ...data });
+        screen("People", node("p", "Removing member…"));
+        const stamp = generation;
+        try { await post("members/remove", { workspaceID: space, ...data }); }
+        finally { if (stamp === generation) await people(); }
         notice("Member removed.");
       }, "danger"), button("Cancel", people));
   }));
-  sidebar();
+}
+
+const statuses = new Map([["backlog", "Backlog"], ["in_progress", "In progress"], ["review", "In review"], ["done", "Done"]]);
+const priorities = new Map([["low", "Low"], ["normal", "Normal"], ["high", "High"], ["urgent", "Urgent"]]);
+
+async function assignable() {
+  const members = await list("members", space);
+  return new Map([["", "Unassigned"], ...memberLabels(members, true)]);
+}
+
+function ticketReference(ticket) {
+  return ticket.messageID ? "From conversation · " + ticket.id.slice(0, 8) : ticket.id;
+}
+
+function assignee(people, id) {
+  return people.get(id) ?? "Inactive " + id.slice(0, 8);
+}
+
+function ticketFacts(ticket, people) {
+  const facts = node("dl", undefined, "ticket-facts");
+  for (const [field, value] of [
+    ["Status", statuses.get(ticket.status)], ["Priority", priorities.get(ticket.priority)],
+    ["Assigned to", assignee(people, ticket.assigneeID)],
+  ]) {
+    const block = node("div");
+    block.append(node("dt", field), node("dd", value));
+    facts.append(block);
+  }
+  return facts;
+}
+
+function ticketSelect(name, caption, choices, value, all = false) {
+  const label = node("label", caption);
+  const select = node("select");
+  select.name = name;
+  if (all) select.add(new Option("All", "*"));
+  for (const [id, text] of choices) select.add(new Option(text, id));
+  if (value !== undefined && choices.has(value)) select.value = value;
+  label.append(select);
+  return label;
 }
 
 async function tickets() {
-  const items = await list("tickets", space);
+  const items = (await list("tickets", space)).reverse();
+  const people = await assignable();
+  for (const { assigneeID } of items) people.set(assigneeID, assignee(people, assigneeID));
   const collection = node("section");
-  for (const ticket of items.reverse()) {
-    const option = button(undefined, () => readTicket(ticket), "choice");
-    option.append(node("strong", ticket.body.slice(0, 120)),
-      node("small", (ticket.messageID ? "From conversation · " : "") + ticket.id));
-    collection.append(option);
+  const filters = node("div", undefined, "ticket-filters");
+  filters.append(ticketSelect("status", "Status", statuses, undefined, true),
+    ticketSelect("priority", "Priority", priorities, undefined, true),
+    ticketSelect("assigneeID", "Assigned to", people, undefined, true));
+  const controls = [...filters.querySelectorAll("select")];
+  const total = node("span");
+  total.setAttribute("role", "status");
+  function draw() {
+    const visible = items.filter(t => controls.every(s => s.value === "*" || t[s.name] === s.value));
+    total.textContent = visible.length + " of " + items.length + " tickets";
+    collection.replaceChildren();
+    for (const ticket of visible) {
+      const option = button(undefined, () => readTicket(ticket), "choice");
+      option.append(node("strong", ticket.body.slice(0, 120)),
+        node("small", ticketReference(ticket)),
+        node("small", [statuses.get(ticket.status), priorities.get(ticket.priority),
+          assignee(people, ticket.assigneeID)].join(" · ")));
+      collection.append(option);
+    }
+    if (!visible.length) collection.append(node("p", items.length ? "No matching tickets." : "No tickets yet."));
   }
-  if (!items.length) collection.append(node("p", "No tickets yet."));
-  const panel = screen("Tickets", node("h2", "Shared tickets"), collection);
+  filters.onchange = draw;
+  const summary = node("div", undefined, "filter-summary");
+  summary.append(total, button("Clear filters", () => {
+    for (const control of controls) control.value = "*";
+    draw();
+    controls[0].focus();
+  }));
+  draw();
+  const panel = screen("Tickets", node("h2", "Shared tickets"), filters, summary, collection);
   if (membership.role !== "viewer") panel.append(
     form([node("h3", "Create a ticket"), field("ticketID", "Unique ticket ID", 120),
       field("body", "Ticket text", 32768)], "Create ticket", async data => {
@@ -385,6 +676,82 @@ async function tickets() {
       await readTicket({ id: data.ticketID });
     }));
   sidebar();
+}
+
+async function activityPanel(target, current, people) {
+  const section = node("section", undefined, "ticket-activity");
+  section.append(node("h3", "Activity"));
+  const events = node("ol");
+  const next = button("Show more activity", load);
+  section.append(events, next);
+  let after = "";
+  async function load() {
+    const page = await post("tickets/activity", { ...target, after, limit: "10" });
+    if (page.version !== current.version) {
+      section.replaceChildren(node("p", "This ticket changed. Reload it to see the latest activity."));
+      return;
+    }
+    const items = page.events;
+    const firstNew = events.children.length;
+    for (const entry of items) {
+      const line = node("li");
+      const time = node("time", new Date(entry.at).toLocaleString());
+      time.dateTime = entry.at;
+      line.append(time);
+      if (entry.created) line.append(node("strong", "Ticket created"));
+      for (const { field, from, to } of entry.changes) {
+        const label = field === "assigneeID" ? "Assignment" : field === "priority" ? "Priority" : "Status";
+        if (!["assigneeID", "status", "priority"].includes(field)) continue;
+        const value = v => field === "assigneeID" ? assignee(people, v) : (field === "status" ? statuses : priorities).get(v);
+        line.append(node("div", label + " · " + (entry.created ? value(to) : value(from) + " → " + value(to))));
+      }
+      events.append(line);
+    }
+    next.hidden = items.length < 10;
+    if (!events.children.length) section.append(node("p", "No recorded activity yet."));
+    if (after) {
+      const focus = events.children[firstNew] || events.lastElementChild;
+      focus.tabIndex = -1;
+      focus.focus();
+    }
+    if (items.length) after = items.at(-1).id;
+  }
+  await load();
+  return section;
+}
+
+function triage(ticket, current, people, draft) {
+  const target = { workspaceID: space, ticketID: ticket.id };
+  const panel = screen("Update details", node("h2", ticketReference(ticket)), node("div", current.body, "text"));
+  if (draft) {
+    notice("This ticket changed. Compare your draft with the latest details before saving.", true);
+    panel.append(node("h3", "Latest saved details"), ticketFacts(current, people), node("h3", "Your draft"));
+  }
+  const original = draft || current;
+  const choices = new Map(people);
+  if (!choices.has(current.assigneeID)) choices.set(current.assigneeID, assignee(people, current.assigneeID));
+  if (!choices.has(original.assigneeID)) choices.set(original.assigneeID, "Unavailable · choose again");
+  const editor = form([
+    ticketSelect("status", "Status", statuses, original.status),
+    ticketSelect("priority", "Priority", priorities, original.priority),
+    ticketSelect("assigneeID", "Assigned to", choices, original.assigneeID),
+    node("small", "Names are unverified. Check the member in People before assigning."),
+  ], draft ? "Save reviewed details" : "Save details", async data => {
+    if (!people.has(data.assigneeID) && data.assigneeID !== current.assigneeID) {
+      notice("Choose an active member or clear the assignment.", true);
+      return;
+    }
+    try {
+      await post("tickets/triage", { ...target, version: current.version, ...data });
+    } catch (error) {
+      if (error !== 409) throw error;
+      return triage(ticket, await post("tickets/read", target), await assignable(), data);
+    }
+    await readTicket(ticket);
+  });
+  editor.className = "triage";
+  panel.append(editor, button("Cancel", () => readTicket(ticket)));
+  editor.elements.status.focus();
 }
 
 async function makeTicket(msg) {
@@ -415,9 +782,14 @@ async function readTicket(ticket) {
   const target = { workspaceID: space, ticketID: ticket.id };
   const current = await post("tickets/read", target);
   const source = ticket.messageID ? await post("tickets/source", target) : null;
-  const panel = screen("Ticket", node("h2", ticket.id), node("div", current.body, "text"));
+  const people = await assignable();
+  const activity = await activityPanel(target, current, people);
+  const panel = screen("Ticket", node("h2", ticketReference(ticket)), node("div", current.body, "text"), ticketFacts(current, people));
   if (membership.role !== "viewer") {
-    panel.append(button("Edit ticket", () => editTicket(ticket, current)));
+    const actions = node("div", undefined, "ticket-actions");
+    actions.append(button("Update details", () => triage(ticket, current, people)),
+      button("Edit ticket", () => editTicket(ticket, current, people)));
+    panel.append(actions);
   }
   if (source) {
     const context = node("section");
@@ -427,16 +799,34 @@ async function readTicket(ticket) {
       () => openChannel(source.channel, source.message.id)));
     panel.append(context);
   }
-  panel.append(button("Reload ticket", () => readTicket(ticket)), button("All tickets", tickets));
+  const reload = button("Reload ticket", async () => {
+    // Keep the saved version visible, but never offer its actions while
+    // the replacement ticket and its activity are still loading.
+    const controls = panel.querySelectorAll("button:enabled");
+    for (const control of controls) control.disabled = true;
+    panel.setAttribute("aria-busy", "true");
+    notice("Reloading ticket…");
+    try {
+      await readTicket(ticket);
+      notice();
+    } finally {
+      if (panel.isConnected) {
+        panel.removeAttribute("aria-busy");
+        for (const control of controls) control.disabled = false;
+        if (document.activeElement === document.body) reload.focus();
+      }
+    }
+  });
+  panel.append(activity, reload, button("All tickets", tickets));
   sidebar();
 }
 
-function editTicket(ticket, current, draft = current.body, conflict = false) {
+function editTicket(ticket, current, people, draft = current.body, conflict = false) {
   const target = { workspaceID: space, ticketID: ticket.id };
-  const panel = screen("Edit ticket", node("h2", ticket.id));
+  const panel = screen("Edit ticket", node("h2", ticketReference(ticket)));
   if (conflict) {
     notice("This ticket changed. Compare both versions before saving again.", true);
-    panel.append(node("h3", "Latest saved text"), node("div", current.body, "text"));
+    panel.append(node("h3", "Latest saved text"), node("div", current.body, "text"), ticketFacts(current, people));
   }
   const editor = form([field("body", conflict ? "Your draft" : "Ticket text", 32768, draft)],
     conflict ? "Save reviewed changes" : "Save changes", async data => {
@@ -444,7 +834,7 @@ function editTicket(ticket, current, draft = current.body, conflict = false) {
         await post("tickets/edit", { ...target, ...data, version: current.version });
       } catch (error) {
         if (error !== 409) throw error;
-        return editTicket(ticket, await post("tickets/read", target), data.body, true);
+        return editTicket(ticket, await post("tickets/read", target), await assignable(), data.body, true);
       }
       await readTicket(ticket);
     });
@@ -465,7 +855,7 @@ function drawMessages() {
   function line(msg) {
     const article = node("article", undefined, msg.parentID ? "reply" : "message");
     article.id = "message-" + msg.id;
-    article.append(node("strong", "Member " + msg.authorID.slice(0, 8)),
+    article.append(node("strong", authors.get(msg.authorID) || "Former member"),
       node("small", " · " + new Date(msg.createdAt).toLocaleString()), node("p", msg.body));
     if (membership.role !== "viewer") {
       const create = button("Make ticket", () => makeTicket(msg));
@@ -516,6 +906,7 @@ function composer(parent) {
 
 async function openChannel(entry, targetID) {
   const result = await list("messages", space, entry.id);
+  authors = memberLabels(await roster());
   screen("# " + entry.name);
   $("refresh").hidden = false;
   channel = entry;
@@ -565,9 +956,17 @@ async function refresh() {
     }
     const added = await list("channels", space, undefined, channels.at(-1)?.id);
     const received = channel ? await list("messages", space, channel.id, messages.at(-1)?.id) : [];
+    const active = channel || $("roster") ? await roster() : null;
     if (stamp !== generation) return;
+    if (active && $("roster")) drawMembers($("roster"), active);
+    let renamed = false;
+    if (active && channel) {
+      const updated = memberLabels(active);
+      renamed = updated.size !== authors.size || [...updated].some(([id, label]) => authors.get(id) !== label);
+      authors = updated;
+    }
     if (added.length) { channels.push(...added); sidebar(); }
-    if (received.length) { messages.push(...received); drawMessages(); }
+    if (received.length || renamed) { messages.push(...received); drawMessages(); }
   } catch {
     if (await access(stamp)) notice("Could not refresh the workspace. Try again.", true);
   }
@@ -575,12 +974,15 @@ async function refresh() {
 
 $("refresh").onclick = () => action(refresh);
 $("logout").onclick = () => action(async () => {
+  const stamp = generation;
   try { await post("sign-out"); }
   catch {
+    if (stamp !== generation) return;
     signedOut();
-    notice("Cleared this view. Could not confirm sign-out on the server.", true);
+    notice("Could not confirm sign-out. Reloading may reopen this session. Check the session and sign out again before leaving.", true);
     return;
   }
+  changes.postMessage(null);
   signedOut();
 });
 let updating = false;
@@ -602,5 +1004,12 @@ async function sync() {
 }
 setInterval(sync, 4000);
 document.addEventListener("visibilitychange", sync);
+changes.onmessage = () => {
+  signedOut();
+  notice("Another tab changed the session. Check the current session or sign in.");
+};
 window.addEventListener("pagehide", signedOut);
-signedOut();
+window.addEventListener("pageshow", event => {
+  if (event.persisted) action(() => checkSession(undefined, true));
+});
+action(() => checkSession(undefined, true));

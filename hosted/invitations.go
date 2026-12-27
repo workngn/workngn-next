@@ -80,15 +80,34 @@ func (s Store) RemoveMember(ctx context.Context, session Session, workspace stri
 // The database locks the workspace before checking current owner permissions.
 // This prevents two owners from concurrently removing the last owner.
 func (s Store) membershipAction(ctx context.Context, session Session, query string, args ...any) (string, error) {
+	var result *string
+	err := s.withSession(ctx, session, func(ctx context.Context, tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, query, args...).Scan(&result); err != nil {
+			return err
+		}
+		if result == nil {
+			return hosted.ErrDenied
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	return *result, nil
+}
+
+// A resume only checks the existing session. Other callers may run an
+// operation while holding the same session lock through commit.
+func (s Store) withSession(ctx context.Context, session Session, operation func(context.Context, pgx.Tx) error) error {
 	if s.DB == nil {
-		return "", hosted.ErrUnavailable
+		return hosted.ErrUnavailable
 	}
 	if session.ref == "" {
-		return "", hosted.ErrDenied
+		return hosted.ErrDenied
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	var result *string
+
 	err := pgx.BeginTxFunc(ctx, s.DB, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		if err := bind(ctx, tx, session.ref); err != nil {
 			return err
@@ -100,19 +119,21 @@ func (s Store) membershipAction(ctx context.Context, session Session, query stri
 		if !user.Active {
 			return hosted.ErrDenied
 		}
-		if err := tx.QueryRow(ctx, query, args...).Scan(&result); err != nil {
-			return err
+		if operation != nil {
+			if err := operation(ctx, tx); err != nil {
+				return err
+			}
 		}
-		if result == nil || !time.Now().Before(user.ExpiresAt) {
+		if !time.Now().Before(user.ExpiresAt) {
 			return hosted.ErrDenied
 		}
 		return nil
 	})
 	if errors.Is(err, hosted.ErrDenied) {
-		return "", hosted.ErrDenied
+		return hosted.ErrDenied
 	}
 	if err != nil {
-		return "", hosted.ErrUnavailable
+		return hosted.ErrUnavailable
 	}
-	return *result, nil
+	return nil
 }

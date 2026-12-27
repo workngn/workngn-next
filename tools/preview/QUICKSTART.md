@@ -2,7 +2,13 @@
 
 Use only a build you made or trust. These test archives have no release signature or notarization. Keep your system protections enabled.
 
-## Open your own workspace
+## Mac app in the Apple silicon ZIP
+
+On macOS 13 or later, use a trusted test account with invented data. If you have existing work, back it up before opening another version. Quit any running copy, including the browser server. Extract the ZIP into a fresh folder and open **Workngn Next.app**. Stop if macOS cannot verify or open the app. Leave system protections enabled.
+
+Start offline without Go, Git or sign-in. Create a project, post in **#general**, create a ticket from a reply and restart to check your work. Use **File → Back Up Workspace…** to save a private copy before updating. **File → Check Workspace Backup…** checks the backup without restoring it. For optional Git review, choose **File → Open Git Checkout…** and select a disposable repository. Leave Codex disconnected for offline tests.
+
+## Open your own workspace in a browser
 
 On a trusted computer, open a terminal in the extracted folder. You need a browser. This path works offline without Git, Go, an account or provider software.
 
@@ -16,7 +22,9 @@ Create a project and post “Choose a venue” in **#general**. Reply in the thr
 
 To try the offline tool, open the linked ticket, choose messages under **Local checklist**, preview the selection and approve creation. Review and accept the checklist. Sharing it with the original thread is optional.
 
-**Codex is optional.** This command starts the offline browser workspace. The separately built Mac app starts offline too and offers **Agents → Set up Codex**. Quit one before opening the other. They share the default personal data folder. For a supported CLI and dedicated profile, follow the [owner setup guide](https://github.com/workngn/workngn-next/blob/main/docs/codex.md) matching your build. A personal request sends approved task and profile text, optional messages and revision context to OpenAI. It may use plan allowance or credits and incur charges. Never share the private terminal link.
+To turn a checklist into tickets, choose **From accepted checklist** under **Plan subtasks**. You can also **Start blank plan**. Edit up to 20 tasks, assign them and choose dependencies before selecting **Create subtasks**. Dependencies are fixed after saving. Track progress on the parent ticket. In **Board** or **List**, filter **Subtasks** by **Ready** or **Waiting**. Follow a blocker link to see which ticket needs to finish. **Agents** shows the same links under **Assigned tickets**. No assignment runs a tool.
+
+**Codex is optional.** This command starts the offline browser workspace. The Mac app starts offline too and offers **Agents → Set up Codex**. Quit one before opening the other. They share the default personal data folder. For a supported CLI and dedicated profile, follow the [owner setup guide](https://github.com/workngn/workngn-next/blob/main/docs/codex.md) matching your build. A personal request sends approved task and profile text, optional messages and revision context to OpenAI. It may use plan allowance or credits and incur charges. Never share the private terminal link.
 
 Use invented data. The browser connects over IPv4 loopback. Other processes and users on this computer can reach the workspace. Data is unencrypted. Keep credentials out of messages and instructions. Personal Codex results are saved in the same data file. The app limits unshared results to an unlocked owner, but anyone able to read the file can see them. Sharing posts the full result as an ordinary local message.
 

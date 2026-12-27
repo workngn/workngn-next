@@ -1,3 +1,5 @@
+import { taskIndex, taskLinks } from "./readiness.js";
+import { planPanel } from "./plans.js";
 import { ticketHistory } from "./ticket-history.js";
 import { reviewPanel } from "./reviews.js";
 import { monitor } from "./task-monitor.js";
@@ -108,19 +110,22 @@ export function conversation(state, channel, root, draft, target, fromReview = f
   </div>`;
 }
 
-function ticketRow(state, item) {
-  return html`<a class="ticket" href="#item/${item.id}">
+function ticketRow(state, item, tasks) {
+  const row = html`<a class="ticket" href="#item/${item.id}">
     <span class="number">${item.id}</span>
     <strong>${item.title}</strong>
     ${badge(item.status)}
     <span class="priority ${item.priority}">${priorities[item.priority]}</span>
     <span class="owner">${icon(item.assigneeID && item.assigneeID !== state.user.id ? "agent" : "person")}${agentName(state, item.assigneeID)}</span>
   </a>`;
+  const task = tasks.get(item.id);
+  return task ? html`<div class="subtask">${row}${taskLinks(item.id, task)}</div>` : row;
 }
 
 export function tickets(state, project, board, filters = {}) {
   const items = state.items.filter(t => t.projectID === project.id);
-  const visible = items.filter(item => matches(item, filters));
+  const tasks = taskIndex(state);
+  const visible = items.filter(item => matches(item, filters, tasks));
   return html`<div class="tickets" data-project="${project.id}" data-layout="${board ? "board" : "list"}">
     <div class="toolbar">
       <div role="group" aria-label="Ticket layout">
@@ -129,16 +134,16 @@ export function tickets(state, project, board, filters = {}) {
       </div>
       <button class="primary" data-action="ticket">${icon("plus")}New ticket</button>
     </div>
-    ${items.length ? ticketControls(state, filters, visible.length, items.length) : ""}
+    ${items.length ? ticketControls(state, filters, visible.length, items.length, items.some(t => tasks.has(t.id))) : ""}
     <div class="ticket-results">${!items.length && !board ?
       html`<div class="empty"><span class="tile">${icon("ticket")}</span><h2>No tickets yet</h2>
         <p>Create a ticket here or start with a message.</p>
         <a class="back" href="#channel/${state.channels.find(c => c.projectID === project.id)?.id}">Open conversation ${icon("arrow")}</a>
-      </div>` : ticketResults(state, visible, board, !items.length)}</div>
+      </div>` : ticketResults(state, visible, board, tasks, !items.length)}</div>
   </div>`;
 }
 
-export function ticketResults(state, items, board, emptyProject = false) {
+export function ticketResults(state, items, board, tasks, emptyProject = false) {
   if (!items.length && !emptyProject) {
     return html`<div class="empty no-matches"><span class="tile">${icon("search")}</span>
       <h2>No matching tickets</h2><p>Change your search or clear the filters.</p></div>`;
@@ -147,13 +152,13 @@ export function ticketResults(state, items, board, emptyProject = false) {
       ${Object.keys(statuses).map(status => {
         const column = items.filter(t => t.status === status);
         return html`<section><h2>${badge(status)}<span class="count">${column.length}</span></h2>
-          ${column.map(item => ticketRow(state, item))}
+          ${column.map(item => ticketRow(state, item, tasks))}
           <button data-action="ticket" data-status="${status}" aria-label="Add ticket to ${statuses[status]}">${icon("plus")}Add ticket</button>
         </section>`;
       })}
     </div>` : html`<div class="list">
       <div class="columns" aria-hidden="true"><span>ID</span><span>Title</span><span>Status</span><span>Priority</span><span>Assigned to</span></div>
-      ${items.map(item => ticketRow(state, item))}</div>`;
+      ${items.map(item => ticketRow(state, item, tasks))}</div>`;
 }
 
 export function details(state, project, item, board, before) {
@@ -173,6 +178,7 @@ export function details(state, project, item, board, before) {
     <h3>Description</h3><p>${item.description || "No description yet."}</p>
     ${source ? html`<h3>Original message</h3><blockquote>${source.body}</blockquote>
       <a class="back" href="#thread/${source.parentID ? source.parentID + "/" + source.id + "/source" : source.id}">Open thread in #${channel.name} ${icon("arrow")}</a>` : ""}
+    ${planPanel(state, item)}
     ${ticketHistory(state, item.id, before)}
     ${reviewPanel(state, item)}
     ${taskPanel(state, item, source)}

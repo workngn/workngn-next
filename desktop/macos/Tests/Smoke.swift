@@ -45,10 +45,10 @@ struct Smoke {
             precondition(checkout)
             checkoutPicks += 1
             done(home.appendingPathComponent(mode == "checkout" && checkoutPicks == 2 ? "Not a checkout" : "Sample checkout"))
-        }, pickSource: { _, repo in
+        }, pickSource: { _, repo, _ in
             precondition(checkout && repo.lastPathComponent == "Sample checkout")
             sourcePicks += 1
-            return sourcePicks == 1 ? nil : repo.appendingPathComponent("layout.css")
+            return sourcePicks == 1 ? nil : [repo.appendingPathComponent("layout.css")]
         }, codexLocations: mode == "cancel" ? [home.appendingPathComponent("never-run")]
             : [home.appendingPathComponent("alternate"), home.appendingPathComponent("mock")]) { url in
             precondition(mode == "browser")

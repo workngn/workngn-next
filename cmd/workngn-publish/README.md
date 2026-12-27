@@ -1,6 +1,6 @@
 # Publish an accepted brief or single-file edit
 
-This command runs separately from the workspace. Use a trusted Mac or Linux computer and stop the workspace first. Choose an accepted demo or Codex brief, a Codex source edit, or a [Mac file handoff](../../desktop/macos/README.md#hand-off-one-file-to-your-own-tool) accepted in the Git window. The remote base must still equal the parent of the accepted commit. Keep the local review branch and its Git objects.
+This command runs separately from the workspace. Use a trusted Mac or Linux computer and stop the workspace first. Choose an accepted demo or Codex brief, a Codex source edit, or a [single-file Mac handoff](../../desktop/macos/README.md#hand-off-files-to-your-own-tool) accepted in the Git window. The remote base must still equal the parent of the accepted commit. Keep the local review branch and its Git objects.
 
 For a Mac file handoff, use the original checkout and keep the handoff folder intact. Find the folder named `handoff-WNG-…` that contains the editable `files` directory. Its parent, which contains `state.json`, is the `-data` directory. The publisher verifies the original task, file, review and acceptance records against the exact commit. A standalone `workngn-handoff` folder has no accepted desktop ticket and cannot be published this way.
 

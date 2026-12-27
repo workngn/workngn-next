@@ -1,3 +1,4 @@
+import { taskIndex, taskLinks } from "./readiness.js";
 import { canRequest, sessionNote } from "./request-limit.js";
 import { taskActivity } from "./task-monitor.js";
 import { desktopHandlers } from "./desktop.js";
@@ -219,11 +220,14 @@ function detail(panel, context, agent, items) {
     section.append(node("p", "agent-muted", available.length ? "No tickets assigned." :
       "No tickets assigned. Create a ticket or change its assignee in Tickets."));
   }
+  const tasks = taskIndex(context.state);
   for (const item of assigned) {
     const link = node("a", "agent-ticket", node("span", "agent-muted", item.id),
       node("span", "", item.title), node("span", "agent-status " + item.status, statuses[item.status]));
     link.href = "#item/" + encodeURIComponent(item.id);
     section.append(link);
+    const task = tasks.get(item.id);
+    if (task) link.insertAdjacentHTML("afterend", taskLinks(item.id, task));
   }
   return section;
 }

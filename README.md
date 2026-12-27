@@ -32,6 +32,12 @@ Assignment records who should handle the work. It never starts a provider or inc
 
 **Try an offline checklist.** On the linked ticket, choose **Choose messages** under **Local checklist**. Select lines to turn into tasks and open questions. Preview the selection, approve creation and review the result. You can revise the selection or add a planning note before accepting. **Share in original thread** posts a reply from you with a link to the ticket. This is a fixed formatting tool. It runs without a model or network access.
 
+**Split the work.** Under **Plan subtasks**, choose **From accepted checklist** or **Start blank plan**. For the book club, assign “Choose a meeting place” to yourself and make “Check wheelchair access” depend on it. Questions stay separate. Review the titles, assignments and dependencies, then choose **Create subtasks** once. Cancel discards the draft.
+
+You can save one plan of 1–20 tasks per open parent ticket in a personal or checkout workspace. New tickets start in the backlog with the parent’s priority and link to its original conversation, if any. The message still opens the parent. Dependencies are fixed after saving. You can edit individual tickets and change assignments. Mark the first task **Done** to see the second become **Ready** on the parent. This tracks progress only. A provider request still needs separate approval.
+
+**Find independent work.** In a project with a plan, choose **List** or **Board** and set **Subtasks** to **Ready** or **Waiting**. Ready shows unfinished subtasks with no open dependencies. Waiting shows the tickets that still need to finish. Use the ticket IDs to open a blocker or the parent. Combine this filter with search, assignee, priority and status. Choose **Any** to include ordinary tickets and finished tasks. In **Agents**, check the same links under **Assigned tickets**. Reopening a dependency updates other open views without starting or approving a run.
+
 **Follow work across projects.** Open **Inbox** for reviews, stopped tasks and accepted results awaiting a reply. Running tasks appear separately. Choose the result to open the relevant part of its ticket or **Thread** to see the original message. Accepting and sharing still happen on the ticket. To open a private Git review, use **Project workspace** in the Mac Git window for that checkout.
 
 **Use your own tool.** On an open personal ticket, choose **Prepare handoff** to review and copy a prompt. Paste an answer yourself, revise it and decide whether to share it in the original thread. Anyone with local workspace access can read saved prompts and answers before you share them. See [manual handoff](docs/manual-handoff.md).
@@ -51,7 +57,7 @@ Quit the Mac app or press Ctrl+C in the browser server’s terminal to stop. Aft
 
 Use `-data "/absolute/path/to/private-folder"` to choose a different folder. Keep it outside the application and any repository. Stop the app before copying the whole folder to a private backup. To test a restore, copy the backup into a fresh private folder, preserve owner-only file permissions and launch with `-data` pointing to the copy. Check the project, conversation, ticket link and agent assignment before replacing existing data. Never combine two workspace files. If the app detects an outside change, stop and inspect both copies before continuing.
 
-Back up the data **before** changing builds. Test the restore on a disposable copy. Older builds may reject the `ticketActivity` field or newer checklist, manual handoff and Codex result history. Existing tickets start recording changes to assignee, status and priority after the update. Earlier changes are unknown. To roll back, use the older build with a separate copy of its matching pre-update backup. Keep the newer data so you do not lose later work. Back up the data folder separately from the dedicated Codex profile.
+Back up the data **before** changing builds. Test the restore on a disposable copy. Older builds may reject the `plans` or `ticketActivity` fields or newer checklist, manual handoff and Codex result history. Existing tickets start recording changes to assignee, status and priority after the update. Earlier changes are unknown. To roll back, use the older build with a separate copy of its matching pre-update backup. Keep the newer data so you do not lose later work. Back up the data folder separately from the dedicated Codex profile.
 
 ## Shared workspace staging test
 
@@ -61,7 +67,7 @@ The test uses synthetic data. It does not share your personal projects or provid
 
 ## Try a local review
 
-In the Mac app, choose **File → Open Git Checkout…** to keep your personal workspace open while you review a project. Before running the demo, you can [hand off one committed file to your own tool](desktop/macos/README.md#hand-off-one-file-to-your-own-tool), review the resulting diff and accept the commit locally.
+In the Mac app, choose **File → Open Git Checkout…** to keep your personal workspace open while you review a project. Before running the demo, you can [hand off up to eight committed files to your own tool](desktop/macos/README.md#hand-off-files-to-your-own-tool), review the resulting diff and accept the commit locally.
 
 For the browser workflow, stop the personal server and use macOS or Linux with Go 1.27 and Git. Start from a fresh disposable checkout.
 

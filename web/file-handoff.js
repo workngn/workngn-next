@@ -36,24 +36,34 @@ function filePanel(ticket) {
   }
   function start() {
     heading("Use your own tool");
-    note("Instead of running the demo, preview a private copy of one committed file. Choose a non-sensitive .go, .js, .ts, .tsx or .css file up to 32 KiB. Staged and unsaved changes stay in your checkout.");
-    control("select", "Choose a tracked file…", () => send("select"));
+    note("Preview 1–8 committed .go, .js, .ts, .tsx or .css files up to 32 KiB each. Choose only non-sensitive files. Staged and uncommitted changes stay in your checkout.");
+    control("select", "Choose tracked files…", () => send("select"));
+  }
+  function files(data) {
+    const entries = data.files ?? [data];
+    if (!Array.isArray(entries) || !entries.length || entries.length > 8 ||
+        (data.files && (entries.length < 2 || data.path)) ||
+        entries.some(file => typeof file.path !== "string" || !file.path) ||
+        new Set(entries.map(file => file.path)).size !== entries.length) throw Error();
+    return entries;
   }
   function preview(data) {
     const deadline = Date.parse(data.expiresAt);
-    if (!data.approval || !Number.isFinite(deadline) || typeof data.content !== "string") throw Error();
+    if (!data.approval || !Number.isFinite(deadline) || files(data).some(file => typeof file.content !== "string")) throw Error();
     heading("Preview file handoff");
     panel.parentElement.querySelector(".local-runner").hidden = true;
-    note("Check the entire task and committed file for secrets. Preparing saves an unencrypted copy and reserves this ticket for manual work. No tool starts or receives data automatically.");
+    note("Check the entire task and every committed file for secrets. Preparing saves an unencrypted copy and reserves this ticket for manual work. No tool starts or receives data automatically.");
     details(data);
-    block("content", "Committed file", data.content);
+    files(data).forEach((file, index) => {
+      block(index ? "content-" + index : "content", "Committed file · " + file.path, file.content);
+    });
     note("Preview expires at " + new Date(deadline).toLocaleTimeString() + ".");
     function dismiss(expired) {
       const focus = panel.contains(document.activeElement) || !expired;
       clearTimeout(previewTimeout);
       panel.parentElement.querySelector(".local-runner").hidden = false;
       start();
-      if (expired) note("Preview expired. Choose the file again.");
+      if (expired) note("Preview expired. Choose the files again.");
       if (focus) $("#handoff-select").focus();
     }
     control("dismiss", "Go back", () => dismiss(false));
@@ -68,7 +78,8 @@ function filePanel(ticket) {
   }
   function details(data) {
     block("folder", "Copy folder", data.dir + "/files");
-    block("path", "File in this folder", data.path);
+    const paths = files(data).map(file => file.path);
+    block("path", paths.length === 1 ? "File in this folder" : "Files in this folder (" + paths.length + ")", paths.join("\n"));
     block("base", "Base commit", data.base);
     block("task", "Exact task", data.task);
   }
@@ -76,11 +87,12 @@ function filePanel(ticket) {
     heading(({ prepared: "Copy prepared", review: "Review manual change", accepted: "Accepted locally",
       cancelled: "Handoff cancelled", interrupted: "Handoff interrupted" })[data.status]);
     if (["prepared", "review"].includes(data.status)) {
-      note("Open only the copy folder in your editor or terminal. Read TASK.txt and edit only the copied file. The folder does not sandbox your tool. Check its permissions, account and costs yourself.");
+      note("Open only the copy folder in your editor or terminal. Read TASK.txt and edit only the selected files. Keep every file in place and avoid extra files. The folder does not sandbox your tool. Check its permissions, account and costs yourself.");
       note("Review creates a commit on a separate local branch. Your working files stay in place. Workngn cannot verify who made the edit.");
     } else if (data.status === "accepted") {
       note("Local acceptance does not merge or publish the change.");
-      panel.append(savedPublication({ ...data, id: ticketID }, true));
+      if (data.files) note("Publishing multi-file handoffs through Workngn is unavailable.");
+      else panel.append(savedPublication({ ...data, id: ticketID }, true));
     } else {
       note("This ticket is closed. Inspect any partial files before starting another ticket. Existing copies and branches remain on this Mac.");
     }
@@ -126,9 +138,10 @@ function filePanel(ticket) {
     try {
       let data = await call(action, fields);
       if (action === "select" && data && active()) {
-        const path = data.path;
-        data = await call("preview", { path });
-        if (data?.status !== "preview" || data.path !== path) throw Error();
+        const paths = data.paths ?? [data.path];
+        data = await call("preview", data.paths ? { paths } : { path: data.path });
+        if (data?.status !== "preview" || !Array.isArray(paths) || files(data).length !== paths.length ||
+            files(data).some((file, index) => file.path !== paths[index])) throw Error();
       }
       if (!active()) return;
       if (!data) return;

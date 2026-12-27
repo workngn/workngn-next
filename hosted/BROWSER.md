@@ -14,13 +14,55 @@ mux.Handle("/team/", hosteddb.TeamBrowser(api.Gate.Host, signInModule))
 
 An empty module disables sign-in. The operator supplies a reviewed JavaScript module exporting a default async function. On a sign-in click it obtains a fresh, single-use proof via the operator’s same-origin integration. The API verifier must validate identity, issuer, audience, expiry and replay protections independently. This code runs with access to the whole client. Never build it from request data, embed secrets in it or use the test verifier in a deployment.
 
-The client keeps drafts, workspace data and the CSRF value in memory. Reloading requires signing in again. The API also sets a secure HTTP-only cookie for up to one hour. Sign out before leaving a shared device. Each protected operation checks permission on the server. The active view refreshes about every four seconds and when returning to a tab. It clears the workspace if access cannot be verified. Removal cannot retract content already seen or copied.
+## Return to a session
+
+Reloading brings you back to the workspace chooser while your [browser session](HTTP.md#browser-session) is valid. No identity prompt is needed and the one-hour limit stays the same. Unsaved text is discarded. Sign in again after expiry or if an older session lacks the recovery cookie. Allow cookies for this site.
+
+Use **Check session** after an outage or when another tab changes the account. This reads the current session without replaying a save. Signing out or replacing the account in another tab clears the old view and drafts. Sign out before leaving a shared device. If sign-out could not be confirmed, check the session and try signing out again.
+
+The client keeps drafts, workspace data and the CSRF value in memory. Each protected operation checks permission on the server. The active view refreshes about every four seconds and when returning to a tab. It clears the workspace if access cannot be verified. Removal cannot retract content already seen or copied.
+
+## Request an invitation
+
+1. The owner opens **People → Manage access** and shares the workspace ID privately with the prospective teammate.
+2. The teammate signs in, opens **Workspaces → Request an invitation**, enters that workspace ID and chooses **Create request**. Send only the request code to the owner. Keep this page open to compare the reference or revoke the request.
+3. In **People**, the owner enters the code and selects **Review request**. Compare the entire confirmation reference directly with the requester through a separate trusted channel. A reference ties the request to a signed-in account. It cannot verify someone's name. If anything differs, cancel.
+4. The owner confirms the comparison, chooses **Viewer** or **Member** and selects **Confirm invitation**. Send both invitation IDs privately. Workngn sends nothing automatically.
+5. The teammate returns to **Workspaces**, enters both IDs under **Have an invitation?** and checks the workspace and role. Only **Accept invitation** joins the workspace.
+
+Requests expire after at most 15 minutes and end on sign-out. A new request replaces the previous one across all workspaces for that account. Once the owner creates an invitation, the request is spent. The invitation is separate and the owner can revoke it. If you already know the exact verified provider and recipient IDs, **Invite by identity provider** remains available.
+
+## Choose a display name
+
+Open **People** in the shared workspace. Everyone, including a viewer, can choose their own name for this workspace. Enter up to 60 characters and choose **Save name**. Save an empty field to clear the name. If another tab saved a change first, compare the saved name with your draft before trying again.
+
+These names are voluntary and unverified. Leave out email addresses and private details. Only the operator’s identity provider can verify an identity. A name does not change someone’s role. Owners manage invitations and access separately.
+
+The directory and conversations update when names change. Open **Tickets** or reload a ticket to refresh names in assignments and history. Matching names include a short reference. People without names have a role and reference. Removed members leave the directory and their old messages show **Former member**.
+
+## Download your contributions
+
+Open **People** in a workspace and choose **Download my contributions**. Owners, members and viewers can save their own display name, posts and replies as `workngn-contributions.json`. The file excludes tickets and other people’s messages. Protect it like any other copy of your conversations.
+
+The browser reads up to 25 messages at a time. New posts in channels it has already read can be missed. Start a fresh download if you need to include them. **Cancel download** discards the collected pages. The browser checks access once more before requesting the download. An interrupted transfer, loss of access or a file over 64 MiB stops preparation without offering a partial file. Losing access later cannot recall a file you already saved.
+
+The [staging export protocol](HTTP.md#export-your-contributions) describes the fields and page cursors.
 
 ## Check workspace usage
 
 As an owner, open **People → View usage**. Use **Refresh usage** to get a new snapshot without clearing your invitation draft. Only owners see this summary. It counts active seats and current records in this workspace. Messages and replies are counted separately.
 
 The [staging plan](README.md#workspace-usage-and-seats) is optional. Without a configured plan, the summary shows the active count alone. If the workspace is full, a pending invitation can be reviewed and accepted again when a seat opens, provided it has not expired or been revoked. No price, checkout or provider charges are included.
+
+## Triage shared tickets
+
+In **Tickets**, filter by status, priority and assignee. Filters apply together to the loaded workspace. Choose **Clear filters** to see all tickets. Reopen **Tickets** to refresh the list.
+
+Owners and members can open a ticket and choose **Update details**. Assign it to an active owner or member or leave it unassigned. Check the person in **People** before assigning work. Your own assignment is labeled **You**. Member references work only in their workspace. An inactive assignment can be kept or cleared. Viewers can inspect tickets and activity.
+
+**Save details** checks the version you opened. If another person saved first, compare the latest saved text and details with your draft, then decide whether to **Save reviewed details**. The same check applies to edits of the ticket text. **Reload ticket** opens the latest saved version.
+
+**Activity** lists changes to assignment, priority and status in save order. Each page shows up to ten entries. **Show more activity** loads the next page. Ticket descriptions and sign-in identities stay out of this list. Older tickets start recording activity after migration.
 
 ## Try two people locally
 
@@ -38,6 +80,8 @@ The walkthrough configures a two-seat example plan only in its test database. Th
 3. The member replies while keeping a channel draft. Returning members choose an active workspace by name and role. Matching names include a workspace ID to distinguish them.
 4. Both people choose **Make ticket** on the same reply and review the proposed text. The first save creates one ticket. The other person keeps their draft and can open the existing ticket. **Tickets** lists both linked and standalone tickets. **Open conversation** returns to the exact source in the thread.
 5. Both edit the same standalone ticket. Each save requires the version originally read. If a teammate saved first, the editor displays the latest saved text beside the unsaved draft. Compare and adjust the draft before choosing **Save reviewed changes**. The same check applies again on every save.
-6. The owner confirms removal. The member loses the open view and the workspace disappears from the directory. A new invitation as a viewer restores read access only. Both people sign out.
+6. Both people change the same ticket’s details and review a conflict. They combine filters and inspect activity.
+7. Save your contributions and inspect the JSON. Check that a viewer can export only their own contributions. Cancel a download during its second batch and retry after an interrupted request.
+8. The owner confirms removal while another member window is preparing a download. No file is offered. The member loses the open view and the workspace disappears from the directory. A new invitation as a viewer restores read access only. They check that a second workspace can reuse the same ticket ID with independent details and history. Both people sign out.
 
-Use the channel selector on narrow screens. Enter sends a message and Shift+Enter adds a line break. Team members are labeled with a short account reference. Only the identity provider can verify who owns an account. Workspace changes, sign-out and reload discard unsaved text.
+Use the channel selector on narrow screens. Enter sends a message and Shift+Enter adds a line break. Workspace changes, sign-out and reload discard unsaved text.

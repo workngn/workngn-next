@@ -62,6 +62,9 @@ func channelRequest[T any](ctx context.Context, s Store, session Session, space 
 		}
 		return err
 	})
+	if errors.Is(err, ErrNameConflict) {
+		return zero, ErrNameConflict
+	}
 	if errors.Is(err, hosted.ErrDenied) || errors.Is(err, pgx.ErrNoRows) {
 		return zero, hosted.ErrDenied
 	}

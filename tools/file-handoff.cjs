@@ -21,10 +21,16 @@ async function test(engine, home, binary) {
   const source = path.join(repo, "layout.css");
   const base = "/* <img src=x onerror=alert(1)> */\nbody { color: red; }\n";
   fs.writeFileSync(source, base);
-  git("add", "layout.css");
+  fs.mkdirSync(path.join(repo,"lib"));
+  fs.writeFileSync(path.join(repo,"lib/test.js"), "// committed test\n");
+  git("add", "layout.css", "lib/test.js");
   git("-c", "user.name=Test", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "Initial");
   const head = git("rev-parse", "HEAD");
+  fs.writeFileSync(source, "staged\n");
+  git("add","layout.css");
   fs.writeFileSync(source, "unsaved\n");
+  const dirty = git("status","--porcelain");
+  const index = git("write-tree");
 
   // Use a pipe for the helper's inherited stdin, even when Node uses sockets.
   const child = spawn("/bin/sh", ["-c", 'cat | "$1" -desktop -desktop-handoff -repo "$2" -listen 127.0.0.1:0',
@@ -45,16 +51,33 @@ async function test(engine, home, binary) {
         body: JSON.stringify({ title, provider: "demo", description: "Improve contrast." }) });
       assert.equal(created.status, 200);
     }
-    browser = await engine.launch();
+    const post = async (route, payload) => {
+      const response = await fetch(origin + "api/workspace/" + route, {
+        method: "POST", headers, body: JSON.stringify(payload)
+      });
+      assert.equal(response.status, 200);
+      return response.json();
+    };
+    await post("projects", {name: "Newsletter"});
+    await post("messages", {channelID: "C-1", body: "Enhance contrast"});
+    const project = await post("items", {projectID: "P-1", messageID: "M-1", title: "Parallel task"});
+    await post("items/WNG-1/review", {action: "create", expectedItem: project.items[0]});
+    browser = await engine.launch({headless: true});
     const page = await browser.newPage({ viewport: { width: 1024, height: 720 } });
     page.setDefaultTimeout(5000);
     let decline = true;
     let expire = true;
+    let declineShare = true;
     await page.exposeFunction("testBridge", async message => {
       assert.equal(message.workspaceID, workspaceID);
-      assert.match(message.ticketID, /^WNG-[12]$/);
+      assert.match(message.ticketID, /^WNG-[123]$/);
       const { action } = JSON.parse(message.body);
-      if (action === "select") return { status: 200, body: JSON.stringify({ path: "layout.css" }) };
+      if (action === "select") return { status: 200, body: JSON.stringify(
+        message.ticketID === "WNG-1" ? { path: "layout.css" } : { paths: ["lib/test.js", "layout.css"] }) };
+      if (action === "share" && declineShare) {
+        declineShare = false;
+        return { status: 409, body: JSON.stringify({ cancelled: true }) };
+      }
       if (action === "prepare" && decline) {
         decline = false;
         return { status: 409, body: JSON.stringify({ cancelled: true }) };
@@ -149,14 +172,75 @@ async function test(engine, home, binary) {
     await page.reload();
     await expect(page.locator(".file-handoff")).toContainText("could not be verified");
     await expect(page.locator("body")).not.toContainText(receipt.url);
+    async function prepare(id) {
+      await page.goto(origin + "#" + id);
+      await press("select");
+      await expect(field("prepare")).toBeVisible();
+      assert.equal(await field("path").textContent(), "lib/test.js\nlayout.css");
+      assert.equal(await field("content").textContent(), "// committed test\n");
+      assert.equal(await field("content-1").textContent(), base);
+      assert(await page.evaluate(() => document.querySelector("main").scrollWidth <= document.querySelector("main").clientWidth));
+      await press("prepare");
+      await expect(field("heading")).toHaveText("Copy prepared");
+      const location = await field("folder").textContent();
+      assert(location.startsWith(home + "/") && location.endsWith("/files"));
+      assert.deepEqual(fs.readdirSync(location).sort(), ["TASK.txt", "layout.css", "lib"]);
+      return location;
+    }
+    const retained = await prepare("WNG-2");
+    const active = await prepare("WNG-3");
+    assert.notEqual(retained, active);
+    fs.writeFileSync(path.join(active, "layout.css"), base.replace("red","gold"));
+    fs.writeFileSync(path.join(active, "lib/test.js"), "// regression\n");
+    fs.writeFileSync(path.join(active, "extra.js"), "// unrelated\n");
+    await press("review");
+    await expect(field("reload")).toBeVisible();
+    fs.unlinkSync(path.join(active,"extra.js"));
+    await page.reload();
+    await press("review");
+    await expect(field("patch")).toContainText("+// regression");
+    await expect(field("patch")).toContainText("+body { color: gold; }");
+    const reviewed = await field("commit").textContent();
     await page.goto(origin + "#WNG-2");
-    await press("select");
-    await press("prepare");
-    const retained = await field("folder").textContent();
+    await expect(field("heading")).toHaveText("Copy prepared");
+    assert.equal(fs.readFileSync(path.join(retained,"layout.css"),"utf8"),base);
     await press("cancel");
     await expect(field("heading")).toHaveText("Handoff cancelled");
     assert(fs.existsSync(retained));
+    await page.goto(origin + "#WNG-3");
+    await expect(field("commit")).toHaveText(reviewed);
+    await observer.goto(origin + "#WNG-3");
+    await observer.reload(); // A hash change alone retains the public backlog snapshot.
+    await expect(observer.locator("#ticket")).toContainText("Private file handoff");
+    assert.doesNotMatch(JSON.stringify(await state()), /lib\/test\.js|regression|gold/);
+    fs.writeFileSync(path.join(active,"lib/test.js"),"// revised\n");
+    await press("accept");
+    await expect(field("reload")).toBeVisible();
+    await page.reload();
+    await press("review");
+    await expect(field("patch")).toContainText("+// revised");
+    await press("accept");
+    await expect(field("heading")).toHaveText("Accepted locally");
+    await expect(page.locator(".file-handoff")).toContainText("Publishing multi-file handoffs through Workngn is unavailable");
+    await expect(page.locator(".file-handoff .publication")).toHaveCount(0);
+    const accepted = await field("commit").textContent();
+    assert.notEqual(accepted,reviewed);
+    const summary = "Project ticket WNG-1 · Git review WNG-3 accepted locally. No merge or push.";
+    await expect(field("summary")).toHaveText(summary);
+    const thread = () => fetch(origin + "api/workspace").then(r => r.json()).then(w => w.messages);
+    await press("share");
+    await expect(field("share")).toBeFocused();
+    assert.equal((await thread()).length, 1);
+    await press("share");
+    await expect(field("share")).toHaveCount(0);
+    const messages = await thread();
+    assert.equal(messages.length, 2);
+    assert.equal(messages[1].parentID, "M-1");
+    assert.equal(messages[1].body, summary);
+    assert.equal(git("diff","--name-only",head.trim(),accepted),"layout.css\nlib/test.js\n");
     assert.equal(git("rev-parse", "HEAD"), head);
+    assert.equal(git("status","--porcelain"),dirty);
+    assert.equal(git("write-tree"),index);
     assert.equal(fs.readFileSync(source, "utf8"), "unsaved\n");
     console.log(engine.name() + " file handoff passed");
   } finally {

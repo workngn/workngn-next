@@ -24,7 +24,7 @@ type API struct {
 	Store  Store
 }
 
-var validTicketVersion = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+var validUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 var errMalformed = errors.New("invalid request")
 
@@ -44,6 +44,9 @@ func (a API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, errMalformed):
 		w.WriteHeader(http.StatusBadRequest)
 		out = map[string]string{"error": "Invalid request."}
+	case errors.Is(err, ErrNameConflict):
+		w.WriteHeader(http.StatusConflict)
+		out = map[string]string{"error": "Name changed. Refresh before saving."}
 	case errors.Is(err, ErrTicketConflict):
 		w.WriteHeader(http.StatusConflict)
 		out = map[string]string{"error": "Ticket changed. Read it again before saving."}
@@ -84,11 +87,33 @@ func (a API) dispatch(w http.ResponseWriter, r *http.Request) (any, error) {
 		if !fields(in, "proof") || in["proof"] == "" {
 			return nil, errMalformed
 		}
-		cookie, csrf, err := a.Issuer.SignIn(ctx, in["proof"])
+		recovery := nonce()
+		csrf := requestProof(recovery)
+		cookie, err := a.Issuer.issue(ctx, in["proof"], csrf)
 		if err != nil {
 			return nil, err
 		}
 		http.SetCookie(w, cookie)
+		http.SetCookie(w, sessionCookie(recoveryName, recovery, cookie.MaxAge))
+		return map[string]string{"csrf": csrf}, nil
+	}
+
+	// Only this read-only bootstrap can recover the in-memory proof.
+	// The same HTTPS, exact-origin and JSON checks above always apply.
+	if r.URL.Path == "/api/session/resume" {
+		if !fields(in) {
+			return nil, errMalformed
+		}
+		marker := r.Header.Values("X-Workngn-Resume")
+		cookies, recovery := r.CookiesNamed(cookieName), r.CookiesNamed(recoveryName)
+		if len(marker) != 1 || marker[0] != "1" || len(r.Header.Values("X-Workngn-CSRF")) != 0 ||
+			len(cookies) != 1 || len(cookies[0].Value) != 43 || len(recovery) != 1 || len(recovery[0].Value) != 43 {
+			return nil, hosted.ErrDenied
+		}
+		csrf := requestProof(recovery[0].Value)
+		if err := a.Store.withSession(ctx, reference(cookies[0].Value, csrf), nil); err != nil {
+			return nil, err
+		}
 		return map[string]string{"csrf": csrf}, nil
 	}
 
@@ -103,7 +128,8 @@ func (a API) dispatch(w http.ResponseWriter, r *http.Request) (any, error) {
 		if err := a.Store.SignOut(ctx, session); err != nil {
 			return nil, err
 		}
-		http.SetCookie(w, &http.Cookie{Name: cookieName, Path: "/", MaxAge: -1, Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+		http.SetCookie(w, sessionCookie(cookieName, "", -1))
+		http.SetCookie(w, sessionCookie(recoveryName, "", -1))
 		return nil, nil
 	}
 	return a.execute(ctx, session, r.URL.Path, in)
@@ -163,6 +189,14 @@ func (a API) execute(ctx context.Context, session Session, path string, in map[s
 	recipient := Subject{Issuer: in["recipientIssuer"], ID: in["recipientID"]}
 	target := hosted.Target{WorkspaceID: workspace, TicketID: in["ticketID"]}
 	switch path {
+	case "/api/account/export":
+		limit, err := strconv.Atoi(in["limit"])
+		if !fields(in, "workspaceID", "afterChannelID", "afterMessageID", "limit") ||
+			(in["afterChannelID"] == "") != (in["afterMessageID"] == "") ||
+			err != nil || strconv.Itoa(limit) != in["limit"] || limit < 1 || limit > maxContributions {
+			return nil, errMalformed
+		}
+		return a.Store.Contributions(ctx, session, workspace, in["afterChannelID"], in["afterMessageID"], limit)
 	case "/api/workspaces/usage":
 		if !fields(in, "workspaceID") {
 			return nil, errMalformed
@@ -180,6 +214,26 @@ func (a API) execute(ctx context.Context, session Session, path string, in map[s
 		}
 		id, err := a.Store.CreateWorkspace(ctx, session, in["name"])
 		return map[string]string{"workspaceID": id}, err
+	case "/api/invite-requests/create":
+		if !fields(in, "workspaceID") || !validUUID.MatchString(workspace) {
+			return nil, errMalformed
+		}
+		return a.Store.RequestInvite(ctx, session, workspace)
+	case "/api/invite-requests/read", "/api/invite-requests/revoke":
+		if !fields(in, "workspaceID", "code") || !validUUID.MatchString(workspace) || !validRequestCode(in["code"]) {
+			return nil, errMalformed
+		}
+		if path == "/api/invite-requests/read" {
+			return a.Store.ReadRequest(ctx, session, workspace, in["code"])
+		}
+		return nil, a.Store.RevokeRequest(ctx, session, workspace, in["code"])
+	case "/api/invite-requests/confirm":
+		role := hosted.Role(in["role"])
+		if !fields(in, "workspaceID", "code", "confirmation", "role") || !validUUID.MatchString(workspace) || !validRequestCode(in["code"]) || !validUUID.MatchString(in["confirmation"]) || (role != hosted.Member && role != hosted.Viewer) {
+			return nil, errMalformed
+		}
+		id, err := a.Store.ConfirmRequest(ctx, session, workspace, in["code"], in["confirmation"], role)
+		return map[string]string{"inviteID": id}, err
 	case "/api/invites/create":
 		if !fields(in, "workspaceID", "recipientIssuer", "recipientID", "role") {
 			return nil, errMalformed
@@ -197,6 +251,11 @@ func (a API) execute(ctx context.Context, session Session, path string, in map[s
 			return nil, a.Store.AcceptInvite(ctx, session, workspace, in["inviteID"])
 		}
 		return nil, a.Store.RevokeInvite(ctx, session, workspace, in["inviteID"])
+	case "/api/members/name":
+		if !fields(in, "workspaceID", "name", "expectedName") || !validMemberName(in["name"]) || !validMemberName(in["expectedName"]) {
+			return nil, errMalformed
+		}
+		return a.Store.SetMemberName(ctx, session, workspace, in["expectedName"], in["name"])
 	case "/api/members/remove":
 		if !fields(in, "workspaceID", "recipientIssuer", "recipientID") {
 			return nil, errMalformed
@@ -214,14 +273,34 @@ func (a API) execute(ctx context.Context, session Session, path string, in map[s
 		}
 		message, err := a.Store.PostMessage(ctx, session, workspace, in["channelID"], in["parentID"], in["body"])
 		return map[string]any{"message": message}, err
-	case "/api/channels/list", "/api/messages/list", "/api/tickets/list":
+	case "/api/members/directory", "/api/tickets/activity", "/api/members/list", "/api/channels/list", "/api/messages/list", "/api/tickets/list":
 		limit, err := strconv.Atoi(in["limit"])
 		if err != nil || strconv.Itoa(limit) != in["limit"] || limit < 1 || limit > 100 {
 			return nil, errMalformed
 		}
-		if path == "/api/channels/list" || path == "/api/tickets/list" {
+		if path == "/api/tickets/activity" {
+			if !fields(in, "workspaceID", "ticketID", "after", "limit") {
+				return nil, errMalformed
+			}
+			var after int64
+			if in["after"] != "" {
+				after, err = strconv.ParseInt(in["after"], 10, 64)
+				if err != nil || after <= 0 || strconv.FormatInt(after, 10) != in["after"] {
+					return nil, errMalformed
+				}
+			}
+			return a.Store.Activity(ctx, session, target, after, limit)
+		}
+		if path != "/api/messages/list" {
 			if !fields(in, "workspaceID", "after", "limit") {
 				return nil, errMalformed
+			}
+			if path == "/api/members/list" || path == "/api/members/directory" {
+				if in["after"] != "" && !validUUID.MatchString(in["after"]) {
+					return nil, errMalformed
+				}
+				members, err := a.Store.members(ctx, session, workspace, in["after"], limit, path == "/api/members/list")
+				return map[string]any{"members": members}, err
 			}
 			if path == "/api/tickets/list" {
 				tickets, err := a.Store.Tickets(ctx, session, workspace, in["after"], limit)
@@ -251,8 +330,14 @@ func (a API) execute(ctx context.Context, session Session, path string, in map[s
 			return nil, errMalformed
 		}
 		return nil, a.Store.Create(ctx, session, target, in["body"])
+	case "/api/tickets/triage":
+		v := Triage{Status: in["status"], Priority: in["priority"], AssigneeID: in["assigneeID"]}
+		if !fields(in, "workspaceID", "ticketID", "status", "priority", "assigneeID", "version") || !v.valid() || !validUUID.MatchString(in["version"]) {
+			return nil, errMalformed
+		}
+		return a.Store.Triage(ctx, session, target, v, in["version"])
 	case "/api/tickets/edit":
-		if !fields(in, "workspaceID", "ticketID", "body", "version") || len(in["body"]) < 1 || len(in["body"]) > 32768 || !validTicketVersion.MatchString(in["version"]) {
+		if !fields(in, "workspaceID", "ticketID", "body", "version") || len(in["body"]) < 1 || len(in["body"]) > 32768 || !validUUID.MatchString(in["version"]) {
 			return nil, errMalformed
 		}
 		return a.Store.Edit(ctx, session, target, in["body"], in["version"])

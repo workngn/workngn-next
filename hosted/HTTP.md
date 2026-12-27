@@ -14,9 +14,13 @@ Serve the handler over direct HTTPS on a dedicated origin. All requests use POST
 
 ## Browser session
 
-Exchange the trusted sign-in proof once. The server sets a secure, HTTP-only, strict SameSite cookie named `__Host-workngn` on the root path with no Domain attribute. Keep the separate returned `csrf` value in memory and send it in `X-Workngn-CSRF` on every subsequent request. Never put evidence, cookies or request values in URLs, storage, diagnostics or logs.
+Exchange the trusted sign-in proof once. The HTTPS handler sets two host-only, Secure, HTTP-only, strict SameSite cookies on the root path. `__Host-workngn` identifies the session and `__Host-workngn-recovery` holds an independent random recovery value. Each expires within an hour. Keep the separate returned `csrf` value in page memory and send it in `X-Workngn-CSRF` on ordinary reads and writes, including sign-out. Never put sign-in evidence, cookies or request values in URLs, web storage, diagnostics or logs.
 
-Sign-out revokes the server session before clearing the cookie. Discard the in-memory value. If a page reload loses that value, sign in again. The old session expires within an hour. Clearing a cookie alone does not revoke it. The service rechecks access for each operation. Removing a member blocks subsequent access to that workspace even while their session remains valid elsewhere.
+On reload, POST an empty JSON object to `/api/session/resume` with exactly one `X-Workngn-Resume: 1` header and no CSRF header. The same HTTPS, origin and JSON rules apply. Both cookies must match a single active session. The server derives the request value from the recovery cookie using SHA-256 with a fixed context prefix and verifies the digest of the session cookie and request value against the live session. A successful response returns only the original `csrf` value. It calls no identity provider, sets no cookies and never extends the expiry. Read `/api/workspaces/list` with the recovered value to check current access.
+
+Treat the cookie pair as sensitive as a signed-in session. Trusted same-origin scripts can request the in-memory proof. Keep untrusted content and services off the entire host because cookies are shared across ports. Neither cookie alone can resume the session. Older sessions without the recovery cookie require a fresh sign-in after reload. No database migration is needed.
+
+Sign-out revokes the session before expiring both cookies. Clearing browser data alone does not revoke a server session. After a session change discard drafts, pending responses and the in-memory request value. Other tabs may request a fresh session check but must never receive credentials from another tab. On failure, keep workspace content hidden. A transient outage permits a manual retry of the check only. Never replay an interrupted write.
 
 ## Requests
 
@@ -25,10 +29,16 @@ Success returns HTTP 200. A dash in the response column means an empty object.
 | Path | Request fields | Response fields |
 | --- | --- | --- |
 | `/api/sign-in` | `proof` | `csrf` |
+| `/api/session/resume` | Empty object | `csrf` |
 | `/api/sign-out` | Empty object | — |
+| `/api/account/export` | `workspaceID`, `afterChannelID`, `afterMessageID`, `limit` | `name`, `messages` |
 | `/api/workspaces/usage` | `workspaceID` | `plan`, `seatLimit`, `activeSeats`, `channels`, `messages`, `replies`, `tickets` |
 | `/api/workspaces/list` | Empty object | `workspaces` |
 | `/api/workspaces/create` | `name` | `workspaceID` |
+| `/api/invite-requests/create` | `workspaceID` | `code`, `confirmation`, `expiresAt` |
+| `/api/invite-requests/read` | `workspaceID`, `code` | `confirmation`, `expiresAt` |
+| `/api/invite-requests/revoke` | `workspaceID`, `code` | — |
+| `/api/invite-requests/confirm` | `workspaceID`, `code`, `confirmation`, `role` | `inviteID` |
 | `/api/invites/create` | `workspaceID`, `recipientIssuer`, `recipientID`, `role` | `inviteID` |
 | `/api/invites/read` | `workspaceID`, `inviteID` | `name`, `role` |
 | `/api/invites/revoke` | `workspaceID`, `inviteID` | — |
@@ -41,9 +51,14 @@ Success returns HTTP 200. A dash in the response column means an empty object.
 | `/api/tickets/from-message` | `workspaceID`, `channelID`, `messageID`, `body` | `ticket` |
 | `/api/tickets/list` | `workspaceID`, `after`, `limit` | `tickets` |
 | `/api/tickets/source` | `workspaceID`, `ticketID` | `channel`, `message`, `root` |
+| `/api/members/directory` | `workspaceID`, `after`, `limit` | `members` |
+| `/api/members/name` | `workspaceID`, `name`, `expectedName` | `id`, `name`, `role`, `self` |
+| `/api/members/list` | `workspaceID`, `after`, `limit` | `members` |
+| `/api/tickets/activity` | `workspaceID`, `ticketID`, `after`, `limit` | `version`, `status`, `priority`, `assigneeID`, `events` |
+| `/api/tickets/triage` | `workspaceID`, `ticketID`, `version`, `status`, `priority`, `assigneeID` | `body`, `version`, `status`, `priority`, `assigneeID` |
 | `/api/tickets/create` | `workspaceID`, `ticketID`, `body` | — |
-| `/api/tickets/read` | `workspaceID`, `ticketID` | `body`, `version` |
-| `/api/tickets/edit` | `workspaceID`, `ticketID`, `body`, `version` | `body`, `version` |
+| `/api/tickets/read` | `workspaceID`, `ticketID` | `body`, `version`, `status`, `priority`, `assigneeID` |
+| `/api/tickets/edit` | `workspaceID`, `ticketID`, `body`, `version` | `body`, `version`, `status`, `priority`, `assigneeID` |
 
 The workspace list contains only active memberships for the signed-in person. Each entry has `id`, `name` and the current `role` (`owner`, `member` or `viewer`). Entries sort by UTF-8 name and then ID. An empty array means no active memberships. Pending invitations stay separate. Use the ID for selection because names can repeat. Render names as untrusted text. Refresh after joining or changing access and clear stale selections on loss of access. The directory does not grant access to any operation.
 
@@ -57,9 +72,43 @@ All active workspace roles can list channels and messages. Pages are oldest firs
 
 Owners and members can turn a message or reply into a ticket. Send the reviewed ticket text as `body` (1 to 32,768 UTF-8 bytes, excluding blank inputs). A source can have only one ticket. If another writer created it first or a request ended without confirmation, refresh the ticket list before retrying. The service never replaces that writer’s text during creation.
 
-Any active member, including a viewer, can list tickets using the same pagination fields as channels. Ticket objects contain `id`, `body`, `version`, `channelID` and `messageID`. The last two are empty for independent tickets. Use `/api/tickets/source` with a linked ticket ID to read the channel, original message and top-level thread message. For a top-level source, `message` and `root` are identical. Edits keep the original link.
+Any active member, including a viewer, can list tickets using the same pagination fields as channels. Ticket objects contain `id`, `body`, `version`, `status`, `priority`, `assigneeID`, `channelID` and `messageID`. The last two are empty for independent tickets. Use `/api/tickets/source` with a linked ticket ID to read the channel, original message and top-level thread message. For a top-level source, `message` and `root` are identical. Edits keep the original link.
 
-Send the exact `version` that accompanied the text when editing began. Every successful save returns a new version, even if the text is unchanged. A missing or malformed version returns HTTP 400. An authorized editor who submits an outdated version gets HTTP 409 with only an error message. Keep their draft in memory, read the ticket again and compare it with the new text. Save again only after the editor reviews the changes and chooses to submit against the new version. If access is denied, stop and clear the workspace view.
+### Invitation requests
+
+The current session supplies the requester identity. Provide only a workspace UUID at creation. A valid UUID is accepted without disclosing which workspaces exist. The response contains a single-use random code, a separate confirmation reference and an expiration timestamp. Keep both values out of logs, URLs and persistent client storage. The requester can revoke the request before use. Creating another request replaces the previous one for this account. Sign-out or session expiry invalidates a pending code.
+
+Only a current owner of the requested workspace may read the reference. [Compare the reference separately](BROWSER.md#request-an-invitation) before confirming with the exact code, reference and selected role. Confirmation atomically consumes the request and creates an ordinary invitation for that signed-in identity. Duplicate confirmation is denied. If the result was uncertain, ask for a new request. A replacement invitation supersedes the previous pending invitation in that workspace.
+
+The existing invitation preview, revocation and explicit acceptance endpoints apply. The code and reference grant no membership and cannot substitute for an invitation ID. A valid invitation still requires the intended identity, current owner authority and an available seat.
+
+### Export your contributions
+
+An active member, including a viewer, can export their own display name and authored posts and replies in one workspace. The session selects the author. Each row contains `channelID`, `id`, `parentID`, `body` and `createdAt`. Top-level posts have an empty `parentID`. The service includes only the reference to a reply’s parent. It never expands a conversation or returns other members’ names, sign-in identifiers or permissions.
+
+1. Start with empty strings for both cursor fields. Set `limit` to a decimal string from 1 to 25.
+2. Continue with the last returned row’s `channelID` and `id` as `afterChannelID` and `afterMessageID`. Both values must identify a post by the current person in this workspace. Stop on a short page.
+3. Each page checks the session and membership again. On access loss, stop and clear any partial export. Do not continue under another session or workspace.
+
+Messages sort by channel ID and then by position within the channel. This is a live read. New posts to earlier channels can be missed while paging. Restart from the first page for a fresh export. Protect downloaded text because it can contain sensitive information supplied by the author.
+
+### Names in a workspace
+
+Any active member, including a viewer, can read the current directory and change only their own name. Each entry contains an opaque workspace-specific `id`, a voluntary `name`, the current `role` and a boolean `self`. Use the same pagination as assignment choices. Names can repeat or be empty. Render them as untrusted text and distinguish people by reference. Never use a display name to authorize an action.
+
+Send the exact name last read as `expectedName`. A mismatched name returns HTTP 409. Read the current entry before retrying. A new name can contain up to 60 Unicode code points without surrounding whitespace, control characters, bidirectional controls or line separators. Send an empty string to clear the name.
+
+Use the current workspace directory to label message `authorID` and ticket `assigneeID` values. A rename changes the display across old messages and assignments. Removed members disappear from the directory. Keep the opaque reference as a fallback. Discard names when switching workspaces or losing access.
+
+### Ticket assignments and activity
+
+Any active member can view assignment choices and ticket activity. Both take an empty `after` for the first page and a decimal string `limit` from 1 to 100. Continue with the last entry’s `id` until a short page. Use a new first page after changes.
+
+- Assignment choices include only active owners and members, ordered by opaque workspace-specific `id`. Each entry includes `name`, `role` and a boolean `self`. Another workspace’s ID cannot be used. Previously assigned IDs can outlive eligibility.
+- Owners and members can save all three fields together. Set `assigneeID` to an eligible choice, keep the existing assignment or send an empty string to clear it. Use `backlog`, `in_progress`, `review` or `done` for status and `low`, `normal`, `high` or `urgent` for priority. New tickets start unassigned with normal priority in the backlog.
+- Activity includes the current fields and version plus events in save order. Each event has a string `id`, timestamp `at`, boolean `created` and `changes` containing string `field`, `from` and `to` values. Creation records initial values. Older tickets have no invented creation event. Text edits and identical saves add no events.
+
+Triage and text edits share one version. Send the exact `version` that accompanied the text when editing began. Every successful save returns a new version, even if the text is unchanged. A missing or malformed version returns HTTP 400. An authorized editor who submits an outdated version gets HTTP 409 with only an error message. Keep their draft in memory, read the ticket again and compare it with the new text. Save again only after the editor reviews the changes and chooses to submit against the new version. If access is denied, stop and clear the workspace view.
 
 Errors return one `error` string. HTTP 400 indicates malformed input or an unknown operation. HTTP 403 covers invalid evidence, missing or stale credentials, unavailable records and denied access. HTTP 503 indicates an unavailable service or an uncertain write. Check the current state before retrying a write.
 
@@ -67,7 +116,7 @@ Errors return one `error` string. HTTP 400 indicates malformed input or an unkno
 
 With PostgreSQL tools on PATH, run `go test -race -count=1 -run '^TestHTTPS' .` inside this directory. The tests use a temporary PostgreSQL cluster, loopback TLS and independent cookie jars. The identity fixture exists only in test code.
 
-Keep public access disabled. Launch still needs a real identity provider and proof exchange, invitation delivery and confirmation, session recovery and revocation controls, rate limits, trusted TLS infrastructure, safe monitoring, protected backups and an independent recovery rehearsal. Staging grants no agent, billing or publishing authority.
+Keep public access disabled. Launch still needs a real identity provider and proof exchange, invitation delivery and confirmation, account recovery and remote revocation controls, rate limits, trusted TLS infrastructure, safe monitoring, protected backups and an independent recovery rehearsal. Staging grants no agent, billing or publishing authority.
 
 ## Workspace directory migration
 

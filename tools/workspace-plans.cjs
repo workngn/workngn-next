@@ -1,0 +1,239 @@
+// Run node tools/workspace-plans.cjs with local Playwright and both engines.
+// Disposable loopback workspaces only. No provider or remote Git access.
+const { chromium, webkit, expect } = require("@playwright/test");
+const assert = require("node:assert/strict");
+const { execFileSync, spawn } = require("node:child_process");
+const { once } = require("node:events");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+
+// Exercise restored plans in two windows. An ordinary ticket with matching
+// metadata must never be counted as a ready or waiting subtask.
+async function readiness({ context, page, target, post, snapshot }) {
+  await post("items/WNG-5", {title:"Proofread " + "X".repeat(180), assigneeID:"A-1"});
+  await post("items", {projectID:"P-1", title:"Publish archive", assigneeID:"A-1", priority:"high"});
+  const route = hash => target.split("#")[0] + hash;
+  const editor = await context.newPage();
+  await editor.goto(route("#item/WNG-2"));
+  async function dependency(status) {
+    await editor.locator("[data-action=edit]").click();
+    await editor.locator("dialog[open] [name=status]").selectOption(status);
+    await editor.locator("dialog[open] [type=submit]").press("Enter");
+    await expect(editor.locator("dialog[open]")).toHaveCount(0);
+  }
+  async function fits(selector) {
+    assert(await page.locator(selector).evaluate(el => el.scrollWidth <= el.clientWidth));
+  }
+  await page.goto(route("#project/P-1/board"));
+  await page.reload();
+  const select = page.locator("#ticket-readiness");
+  const count = page.locator("#ticket-count");
+  const search = page.locator("#ticket-search");
+  await expect(count).toHaveText("6 of 6 tickets");
+  await fits("#view");
+  await select.selectOption("ready");
+  await expect(count).toHaveText("2 of 6 tickets");
+  await page.locator("#ticket-assignee").selectOption("A-1");
+  await page.locator("#ticket-priority").selectOption("high");
+  await page.locator("#ticket-status").selectOption("backlog");
+  await search.fill("publish");
+  await expect(count).toHaveText("1 of 6 tickets");
+  await search.press("Enter");
+  await expect(page.locator('.ticket[href="#item/WNG-3"]')).toBeFocused();
+  await page.locator('.toolbar [href="#project/P-1/list"]').press("Enter");
+  await expect(select).toHaveValue("ready");
+  await select.focus();
+  await dependency("in_progress");
+  await expect(count).toHaveText("0 of 6 tickets", {timeout: 10000});
+  await expect(select).toBeFocused();
+  await select.selectOption("waiting");
+  await expect(count).toHaveText("1 of 6 tickets");
+  await expect(search).toHaveValue("publish");
+  await expect(page.locator(".list .task-links")).toContainText("Waiting on WNG-2");
+  await page.locator(".waiting a").press("Enter");
+  await expect(page.locator(".detail-top .number")).toHaveText("WNG-2");
+  await page.goBack();
+  await expect(select).toHaveValue("waiting");
+  await page.locator("#ticket-reset").press("Enter");
+  await expect(search).toBeFocused();
+  await expect(count).toHaveText("6 of 6 tickets");
+  await fits("#view");
+  await page.locator('.toolbar [href="#project/P-1/board"]').press("Enter");
+  await expect(page.locator(".board .waiting")).toHaveCount(1);
+  await page.locator('[data-task-for="WNG-3"][href="#item/WNG-1"]').press("Enter");
+  await expect(page.locator("#plan-title")).toHaveText("Subtasks · 0 of 2 done");
+
+  await page.goto(route("#agents"));
+  const agentTask = page.locator('.agent-ticket[href="#item/WNG-3"] + .task-links');
+  await expect(agentTask).toContainText("Waiting on WNG-2");
+  await expect(page.locator(".agent-profile .task-links")).toHaveCount(2);
+  await fits("#agents-panel");
+  await agentTask.locator('[href="#item/WNG-1"]').focus();
+  await dependency("done");
+  await expect(agentTask).toContainText("Ready", {timeout: 10000});
+  await expect(agentTask.locator('[href="#item/WNG-1"]')).toBeFocused();
+  assert.equal((await snapshot()).taskResults?.length || 0, 0);
+  await editor.close();
+}
+
+async function journey(engine, width, tmp, binary, coding) {
+  const browser = await engine.launch({ headless: true });
+  const home = path.join(tmp, engine.name() + (coding ? "-git" : "-personal"));
+  fs.mkdirSync(home, { mode: 0o700 });
+  const env = { HOME: home, TMPDIR: home, PATH: "/usr/bin:/bin", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
+  const repo = path.join(home, "checkout");
+  const git = (...args) => execFileSync("/usr/bin/git", args, { cwd: repo, env, encoding: "utf8" });
+  const data = path.join(home, "data");
+  const errors = [];
+  async function run(restart) {
+    const flags = coding ? ["-repo", repo] : ["-data", data];
+    const child = spawn(binary, ["-desktop", "-listen", "127.0.0.1:0", ...flags], { cwd: home, env, timeout: 60000 });
+    const stopped = once(child, "exit");
+    const context = await browser.newContext({ viewport: { width, height: 760 } });
+    context.on("weberror", event => errors.push(event.error().message));
+    try {
+      const [line] = await Promise.race([once(child.stdout, "data"), stopped]);
+      const url = line.toString().trim();
+      assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/$/);
+      const snapshot = () => fetch(url + "api/workspace").then(r => r.json());
+      const { workspaceID } = await snapshot();
+      const post = async (route, payload) => {
+        const r = await fetch(url + "api/workspace/" + route, {
+          method: "POST", headers: { "Content-Type": "application/json", "X-Workspace-ID": workspaceID },
+          body: JSON.stringify(payload),
+        });
+        assert.equal(r.status, 200, route);
+      };
+      const page = await context.newPage();
+      const target = url + (coding ? "workspace/" : "") + "#item/WNG-1";
+      const rows = page.locator(".plan-editor fieldset");
+      const dialog = page.locator("dialog[open]");
+      const submit = dialog.locator("[type=submit]");
+      const title = page.locator("#plan-title");
+      const assertFits = async () => assert(await page.evaluate(() =>
+        ["#view","dialog[open]"].every(q => {
+          const node = document.querySelector(q);
+          return !node || node.scrollWidth <= node.clientWidth;
+        })));
+      if (restart) {
+        await page.goto(target);
+        await expect(title).toHaveText("Subtasks · 1 of 2 done");
+        await expect(page.locator(".plan-task").last()).toContainText("Ready");
+        await expect(page.locator(".plan")).toContainText("Who reviews?");
+        assert.equal((await snapshot()).plans.length, 2);
+        if (!coding) await readiness({ context, page, target, post, snapshot });
+        return;
+      }
+      await post("projects", {name: coding ? "Release" : "Magazine"});
+      await post("agents", {name: "Editor", role: "Review", provider: "codex"});
+      await post("messages", {channelID:"C-1",body:"Write <intro>\nWho reviews?\nPublish"});
+      await post("items", {projectID:"P-1",messageID:"M-1",title:"Launch"});
+      await page.goto(target);
+      const blank = page.locator("[data-plan=blank]");
+      await blank.press("Enter");
+      await rows.first().locator("input").fill("Temporary");
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      assert.equal((await snapshot()).items.length, 1);
+
+      for (const [path, body] of [["items/WNG-1",{priority:"high"}],["agents/A-1",{role:"Check wording"}]]) {
+        await blank.click();
+        await rows.first().locator("input").fill("Draft preserved");
+        await rows.first().locator("select").selectOption("A-1");
+        await post(path, body);
+        await submit.click();
+        await expect(dialog.locator(".form-error")).toContainText("changed");
+        await expect(rows.first().locator("input")).toHaveValue("Draft preserved");
+        await dialog.locator("[data-action=cancel]").click();
+        await page.reload();
+      }
+      await page.locator("[data-check=select]").click();
+      await dialog.locator("[name=message]").check();
+      await submit.click();
+      await page.getByRole("button", {name:"Approve and create"}).click();
+      await page.locator("[data-check=accept]").click();
+      const other = await context.newPage();
+      await other.goto(target);
+      await other.locator("[data-plan=blank]").click();
+      await other.locator(".plan-editor [name=title]").fill("Concurrent");
+      await page.locator("[data-plan=checklist]").click();
+      await expect(rows).toHaveCount(2);
+      await expect(rows.first().locator("[name=title]")).toHaveValue("Write <intro>");
+      await expect(dialog).toContainText("Who reviews?");
+      await rows.first().locator("[name=title]").fill("Draft intro");
+      await rows.first().locator("select").selectOption("me");
+      await rows.last().locator("select").selectOption("A-1");
+      for (const row of [rows.first(),rows.last()]) {
+        await row.locator("summary").click();
+        await row.locator("[type=checkbox]").check();
+      }
+      await assertFits();
+      await submit.click();
+      await expect(dialog.locator(".form-error")).toContainText("cycle");
+      await rows.first().locator("[type=checkbox]").uncheck();
+      await expect(dialog.locator(".form-error")).toBeHidden();
+      await submit.press("Enter");
+      await expect(title).toBeFocused();
+      await expect(title).toHaveText("Subtasks · 0 of 2 done");
+      await expect(page.locator(".plan-task").last()).toContainText("Editor · Agent · Backlog · Waiting on WNG-2");
+      await assertFits();
+      await other.locator(".plan-editor [type=submit]").click();
+      await expect(other.locator(".form-error")).toContainText("already belongs");
+      await other.close();
+      const saved = await snapshot();
+      assert.deepEqual(saved.items.map(t => [t.assigneeID,t.messageID]), [["","M-1"],["me","M-1"],["A-1","M-1"]]);
+      assert.equal(saved.taskResults?.length || 0, 0);
+      assert.equal(saved.messages.length, 1);
+      await page.locator(".plan-task strong a").last().click();
+      await expect(page.locator(".plan h3 a")).toHaveAttribute("href","#item/WNG-1");
+      await page.locator('.detail [href="#thread/M-1"]').first().click();
+      await expect(page.locator("#message-M-1 .linked")).toHaveAttribute("href","#item/WNG-1");
+      await page.locator("#message-M-1 .linked").click();
+      await post("items/WNG-2",{status:"done"});
+      await expect(title).toHaveText("Subtasks · 1 of 2 done", {timeout:10000});
+      await post("items",{projectID:"P-1",title:"Independent"});
+      await page.goto(target.replace("WNG-1","WNG-4"));
+      await page.reload();
+      await blank.click();
+      await rows.first().locator("input").fill("Manual");
+      await dialog.locator("[data-add]").click();
+      await dialog.locator("[data-remove='1']").click();
+      await submit.click();
+      await expect(title).toHaveText("Subtasks · 0 of 1 done");
+    } finally {
+      child.stdin.end();
+      await context.close();
+      assert.equal((await stopped)[0], 0);
+    }
+  }
+  try {
+    if (coding) {
+      fs.mkdirSync(repo);
+      git("init","-q","-b","main","--template=");
+      git("-c","user.name=Fixture","-c","user.email=fixture@example.invalid","commit","-qm","Start","--allow-empty");
+    }
+    await run(false);
+    if (!coding) {
+      const input = fs.readFileSync(path.join(data,"personal.json"));
+      const report = JSON.parse(execFileSync(binary, ["-check-personal-backup"], {input,env,cwd:home}));
+      assert.equal(report.tickets, 5);
+    }
+    await run(true);
+    if (coding) assert.equal(git("status","--porcelain"), "");
+    assert.deepEqual(errors, []);
+    console.log(engine.name(), coding ? "checkout" : "personal", "plan and restart passed");
+  } finally { await browser.close(); }
+}
+
+(async () => {
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),"workngn-plans-")));
+  try {
+    const binary = path.join(tmp, "server");
+    execFileSync("go", ["build","-o",binary,"."]);
+    for (const coding of [false,true]) {
+      await journey(chromium,1280,tmp,binary,coding);
+      await journey(webkit,390,tmp,binary,coding);
+    }
+  } finally { fs.rmSync(tmp, {recursive:true,force:true}); }
+})().catch(err => { console.error(err); process.exitCode = 1; });

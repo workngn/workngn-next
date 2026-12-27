@@ -226,10 +226,10 @@ final class GitCodexBridge: NSObject, WKScriptMessageHandlerWithReply {
         switch request.action {
         case "select":
             selected = nil
-            guard let file = await picker(window, repo) else {
+            guard let files = await picker(window, repo, false) else {
                 return ["status": 409, "body": #"{"cancelled":true,"error":"Cancelled."}"#]
             }
-            guard let path = HandoffRequest.relative(file, to: repo) else {
+            guard files.count == 1, let path = HandoffRequest.relative(files[0], to: repo) else {
                 return ["status": 400, "body": #"{"error":"Choose a supported source file in this checkout."}"#]
             }
             selected = (request.workspaceID, request.path == "/api/tickets/select" ? nil : request.ticket, path)
