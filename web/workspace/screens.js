@@ -1,3 +1,4 @@
+import { ticketHistory } from "./ticket-history.js";
 import { reviewPanel } from "./reviews.js";
 import { monitor } from "./task-monitor.js";
 import { matches, ticketControls } from "./triage.js";
@@ -155,7 +156,7 @@ export function ticketResults(state, items, board, emptyProject = false) {
       ${items.map(item => ticketRow(state, item))}</div>`;
 }
 
-export function details(state, project, item, board) {
+export function details(state, project, item, board, before) {
   const source = state.messages.find(m => m.id === item.messageID);
   const channel = source && state.channels.find(c => c.id === source.channelID);
   return html`<article class="detail">
@@ -171,7 +172,8 @@ export function details(state, project, item, board) {
       html`<button data-first-agent="${item.id}">${icon("agent")}Create and assign an agent…</button>` : ""}
     <h3>Description</h3><p>${item.description || "No description yet."}</p>
     ${source ? html`<h3>Original message</h3><blockquote>${source.body}</blockquote>
-      <a class="back" href="#thread/${source.parentID || source.id}">Open thread in #${channel.name} ${icon("arrow")}</a>` : ""}
+      <a class="back" href="#thread/${source.parentID ? source.parentID + "/" + source.id + "/source" : source.id}">Open thread in #${channel.name} ${icon("arrow")}</a>` : ""}
+    ${ticketHistory(state, item.id, before)}
     ${reviewPanel(state, item)}
     ${taskPanel(state, item, source)}
     ${handoffPanel(state, item, source)}

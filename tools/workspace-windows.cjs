@@ -71,6 +71,45 @@ async function assignmentFocus(page) {
   assert.ok(await focused(page.locator("#heading")));
 }
 
+async function ticketHistory(page, other) {
+  await page.goto(new URL("#thread/M-1", page.url()).href);
+  const source = page.locator(".message").filter({ hasText: "Reminder 1 in the thread" });
+  await source.locator('[data-action="ticket"]').click();
+  await page.locator('dialog [type="submit"]').press("Enter");
+  const history = page.locator(".ticket-history");
+  await history.getByText("Ticket created").waitFor();
+  const id = await history.getAttribute("data-ticket");
+  await other.evaluate(async id => {
+    const { workspaceID } = await (await fetch("/api/workspace")).json();
+    async function edit(values) {
+      const response = await fetch("/api/workspace/items/" + id, {
+        method: "POST", body: JSON.stringify(values),
+        headers: { "Content-Type": "application/json", "X-Workspace-ID": workspaceID },
+      });
+      if (!response.ok) throw Error("Activity fixture edit failed");
+    }
+    for (const priority of ["high", "low", "normal", "urgent", "low"]) await edit({ priority });
+    await edit({ priority: "high", assigneeID: "me", status: "in_progress", description: "Description only" });
+  }, id);
+  await page.bringToFront();
+  await history.getByText("1–5 of 7", { exact: false }).waitFor();
+  assert.equal(await history.locator("time").count(), 5);
+  const latest = await history.locator("li").first().textContent();
+  for (const value of ["Unassigned → You", "Backlog → In progress", "Low → High"]) assert.ok(latest.includes(value));
+  assert.ok(!latest.includes("Description only"));
+  await history.getByRole("button", { name: "Older" }).press("Enter");
+  await history.getByText("Ticket created").waitFor();
+  assert.ok(await page.locator("#activity-title").evaluate(el => el === document.activeElement));
+  await history.getByRole("button", { name: "Newer" }).press("Space");
+  await history.getByText("1–5 of 7", { exact: false }).waitFor();
+  assert.ok(await history.evaluate(el => el.scrollWidth <= el.clientWidth));
+  await page.reload();
+  await history.getByText("1–5 of 7", { exact: false }).waitFor();
+  await page.getByRole("link", { name: "Open thread in #general" }).press("Enter");
+  await source.and(page.locator(".message[aria-current=location]")).waitFor();
+  assert.ok(await source.evaluate(el => el === document.activeElement));
+}
+
 // A new personal workspace has no profiles or provider connection.
 async function firstAgent(a, b, stale) {
   const snapshot = () => a.evaluate(async () => (await fetch("/api/workspace")).json());
@@ -192,6 +231,7 @@ async function check(engine, width, tmp, binary, scenario = "windows") {
     await b.keyboard.press("Escape");
     await b.locator(".detail h2").filter({ hasText: "Saved elsewhere" }).waitFor();
     assert.equal(await b.locator(".detail dd").last().textContent(), "You");
+    assert.equal(await b.locator(".ticket-history li").count(), 2);
     await b.goBack();
     assert.equal(await editor.inputValue(), "Keep this unfinished draft");
     await b.keyboard.press("Control+k");
@@ -211,6 +251,7 @@ async function check(engine, width, tmp, binary, scenario = "windows") {
     await b.locator(".message-hit").last().click();
     assert.equal(await editor.inputValue(), "Keep this unfinished draft");
     await assignmentFocus(a);
+    await ticketHistory(a, b);
     assert.deepEqual(errors, []);
     console.log(engine.name(), "two windows passed");
   } finally {

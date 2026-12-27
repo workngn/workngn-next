@@ -1,3 +1,4 @@
+import { setupTicketHistory } from "./ticket-history.js";
 import { setupReviews } from "./reviews.js";
 import { inbox, inboxGroups } from "./inbox.js";
 import { monitor } from "./task-monitor.js";
@@ -80,6 +81,7 @@ const context = {
 const messageSearch = setupMessageSearch(view, context);
 const filters = setupTriage(view, context, ticketResults);
 setupChecklists({ view, modal, context, request, error });
+setupTicketHistory(view, context);
 setupReviews({ view, modal, context, error, drafts });
 setupHandoff({ view, modal, context, request, error, blocked: () => busy });
 const observeTask = setupTasks({ view, modal, context, request, exchange, error, render, blocked: () => busy });
@@ -128,7 +130,7 @@ function render(live = false, entering = false) {
     heading = root ? "Thread" : "#" + channel.name;
     const target = layout && state.messages.find(m => m.id === layout && m.channelID === channel.id &&
       ((m.parentID || "") === (root?.id || "") || (via === "review" && m === root)));
-    body = conversation(state, channel, root, drafts.get(root?.id || channel.id), target, via === "review");
+    body = conversation(state, channel, root, drafts.get(root?.id || channel.id), target, via === "review" || via === "source");
   } else if (current && page === "search") {
     heading = "Search";
     body = messageSearch(state, current);
@@ -138,7 +140,9 @@ function render(live = false, entering = false) {
     body = tickets(state, project, board, filters.get(project.id));
   } else if (item) {
     heading = item.id;
-    body = details(state, project, item, board);
+    const history = live && view.querySelector(".ticket-history");
+    const before = history && history.dataset.ticket === id ? Number(history.dataset.before) : 0;
+    body = details(state, project, item, board, before);
   } else {
     heading = "Page unavailable";
     body = html`<div class="empty"><p>This page isn’t in the current workspace.</p><a href="#start">Open workspace</a></div>`;
