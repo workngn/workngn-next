@@ -148,7 +148,7 @@ function render(live = false, entering = false) {
     heading = item.id;
     const history = live && view.querySelector(".ticket-history");
     const before = history && history.dataset.ticket === id ? Number(history.dataset.before) : 0;
-    body = details(state, project, item, board, before);
+    body = details(state, project, item, board, before, layout === "task" && via === "goal");
   } else {
     heading = "Page unavailable";
     body = html`<div class="empty"><p>This page isn’t in the current workspace.</p><a href="#start">Open workspace</a></div>`;
@@ -157,11 +157,15 @@ function render(live = false, entering = false) {
   document.title = heading + " · Workngn";
   // A status poll should leave the stop button and review in reach.
   const sameTask = item && view.querySelector(".task")?.dataset.item === item.id;
-  const scroll = sameTask ? view.scrollTop : 0;
+  const sameGoals = page === "project" && layout === "goals" && view.querySelector(".goals") && !entering;
+  const scroll = sameTask || sameGoals ? view.scrollTop : 0;
   const stopFocused = sameTask && document.activeElement.dataset.task === "cancel";
   if (!live || !updateHistory(view, body)) view.innerHTML = body || "";
   view.scrollTop = scroll;
   if (stopFocused) ($('[data-task="cancel"]') || $("#task-title"))?.focus();
+  if (entering && page === "project" && layout === "goals" && /^WNG-[1-9][0-9]*$/.test(via)) {
+    view.querySelector('[data-subtask="' + via + '"] a')?.focus();
+  }
   if (entering && item && ["task", "handoff", "check", "review"].includes(layout)) {
     const target = document.getElementById(layout + "-title");
     if (target) {

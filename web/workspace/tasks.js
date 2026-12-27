@@ -35,14 +35,14 @@ function resultText(result) {
     <div class="check-text" dir="auto">${result.text}</div>`;
 }
 
-function stoppedSelection(agent, latest, result) {
+export function stoppedSelection(agent, latest, result) {
   if (!agent || latest?.status !== "failed" || latest.agentID !== agent.id ||
       (latest.previousID || "") !== (result?.id || "") || (result && result.status !== "review")) return;
   if (!latest.feedback && !latest.messageIDs?.length) return;
   return { messageIDs: latest.messageIDs || [], feedback: latest.feedback || "" };
 }
 
-export function taskPanel(state, item, source) {
+export function taskPanel(state, item, source, fromGoal) {
   const { agent, entries, latest, result } = task(state, item);
   if (state.reviewAvailable || (!agent && !latest)) return "";
   const owner = state.codex?.unlocked;
@@ -64,6 +64,7 @@ export function taskPanel(state, item, source) {
         <small>${latest ? labels[latest.status] : "Assigned to " + agent.name}</small>
       </div>
     </header>
+    ${fromGoal ? html`<a class="back" href="#project/${item.projectID}/goals/${item.id}">Back to goal · ${item.id}</a>` : ""}
     ${owner && sessionNote(state.codex) ? html`<p>${sessionNote(state.codex)}</p>` : ""}
     ${!owner || (!draft && canRequest && !running && !other && hasRequests(state.codex)) ? html`<p>${account(state.codex)}</p>` : ""}
     ${!owner ? "" : html`
@@ -146,6 +147,14 @@ function disclosure(preview, input) {
 
 export function setupTasks({ view, modal, context, request, exchange, error, render, blocked }) {
   let timer;
+  function goalRow(id) {
+    return view.querySelector('[data-subtask="' + id + '"]');
+  }
+  function focus(id, action) {
+    const row = goalRow(id);
+    const control = action && (row || view).querySelector('[data-task="' + action + '"]');
+    (control || row?.querySelector("[data-goal-task]") || row?.querySelector("a") || document.querySelector("#task-title"))?.focus();
+  }
   modal.addEventListener("close", () => {
     if (!modal.open && modal.querySelector("[data-keep], [data-draft]")) modal.replaceChildren();
   });
@@ -153,7 +162,11 @@ export function setupTasks({ view, modal, context, request, exchange, error, ren
     clearTimeout(timer);
     const id = view.querySelector(".task")?.dataset.item;
     const active = context.state?.taskResults?.some(r => r.itemID === id && r.status === "running");
-    if (!id || (!final && !monitor.pending.has(id) && !active)) return;
+    if (view.querySelector(".goals")) {
+      // Workspace revision checks preserve focus across unrelated rows.
+      // Only force a final fetch to clear this window’s pending marker.
+      if (!final) return;
+    } else if (!id || (!final && !monitor.pending.has(id) && !active)) return;
     timer = setTimeout(() => {
       if (blocked() || document.querySelector("dialog[open]")) observe(final);
       else context.refresh();
@@ -163,7 +176,7 @@ export function setupTasks({ view, modal, context, request, exchange, error, ren
   async function run(item, path, approval) {
     monitor.pending.add(item.id);
     render();
-    document.querySelector("#task-title")?.focus();
+    focus(item.id);
     try {
       // Keep normal workspace requests available while this call waits for
       // the CLI. Re-read state afterwards rather than applying an old snapshot.
@@ -178,7 +191,7 @@ export function setupTasks({ view, modal, context, request, exchange, error, ren
     }
   }
 
-  function openPreview(item, path, agent, previous, thread, draft, recovering) {
+  function openPreview(item, path, agent, previous, thread, draft, recovering, goalRevision) {
     const readOnly = !hasRequests(context.state.codex);
     const busy = monitor.active(context.state).size > 0;
     const original = monitor.context(context.state, item);
@@ -220,7 +233,7 @@ export function setupTasks({ view, modal, context, request, exchange, error, ren
         modal.close();
         modal.replaceChildren();
         render();
-        view.querySelector('[data-task="draft"]')?.focus();
+        focus(item.id, "draft");
       } catch (err) { error(err.message); }
     };
     form.onsubmit = async event => {
@@ -231,11 +244,11 @@ export function setupTasks({ view, modal, context, request, exchange, error, ren
       try {
         const { messages, feedback } = choices();
         const preview = await request(path, {
-          action: "preview", messageIDs: messages.map(m => m.id), previousID: previous?.id || "", feedback,
+          action: "preview", goalRevision, messageIDs: messages.map(m => m.id), previousID: previous?.id || "", feedback,
         });
         if (!modal.open || !form.isConnected) return;
         const input = validatePreview(preview, { item, agent, previous, messages, feedback });
-        review(item, path, preview, input);
+        review(item, path, { ...preview, goalRevision }, input);
       } catch (err) { error(err.message); }
       finally { submit.disabled = keep.disabled = false; }
     };
@@ -273,17 +286,17 @@ export function setupTasks({ view, modal, context, request, exchange, error, ren
       const selection = { messageIDs: input.Messages.map(m => m.ID), feedback: input.Feedback };
       monitor.keep(context.state, item, preview, selection, () => {
         if (blocked() || document.querySelector("dialog[open]")) return;
-        if (view.querySelector(".task")?.dataset.item === item.id) {
-          const focused = document.activeElement.matches("[data-task]");
+        if (view.querySelector(".task")?.dataset.item === item.id || goalRow(item.id)) {
+          const focused = document.activeElement.closest("[data-item]")?.dataset.item === item.id;
           render();
-          if (focused) document.querySelector("#task-title")?.focus();
+          if (focused) focus(item.id, "draft");
           error("Your preview expired. Open the draft to preview again.");
         }
       });
       modal.close();
       modal.replaceChildren();
       render();
-      view.querySelector('[data-task="review"]')?.focus();
+      focus(item.id, "review");
     };
     consent.onsubmit = event => {
       event.preventDefault();
@@ -303,7 +316,8 @@ export function setupTasks({ view, modal, context, request, exchange, error, ren
     const button = event.target.closest("[data-task]");
     if (!button || blocked()) return;
     const state = context.state;
-    const id = button.closest(".task").dataset.item;
+    const goal = button.closest("[data-goal-task]");
+    const id = (goal || button.closest(".task")).dataset.item;
     const item = state.items.find(t => t.id === id);
     const { agent, result, latest } = task(state, item);
     const path = "/api/workspace/items/" + encodeURIComponent(id) + "/codex";
@@ -318,7 +332,7 @@ export function setupTasks({ view, modal, context, request, exchange, error, ren
           error("Cleared in this window. Could not confirm removal on the server. " + err.message);
         }
       } else render();
-      document.querySelector("#task-title")?.focus();
+      focus(id);
       return;
     }
     if (action === "review") {
@@ -337,7 +351,10 @@ export function setupTasks({ view, modal, context, request, exchange, error, ren
       const source = state.messages.find(m => m.id === item.messageID);
       const root = source?.parentID || source?.id;
       const thread = root ? state.messages.filter(m => (m.parentID || m.id) === root) : [];
-      openPreview(item, path, agent, result, thread, draft, action === "recover");
+      const plan = goal && state.plans.find(p => p.tasks.some(task => task.itemID === id));
+      const revision = plan ? state.planRevisions[plan.parentID] : undefined;
+      if (goal && !revision) return;
+      openPreview(item, path, agent, result, thread, draft, action === "recover", revision);
       return;
     }
     button.disabled = true;
@@ -352,7 +369,7 @@ export function setupTasks({ view, modal, context, request, exchange, error, ren
         const textDigest = await digest(result.text);
         await context.post(path, { action, approved: true, resultID: result.id, textDigest });
       }
-      document.querySelector("#task-title")?.focus();
+      focus(id);
     } catch (err) { error(err.message); }
     finally { button.disabled = false; }
   });

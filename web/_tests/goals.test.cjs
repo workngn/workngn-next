@@ -82,3 +82,25 @@ test("Goals offers direct acceptance only for current, unblocked offline reviews
   s.items[0].status = "done";
   assert.doesNotMatch(render(s), /data-review-brief/);
 });
+
+test("personal goals separate the unlocked Codex profile, session cap and project", () => {
+  const s = fixture();
+  s.agents[0].provider = "codex";
+  s.planRevisions = {"WNG-1":"first", "WNG-4":"other"};
+  s.codex = { ready:true, unlocked:false, requestLimit:3, remainingRequests:2 };
+  assert.doesNotMatch(render(s), /data-task=|2 of 3 remaining/);
+  s.codex.unlocked = true;
+  assert.equal(render(s).match(/Prepare Codex request/g).length, 2);
+  s.items[0].status = "done";
+  assert.equal(render(s).match(/Prepare Codex request/g).length, 1);
+  s.taskResults = [{itemID:"WNG-7",status:"running",log:"Private progress"}];
+  const busy = render(s);
+  assert.match(busy, /Prepare local draft/);
+  assert.match(busy, /Profile busy with another project/);
+  assert.doesNotMatch(busy, /Private progress|WNG-7|Prepare Codex request/);
+  s.codex.remainingRequests = 0;
+  assert.match(render(s), /0 of 3 remaining/);
+  assert.doesNotMatch(render(s), /data-task=/);
+  s.reviewAvailable = true;
+  assert.doesNotMatch(render(s), /data-codex-limit|data-goal-task/);
+});
