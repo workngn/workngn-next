@@ -22,4 +22,12 @@ Paste the answer into Workngn yourself. Check for sensitive information and sele
 
 A stale preview cannot replace newer work. Keep a copy of any unsaved answer, close the dialog, refresh the ticket and review the latest version before continuing.
 
-For changes to tracked source files, use the separate [Git file handoff](../cmd/workngn-handoff/README.md).
+## Hand off an implementation and its test
+
+Use the [Mac Git checkout window](../desktop/macos/README.md) for a Git ticket. Select up to eight tracked, regular Go, JavaScript, TypeScript, TSX or CSS files, each up to 32 KiB. For example, select an implementation and its test together. Read the task, destination, revision and full contents of every file before confirming. Workngn screens for common sensitive names and text. You still need to check for private information yourself.
+
+Open only the displayed `files` folder in your editor. Each ticket has its own private working copy containing `TASK.txt` and the chosen files from one commit at their original relative paths. Staged and unstaged edits stay in the checkout. The copy has no Git metadata, hooks, configuration or other project files. It may lack dependencies needed to run tests. Your editor or external tool retains its own permissions, account and costs.
+
+Edit one or more of the chosen files. Leave `TASK.txt` and the folder structure intact. Remove editor backups and temporary files before review. Review creates a local branch and shows the complete diff of changed files. Unchanged files can serve as context. If the copy changes, review it again. If the checkout moves to another commit, preserve your edits and start a fresh ticket against that revision.
+
+Acceptance records the exact reviewed commit locally. It leaves your checkout and index untouched. Reopen the ticket to resume a prepared copy or review. Cancellation preserves files and branches. After an interruption, inspect the partial folder before starting a new ticket. Multi-file handoffs stay local. The [standalone file command](../cmd/workngn-handoff/README.md) also supports up to eight selected files. The separate publication command supports only single-file handoffs accepted in the app.

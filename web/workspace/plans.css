@@ -8,3 +8,27 @@
 .plan-editor summary { padding: 6px 0; font-size: 14px }
 .plan-editor [data-remove] { justify-self: end; font-size: 13px; padding: 5px 9px }
 .plan-editor .check-option { margin-top: 5px }
+
+.task-links { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere }
+.task-links .ready { color: #19634e; font-weight: 600 }
+.task-links .waiting { color: #854414; font-weight: 560 }
+.task-links a { display: inline-block; padding-block: 4px; text-decoration: underline; text-underline-offset: 3px }
+.agents .task-links { margin: -10px 0 10px }
+.ticket, .agent-ticket { overflow-wrap: anywhere }
+.ticket > *, .agent-ticket > * { min-width: 0; max-width: 100% }
+.list .subtask { border-bottom: 1px solid var(--border) }
+.list .subtask .ticket { border-bottom: none; padding-bottom: 2px }
+.list .task-links { padding: 0 10px 10px 107px }
+.board .subtask { margin-bottom: 9px; background: white; border-radius: 9px; border: 1px solid var(--border) }
+.board .subtask:hover { border-color: #a0a5ad }
+.board .subtask .ticket { margin: 0; border: 0; box-shadow: none; padding-bottom: 5px }
+.board .task-links { padding: 0 13px 9px }
+.triage .result-count:has(.ready-note) { flex-wrap: wrap; row-gap: 4px }
+@media (min-width: 1051px) {
+  .triage:has(#ticket-readiness) { grid-template-columns: minmax(0, 1.6fr) repeat(4, minmax(0, 1fr)) }
+}
+@media (max-width: 1050px) {
+  .triage:has(#ticket-readiness) { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .triage:has(#ticket-readiness) label:first-child { grid-column: 1 / -1 }
+  .list .task-links { padding-left: 0 }
+}
