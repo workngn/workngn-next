@@ -64,6 +64,24 @@ struct HandoffRequest {
     }
 }
 
+// A replacement Git page may read while the discarded page finishes reading.
+// Writes and native dialogs remain exclusive across page changes.
+struct HandoffActivity {
+    private var view: ObjectIdentifier?
+    private var reading = false
+
+    mutating func begin(_ id: ObjectIdentifier, action: String) -> Bool {
+        guard view == nil || (reading && action == "read" && view != id) else { return false }
+        view = id
+        reading = action == "read"
+        return true
+    }
+
+    mutating func finish(_ id: ObjectIdentifier) {
+        if view == id { view = nil }
+    }
+}
+
 // This bridge belongs to one checkout window. The page never chooses a URL,
 // header, source location outside the picker, or destination directory.
 @MainActor
@@ -76,7 +94,7 @@ final class HandoffBridge: NSObject, WKScriptMessageHandlerWithReply {
     private var selected: (ticket: String, path: String)?
     private var latest: [String: String] = [:]
     private var review: LinkedDecision?
-    private var busy = false
+    private var activity = HandoffActivity()
     var origin: Origin?
     private enum Failure: Error { case unavailable }
 
@@ -110,17 +128,17 @@ final class HandoffBridge: NSObject, WKScriptMessageHandlerWithReply {
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping (Any?, String?) -> Void) {
         let source = message.frameInfo.securityOrigin
-        guard !busy, let origin, let window, window.attachedSheet == nil,
+        guard let origin, let window, window.attachedSheet == nil,
               let web = message.webView, web === window.contentView, origin.permits(web.url),
               message.name == "workngnHandoff", message.frameInfo.isMainFrame,
               source.protocol == "http", source.host == "127.0.0.1", source.port == origin.url.port,
-              let request = HandoffRequest(message.body) else {
+              let request = HandoffRequest(message.body),
+              activity.begin(ObjectIdentifier(web), action: request.action) else {
             replyHandler(nil, "Open the ticket in the Git review window.")
             return
         }
-        busy = true
         Task {
-            defer { busy = false }
+            defer { activity.finish(ObjectIdentifier(web)) }
             do {
                 let result = try await perform(request, window, origin, web)
                 guard self.origin != nil, web === window.contentView, origin.permits(web.url) else {

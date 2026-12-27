@@ -9,7 +9,7 @@ import { personalSession } from "./task-request.js";
 import { setupTasks, taskPending } from "./tasks.js";
 import { setupChecklists } from "./checklists.js";
 import { setupHandoff } from "./handoff.js";
-import { renderAgents } from "./agents.js";
+import { createFirstAgent, renderAgents } from "./agents.js";
 import { conversation, details, dialogForm, sidebar, ticketResults, tickets, welcome } from "./screens.js";
 import { html, icon } from "./ui.js";
 
@@ -265,6 +265,8 @@ document.addEventListener("click", event => {
     navigate(link.hash);
     return;
   }
+  const firstAgent = event.target.closest("[data-first-agent]");
+  if (firstAgent && !busy) createFirstAgent(context, firstAgent.dataset.firstAgent);
   const button = event.target.closest("button[data-action]");
   if (button) showForm(button);
 });
