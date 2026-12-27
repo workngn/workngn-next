@@ -118,7 +118,7 @@ func (s *session) start() error {
 		return errCLI
 	}
 	outPipe, err := cmd.StdoutPipe()
-	if err != nil || cmd.Start() != nil {
+	if err != nil || startCLI(cmd, outPipe, in) != nil {
 		in.Close()
 		return errCLI
 	}

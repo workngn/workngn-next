@@ -71,6 +71,10 @@ func (a *app) create(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusBadRequest, "Enter plain text up to 32 KiB for the description.")
 		return
 	}
+	if in.Provider == "claude" {
+		problem(w, http.StatusBadRequest, "Workngn only checks whether Claude Code is installed. It cannot run Claude tickets.")
+		return
+	}
 	if in.Provider != "demo" {
 		if in.Provider != "codex" || a.codex.cli.Binary == "" {
 			problem(w, 400, "Only the local demo is enabled.")

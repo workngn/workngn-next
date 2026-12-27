@@ -1,0 +1,130 @@
+// Package hosteddb persists hosted tickets independently of the local app.
+package hosteddb
+
+import (
+	"context"
+	_ "embed"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/workngn/workngn-next/internal/hosted"
+)
+
+//go:embed migrations/001_tickets.sql
+var firstMigration string
+
+// Migrate initializes an empty staging database once. Never run at request time.
+func Migrate(ctx context.Context, db *pgxpool.Pool) error {
+	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, firstMigration)
+		return err
+	})
+}
+
+// Store requires a server-resolved session row ID for every operation.
+// Identity, workspace role and session validity always come from PostgreSQL.
+type Store struct{ DB *pgxpool.Pool }
+
+func (s Store) Read(ctx context.Context, session string, t hosted.Target) (string, error) {
+	return s.request(ctx, session, hosted.ReadTicket, t, "")
+}
+
+func (s Store) Create(ctx context.Context, session string, t hosted.Target, body string) error {
+	_, err := s.request(ctx, session, hosted.CreateTicket, t, body)
+	return err
+}
+
+func (s Store) Edit(ctx context.Context, session string, t hosted.Target, body string) error {
+	_, err := s.request(ctx, session, hosted.EditTicket, t, body)
+	return err
+}
+
+func (s Store) request(ctx context.Context, session string, op hosted.Operation, t hosted.Target, body string) (string, error) {
+	if s.DB == nil {
+		return "", hosted.ErrUnavailable
+	}
+	if session == "" || t.TicketID == "" || strings.TrimSpace(t.TicketID) != t.TicketID {
+		return "", hosted.ErrDenied
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	tx, err := s.DB.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return "", hosted.ErrUnavailable
+	}
+	defer tx.Rollback(ctx)
+
+	// Creation checks workspace authority before a ticket exists. Only the
+	// explicit INSERT may choose a new ID within that authorized workspace.
+	target := t
+	if op == hosted.CreateTicket {
+		target.TicketID = ""
+	}
+	req := &request{tx: tx, ref: session, writing: op == hosted.EditTicket}
+	if err := hosted.Authorize(ctx, req, op, target); err != nil {
+		return "", err
+	}
+	var result string
+	switch op {
+	case hosted.ReadTicket:
+		err = tx.QueryRow(ctx, `SELECT body FROM hosted.tickets WHERE workspace_id=$1 AND id=$2`, t.WorkspaceID, t.TicketID).Scan(&result)
+	case hosted.CreateTicket:
+		err = tx.QueryRow(ctx, `INSERT INTO hosted.tickets (workspace_id,id,body) VALUES ($1,$2,$3) RETURNING id`, t.WorkspaceID, t.TicketID, body).Scan(new(string))
+	case hosted.EditTicket:
+		err = tx.QueryRow(ctx, `UPDATE hosted.tickets SET body=$3 WHERE workspace_id=$1 AND id=$2 RETURNING id`, t.WorkspaceID, t.TicketID, body).Scan(new(string))
+	default:
+		return "", hosted.ErrDenied
+	}
+	if err != nil {
+		return "", hosted.ErrUnavailable
+	}
+	if !time.Now().Before(req.expires) {
+		return "", hosted.ErrDenied
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return "", hosted.ErrUnavailable
+	}
+	return result, nil
+}
+
+// Hold shared row locks through commit to serialize revocation and role
+// changes with reads and writes. Lock in session, membership, ticket order.
+type request struct {
+	tx      pgx.Tx
+	ref     string
+	expires time.Time
+	writing bool
+}
+
+func (r *request) CurrentSession(ctx context.Context) (hosted.Session, error) {
+	var s hosted.Session
+	err := r.tx.QueryRow(ctx, `SELECT user_id,active,expires_at FROM hosted.sessions WHERE id=$1 FOR SHARE`, r.ref).Scan(&s.UserID, &s.Active, &s.ExpiresAt)
+	r.expires = s.ExpiresAt
+	return s, lookupError(err)
+}
+
+func (r *request) Membership(ctx context.Context, workspace, user string) (hosted.Membership, error) {
+	var m hosted.Membership
+	err := r.tx.QueryRow(ctx, `SELECT workspace_id,user_id,role,active FROM hosted.memberships WHERE workspace_id=$1 AND user_id=$2 FOR SHARE`, workspace, user).Scan(&m.WorkspaceID, &m.UserID, &m.Role, &m.Active)
+	return m, lookupError(err)
+}
+
+func (r *request) Ticket(ctx context.Context, workspace, id string) (hosted.Target, error) {
+	query := `SELECT workspace_id,id FROM hosted.tickets WHERE workspace_id=$1 AND id=$2 FOR SHARE`
+	if r.writing {
+		query = `SELECT workspace_id,id FROM hosted.tickets WHERE workspace_id=$1 AND id=$2 FOR UPDATE`
+	}
+	var t hosted.Target
+	err := r.tx.QueryRow(ctx, query, workspace, id).Scan(&t.WorkspaceID, &t.TicketID)
+	return t, lookupError(err)
+}
+
+func lookupError(err error) error {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	return err
+}

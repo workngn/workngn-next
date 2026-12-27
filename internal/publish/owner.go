@@ -1,0 +1,216 @@
+package publish
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"github.com/workngn/workngn-next/internal/runner"
+)
+
+// Owner binds a single CLI invocation to an explicitly selected accepted ticket.
+type Owner struct {
+	Publisher
+	Data, TicketID, Commit string
+}
+
+var (
+	errStore     = errors.New("check the private workspace data folder, checkout and exact accepted ticket")
+	errReceipt   = errors.New("no matching verified publication receipt. Check the destination and accepted commit")
+	errRecording = errors.New("the GitHub draft was confirmed but its local receipt could not be saved. Check GitHub before retrying")
+)
+
+type locked struct {
+	Owner
+	root             *os.Root
+	dir              *os.File
+	repo, git, state os.FileInfo
+	accepted         Accepted
+}
+
+func private(info os.FileInfo) bool {
+	return info.Mode().Perm()&0077 == 0 && int(info.Sys().(*syscall.Stat_t).Uid) == os.Geteuid()
+}
+
+func (o Owner) open(ctx context.Context, requireBranch bool) (*locked, error) {
+	if !filepath.IsAbs(o.Checkout) || !filepath.IsAbs(o.Data) || !ticket.MatchString(o.TicketID) || !sha.MatchString(o.Commit) {
+		return nil, errStore
+	}
+	checkout, err := filepath.EvalSymlinks(o.Checkout)
+	if err != nil {
+		return nil, errStore
+	}
+	o.Checkout = checkout
+	data, err := filepath.EvalSymlinks(o.Data)
+	if err != nil || inside(checkout, data) || inside(data, checkout) {
+		return nil, errStore
+	}
+	o.Data = data
+	repo, err := os.Stat(checkout)
+	if err != nil || !repo.IsDir() {
+		return nil, errStore
+	}
+	gitDir, err := os.Lstat(filepath.Join(checkout, ".git"))
+	if err != nil || !gitDir.IsDir() {
+		return nil, errStore
+	}
+	root, err := os.OpenRoot(data)
+	if err != nil {
+		return nil, errStore
+	}
+	dir, err := root.Open(".")
+	if err != nil {
+		root.Close()
+		return nil, errStore
+	}
+	l := &locked{Owner: o, root: root, dir: dir, repo: repo, git: gitDir}
+	if syscall.Flock(int(dir.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+		l.close()
+		return nil, errors.New("stop Workngn before reading or publishing from this workspace")
+	}
+	if err := l.verify(ctx, requireBranch); err != nil {
+		l.close()
+		return nil, err
+	}
+	return l, nil
+}
+
+func (l *locked) close() { l.dir.Close(); l.root.Close() }
+
+func same(path string, info os.FileInfo) bool {
+	current, err := os.Lstat(path)
+	return err == nil && os.SameFile(current, info)
+}
+
+func (l *locked) verify(ctx context.Context, requireBranch bool) error {
+	dir, err := l.dir.Stat()
+	if err != nil || !private(dir) || !same(l.Data, dir) || !same(l.Checkout, l.repo) || !same(filepath.Join(l.Checkout, ".git"), l.git) {
+		return errStore
+	}
+	raw, info, err := readPrivate(l.root, "state.json", 64<<20)
+	if err != nil || l.state != nil && !os.SameFile(l.state, info) {
+		return errStore
+	}
+	var h struct {
+		Version int
+		Repo    string
+		Tickets []struct{ ID, Provider, Status, Commit, Base, Patch, RunID string }
+	}
+	if json.Unmarshal(raw, &h) != nil || h.Version != 1 || h.Repo != l.Checkout {
+		return errStore
+	}
+	var a Accepted
+	var provider string
+	for i, t := range h.Tickets {
+		if t.ID != fmt.Sprintf("WNG-%d", i+1) {
+			return errStore
+		}
+		if t.ID == l.TicketID && t.Status == "accepted" && t.Commit == l.Commit && t.RunID == "" {
+			a = Accepted{TicketID: t.ID, Base: t.Base, Commit: t.Commit, Patch: t.Patch}
+			provider = t.Provider
+		}
+	}
+	if l.state != nil && a != l.accepted {
+		return errStore
+	}
+	verify, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	switch provider {
+	case "demo":
+		check := runner.VerifyHistory
+		if requireBranch {
+			check = runner.Verify
+		}
+		err = check(verify, l.Checkout, a.TicketID, a.Base, a.Commit, a.Patch)
+	case "codex":
+		err = runner.VerifyCodex(verify, l.Checkout, a.TicketID, a.Base, a.Commit, a.Patch, requireBranch)
+	default:
+		return errStore
+	}
+	if err != nil {
+		return err
+	}
+	l.accepted, l.state = a, info
+	return nil
+}
+
+func (o Owner) Preview(ctx context.Context) (Preview, error) {
+	l, err := o.open(ctx, true)
+	if err != nil {
+		return Preview{}, err
+	}
+	defer l.close()
+	return l.Publisher.Preview(ctx, l.accepted)
+}
+
+// Draft holds the same exclusive directory lock as the server across the
+// preview, interactive confirmation and publication. There is no saved approval.
+func (o Owner) Draft(ctx context.Context, confirm func(context.Context, Preview) bool) (Receipt, error) {
+	l, err := o.open(ctx, true)
+	if err != nil {
+		return Receipt{}, err
+	}
+	defer l.close()
+	if confirm == nil {
+		return Receipt{}, errApproval
+	}
+	prior, err := ReadReceipt(l.root, o.TicketID, o.Commit)
+	if err == nil {
+		if !l.matches(prior) {
+			return Receipt{}, errReceipt
+		}
+		return l.refresh(ctx, prior)
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return Receipt{}, err
+	}
+	p, err := l.Publisher.Preview(ctx, l.accepted)
+	if err != nil {
+		return Receipt{}, err
+	}
+	approval, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	if !confirm(approval, p) || approval.Err() != nil {
+		return Receipt{}, errApproval
+	}
+	if err = l.verify(approval, true); err != nil {
+		return Receipt{}, err
+	}
+	url, err := l.Publisher.Publish(approval, l.accepted, Approval{Approved: true, Scope: p.Scope})
+	if err != nil {
+		return Receipt{}, err
+	}
+	r := Receipt{Version: 1, TicketID: o.TicketID, Commit: o.Commit, URL: url, Repository: p.Repository, Base: p.Base, Head: p.Head, State: "draft", UpdatedAt: time.Now().UTC()}
+	if err = l.save(r); err != nil {
+		return r, errRecording
+	}
+	return r, nil
+}
+
+// Status reads the last saved result without contacting GitHub.
+func (o Owner) Status(ctx context.Context) (Receipt, error) {
+	l, err := o.open(ctx, false)
+	if err != nil {
+		return Receipt{}, err
+	}
+	defer l.close()
+	return ReadReceipt(l.root, o.TicketID, o.Commit)
+}
+
+func (o Owner) Refresh(ctx context.Context) (Receipt, error) {
+	l, err := o.open(ctx, false)
+	if err != nil {
+		return Receipt{}, err
+	}
+	defer l.close()
+	r, err := ReadReceipt(l.root, o.TicketID, o.Commit)
+	if err != nil {
+		return Receipt{}, err
+	}
+	return l.refresh(ctx, r)
+}

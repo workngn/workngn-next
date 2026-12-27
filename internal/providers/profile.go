@@ -190,15 +190,28 @@ func (s *session) command(args ...string) *exec.Cmd {
 	cmd.Dir = s.dir
 	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + s.dir, "CODEX_HOME=" + s.home, "TMPDIR=" + s.dir, "LANG=en_US.UTF-8"}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = time.Second
 	return cmd
+}
+
+// Readers consume CLI output before Wait. Even after killing the process
+// group a descendant can hold a pipe open, so WaitDelay alone cannot
+// interrupt a blocked RPC read, write or startup capture.
+func startCLI(cmd *exec.Cmd, pipes ...io.Closer) error {
+	cmd.Cancel = func() error {
+		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		for _, p := range pipes {
+			p.Close()
+		}
+		return err
+	}
+	return cmd.Start()
 }
 
 func (s *session) capture(args ...string) ([]byte, error) {
 	cmd := s.command(args...)
 	out, err := cmd.StdoutPipe()
-	if err != nil || cmd.Start() != nil {
+	if err != nil || startCLI(cmd, out) != nil {
 		return nil, errCLI
 	}
 	const limit = 64 << 10
