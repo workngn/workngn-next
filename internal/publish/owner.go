@@ -39,6 +39,7 @@ type snapshot struct {
 	Owner
 	root             *os.Root
 	dir              *os.File
+	stateFile        *os.File
 	repo, git, state os.FileInfo
 	accepted         Accepted
 }
@@ -98,7 +99,13 @@ func (o Owner) open(ctx context.Context, requireBranch bool) (*locked, error) {
 	return l, nil
 }
 
-func (l *snapshot) close() { l.dir.Close(); l.root.Close() }
+func (l *snapshot) close() {
+	if l.stateFile != nil {
+		l.stateFile.Close()
+	}
+	l.dir.Close()
+	l.root.Close()
+}
 
 func same(path string, info os.FileInfo) bool {
 	current, err := os.Lstat(path)
@@ -110,9 +117,19 @@ func (l *snapshot) verify(ctx context.Context, requireBranch bool) error {
 	if err != nil || !private(dir) || !same(l.Data, dir) || !same(l.Checkout, l.repo) || !same(filepath.Join(l.Checkout, ".git"), l.git) {
 		return errStore
 	}
-	raw, info, err := readPrivate(l.root, "state.json", 64<<20)
+	raw, info, file, err := readPinned(l.root, "state.json", 64<<20)
+	if err != nil {
+		return errStore
+	}
+	// Keep the original inode allocated until the last identity check. Two
+	// atomic saves could otherwise recycle its number between verifications.
+	if l.stateFile == nil {
+		l.stateFile = file
+	} else {
+		file.Close()
+	}
 	digest := sha256.Sum256(raw)
-	if err != nil || l.state != nil && (!os.SameFile(l.state, info) || l.digest != digest) {
+	if l.state != nil && (!os.SameFile(l.state, info) || l.digest != digest) {
 		return errStore
 	}
 	var h struct {
