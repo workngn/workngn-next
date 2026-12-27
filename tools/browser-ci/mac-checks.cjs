@@ -16,6 +16,7 @@ function suites(helper) {
       ["tools/personal-journey.cjs", helper],
       ["tools/personal-journey.cjs", helper, "--supervision"],
       ["tools/personal-journey.cjs", helper, "--history"],
+      ["tools/personal-journey.cjs", helper, "--activity"],
       ["tools/personal-journey.cjs", helper, "--goals"],
     ],
     [

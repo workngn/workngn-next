@@ -6,7 +6,7 @@ const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { suites, run } = require("./mac-checks.cjs");
 
-test("all thirteen Mac journeys run once with at most two simultaneous fixtures", async () => {
+test("all fourteen Mac journeys run once with at most two simultaneous fixtures", async () => {
   const helper = "/scratch/Workngn Next/workngn";
   const groups = suites(helper);
   assert.equal(groups.length, 2);
@@ -22,7 +22,7 @@ test("all thirteen Mac journeys run once with at most two simultaneous fixtures"
   const commands = ["workspace-windows", "workspace-plans", "review-inbox", "linked-reviews",
     "file-handoff", "git-codex", "offline-jobs", "team-entry"].map(name => ["tools/" + name + ".cjs"]);
   commands.push(["tools/personal-onboarding.cjs", helper]);
-  for (const flags of [[], ["--supervision"], ["--goals"], ["--history"]]) {
+  for (const flags of [[], ["--supervision"], ["--goals"], ["--history"], ["--activity"]]) {
     commands.push(["tools/personal-journey.cjs", helper, ...flags]);
   }
   assert.deepEqual(seen.sort(), commands.sort());
@@ -54,6 +54,7 @@ test("a failing child in either lane makes the CI command exit nonzero", t => {
     groups[0][0], groups[1][0],
     ["tools/personal-onboarding.cjs", helper],
     ["tools/personal-journey.cjs", helper, "--history"],
+    ["tools/personal-journey.cjs", helper, "--activity"],
   ];
   for (const [script, ...args] of failures) {
     // A script can run in several modes. Fail only the exact invocation under test.
