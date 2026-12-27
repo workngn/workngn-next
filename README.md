@@ -30,6 +30,8 @@ Open the address printed in the terminal, usually `http://127.0.0.1:8787/`. If t
 
 Assignment records who should handle the work. It never starts a provider or incurs a charge.
 
+**Share ticket progress.** Open a personal ticket linked to a message and choose **Share progress…**. Check the destination and the exact reply before choosing **Post reply**. The reply includes the ticket ID, status and assignment, with a link to that ticket. The original message, description, drafts and approvals stay out of the reply. Editing a ticket never posts automatically. Use **View last update** to return to the reply. You can share again when the status or assignment differs from the last update. Earlier builds may reject a workspace containing progress replies.
+
 **Catch up on a personal channel.** The channel count includes all posts and replies since you last marked it read, including your own posts from any window. Choose **First new** to jump to the first message or follow the reply link to a specific thread. **Mark channel read** covers the whole channel through the latest message in the displayed count. A newer post stays new. Opening a channel or thread never clears the count.
 
 The personal workspace remembers one message ID per channel across windows and restarts. When opening older data, Workngn starts with existing messages read and saves that starting point on the next workspace change. Back up your data before upgrading. Earlier builds may reject a workspace saved with read positions.
