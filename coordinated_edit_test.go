@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -57,6 +58,18 @@ func TestCoordinatedReview(t *testing.T) {
 		t.Fatal("missing full patch", original.Log)
 	}
 	checkPrivateEdit(t, f, "review")
+	files := slices.Clone(*original.Files)
+	altered := original
+	altered.Files = &files
+	files[0], files[1] = files[1], files[0]
+	if _, err := altered.editPatch(t.Context(), f.app.repo, false); err == nil {
+		t.Fatal("reordered selection verified")
+	}
+	files[0], files[1] = files[1], files[0]
+	files[1].Blob = files[0].Blob
+	if _, err := altered.editPatch(t.Context(), f.app.repo, false); err == nil {
+		t.Fatal("changed input blob verified")
+	}
 	f.call(t, f.owner, first+"accept", `{"commit":"`+original.Commit+`","patchDigest":"wrong"}`, 409)
 	f.call(t, f.owner, first+"revise", reviewInput(original, feedback), 200)
 	const second = "tickets/WNG-2/"
@@ -112,4 +125,41 @@ func TestCoordinatedPartialAndStale(t *testing.T) {
 	advance(t, f)
 	f.call(t, f.owner, first+"run", consent, 409)
 	f.call(t, f.owner, first+"preview", "{}", 409)
+}
+
+func TestCoordinatedLinkedReview(t *testing.T) {
+	f := linkedCodexFixture(t)
+	// The second file is useful context but needs no changes.
+	const original = ".list { display: grid; }\n"
+	if err := os.WriteFile(filepath.Join(f.app.repo, "web/list.css"), []byte(original), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := git(t.Context(), f.app.repo, "add", "web/list.css"); err != nil {
+		t.Fatal(err)
+	}
+	advance(t, f)
+	f.mode(t, "coordinated")
+	const selection = `{"paths":["web/layout.css","web/list.css"]}`
+	f.call(t, fileKey, second+"edit", selection, 403)
+	f.call(t, f.owner, second+"edit", selection, 200)
+	preview := f.call(t, f.owner, second+"preview", "{}", 200)
+	if !strings.Contains(preview.Prompt, "display: grid") {
+		t.Fatal("context file not disclosed")
+	}
+	result := f.call(t, f.owner, second+"run", `{"approved":true,"approval":"`+preview.Approval+`"}`, 200).Tickets[1]
+	if result.Status != "review" || strings.Count(result.Patch, "diff --git") != 1 || strings.Contains(result.Patch, "list.css") || result.Files == nil || len(*result.Files) != 2 {
+		t.Fatal("context selection changed")
+	}
+	f.call(t, f.owner, second+"accept", reviewInput(result, ""), 200)
+	if len(f.app.workspace.data.Messages) != 2 {
+		t.Fatal("shared without consent")
+	}
+	const summary = "Project ticket WNG-1 · Git review WNG-2 accepted locally. No merge or push."
+	share, _ := json.Marshal(map[string]any{"approved": true, "commit": result.Commit, "patchDigest": patchHash(result.Patch), "summary": summary})
+	f.call(t, "", second+"share", string(share), 403)
+	f.call(t, f.owner, second+"share", string(share), 200)
+	state := receiptRequest(t, f.app, "workspace", "", "", 200)
+	if !strings.Contains(state, summary) || strings.Contains(state, "list.css") || strings.Contains(state, "layout.css") || strings.Contains(state, result.Commit) {
+		t.Fatal("private linked proposal exposed")
+	}
 }

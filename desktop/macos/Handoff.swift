@@ -131,7 +131,7 @@ final class HandoffActivity {
 // header, source location outside the picker, or destination directory.
 @MainActor
 final class HandoffBridge: NSObject, WKScriptMessageHandlerWithReply {
-    typealias Picker = (NSWindow, URL, Bool) async -> [URL]?
+    typealias Picker = (NSWindow, URL, Int) async -> [URL]?
     private let owner: Owner
     private let repo: URL
     let picker: Picker
@@ -148,28 +148,24 @@ final class HandoffBridge: NSObject, WKScriptMessageHandlerWithReply {
         self.owner = owner
         self.window = window
         self.repo = repo
-        self.picker = picker ?? { window, repo, multiple in
+        self.picker = picker ?? { window, repo, maximum in
             var picked = [URL]()
             repeat {
                 let panel = NSOpenPanel()
                 panel.directoryURL = repo
                 panel.canChooseDirectories = false
                 panel.resolvesAliases = false
-                panel.allowsMultipleSelection = multiple
+                panel.allowsMultipleSelection = true
                 panel.prompt = "Continue"
                 let more = NSButton(checkboxWithTitle: "Choose more files in another folder", target: nil, action: nil)
-                if multiple {
-                    more.sizeToFit()
-                    panel.accessoryView = more
-                    panel.isAccessoryViewDisclosed = true
-                    panel.message = "Choose up to \(8 - picked.count) tracked Go, JavaScript, TypeScript or CSS files. Only committed versions will appear in the preview."
-                } else {
-                    panel.message = "Choose one tracked Go, JavaScript, TypeScript or CSS file. Only the committed version will appear in the preview."
-                }
+                more.sizeToFit()
+                panel.accessoryView = more
+                panel.isAccessoryViewDisclosed = true
+                panel.message = "Choose up to \(maximum - picked.count) tracked Go, JavaScript, TypeScript or CSS files. Only committed versions will appear in the preview."
                 guard await panel.beginSheetModal(for: window) == .OK else { return nil }
                 picked += panel.urls
                 if more.state != .on { break }
-            } while picked.count < 8
+            } while picked.count < maximum
             return picked
         }
     }
@@ -221,7 +217,7 @@ final class HandoffBridge: NSObject, WKScriptMessageHandlerWithReply {
         let ticket = request.ticketID
         if request.action == "select" {
             forgetSelection()
-            guard let picked = await picker(window, repo, true) else { return cancelled }
+            guard let picked = await picker(window, repo, 8) else { return cancelled }
             let paths = picked.compactMap { HandoffRequest.relative($0, to: repo) }
             guard paths.count == picked.count, HandoffRequest.validPaths(paths) else {
                 return ["status": 400, "body": #"{"error":"Choose 1 to 8 different supported source files inside this checkout."}"#]

@@ -165,6 +165,32 @@ struct OriginTests {
             "prompt":#"{"TicketID":"WNG-1","Title":"Fix","Description":"","Path":"layout.css","Base":"start","Blob":"object","Content":"a {}"}"#,
             "expiresAt":"2100-01-01T10:00:00.123456789Z"
         ]
+        precondition(allowed("/api/tickets", #"{"provider":"codex","title":"Task","description":"","paths":["a.css","b.js"]}"#))
+        precondition(allowed("/api/tickets/WNG-1/edit", #"{"paths":["a.css","b.js"]}"#))
+        for invalid in [#"{"paths":["a.css"]}"#, #"{"paths":["a.css","A.css"]}"#,
+                        #"{"paths":["a.css","../b.js"]}"#, #"{"paths":["a.css","b.js"],"path":"a.css"}"#,
+                        #"{"paths":["a.css","b.js","c.ts","d.css","e.go"]}"#] {
+            precondition(!allowed("/api/tickets/WNG-1/edit", invalid))
+        }
+        var batch = response
+        let rows = [["base":"start", "blob":"one", "path":"a.css", "content":"a {}"],
+                    ["base":"start", "blob":"two", "path":"b.js", "content":"run()"]]
+        batch["sources"] = rows
+        batch["prompt"] = #"{"TicketID":"WNG-1","Title":"Fix","Description":"","Base":"start","Files":[{"Path":"a.css","Blob":"one","Content":"a {}"},{"Path":"b.js","Blob":"two","Content":"run()"}]}"#
+        precondition(GitDisclosure(batch, for: preview) == nil)
+        batch["source"] = nil
+        let multi = GitDisclosure(batch, for: preview)!
+        precondition(multi.details.contains("File  b.js") && multi.details.contains("Full input file\nrun()"))
+        for mismatch in [Array(rows.reversed()), [rows[0]], [rows[0],rows[0]],
+                         [rows[0], ["base":"start", "blob":"two", "path":"b.js", "content":"another()"]]] {
+            batch["sources"] = mismatch
+            precondition(GitDisclosure(batch, for: preview) == nil)
+        }
+        batch["sources"] = rows
+        batch["base"] = "earlier"
+        precondition(GitDisclosure(batch, for: preview) == nil)
+        batch["prompt"] = #"{"TicketID":"WNG-1","Title":"Fix","Description":"","Base":"start","Files":[{"Path":"a.css","Blob":"one","Content":"a {}"},{"Path":"b.js","Blob":"two","Content":"run()"}],"RevisionOf":"WNG-2","Feedback":"Both files"}"#
+        precondition(GitDisclosure(batch, for: preview)?.details.contains("Both files") == true)
         precondition(SessionLimit.parse("") == 0)
         precondition(SessionLimit.parse("1") == 1 && SessionLimit.parse("9999") == 9999)
         for invalid in ["0", "01", " 1", "10000", "-1", "+2", "1.5", "1e2", "2\n", "٢"] {
