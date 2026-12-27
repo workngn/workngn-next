@@ -31,8 +31,8 @@ nav { gap: clamp(16px, 3vw, 36px); font-weight: 510; font-size: 14px }
 .intro { padding: clamp(60px, 5vw, 85px) 16px 54px }
 .preview { width: fit-content; margin: auto; gap: 8px; color: #873414; font-weight: 540; font-size: 13px; padding: 4px 12px; border-radius: 22px; border: 1px solid #ffd1b8; background: #fff4ed }
 .preview::before { content: ""; width: 7px; height: 7px; background: #ff7045; border-radius: 50% }
-h1 { font-size: clamp(46px, 5.45vw, 86px); letter-spacing: -.043em; font-weight: 740; line-height: 1.06; margin: 22px 0 }
-h1 span { color: var(--accent) }
+h1 { font-size: clamp(45px, 4.9vw, 77px); letter-spacing: -.043em; font-weight: 740; line-height: 1.06; margin: 22px 0 }
+h1 span { display: block; color: #cf4119 }
 .intro p { font-size: clamp(18px, 1.4vw, 21px); max-width: min(620px, 55%); margin: auto; line-height: 1.54; letter-spacing: -.01em; text-wrap: balance }
 p, dd { color: var(--muted) }
 .buttons { margin: 28px auto 12px; justify-content: center; gap: 12px }
@@ -69,10 +69,10 @@ dt:first-child span { color: #116648; background: #def6eb }
 dd + dt, details + details { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 20px }
 summary { font-weight: 600; cursor: pointer }
 footer { padding-block: 32px }
-#codex ol { grid-template-columns: minmax(0, 1fr); gap: 24px; margin: 0 }
-#codex li { position: relative; padding-left: 56px }
-#codex li::before { position: absolute; left: 0 }
-#codex li p { margin-top: 4px }
+#review ol { grid-template-columns: minmax(0, 1fr); gap: 24px; margin: 0 }
+#review li { position: relative; padding-left: 56px }
+#review li::before { position: absolute; left: 0 }
+#review li p { margin-top: 4px }
 #changes dt a { font-weight: 640 }
 #status dt span { flex-shrink: 0 }
 p code { overflow-wrap: anywhere }
@@ -94,8 +94,8 @@ p code { overflow-wrap: anywhere }
   footer { padding-block: 28px }
 }
 @media (max-width:650px) {
-  h1 { font-size: clamp(46px, 12.8vw, 66px); margin-block: 17px }
-  h1 span { display: block }
+  h1 { font-size: clamp(35px, 9.6vw, 56px); margin-block: 17px }
+  h1 { text-wrap: balance }
   .intro { padding-block: 39px 33px }
   .intro p { font-size: 17px; text-wrap: pretty; max-width: 410px }
   .buttons { margin-top: 22px; gap: 9px }
@@ -110,5 +110,5 @@ p code { overflow-wrap: anywhere }
   .buttons a { padding-inline: 9px }
   .brand { font-size: 19px; gap: 6px }
   .github { padding: 6px 11px }
-  header nav { font-size: 12px; gap: 5px }
+  header nav { font-size: 12px; gap: 5px; flex-wrap: wrap }
 }
