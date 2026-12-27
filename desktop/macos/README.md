@@ -180,6 +180,8 @@ The headless backup tests measure personal restore and Git recovery using small 
 
 The upgrade check restores a synthetic personal workspace saved before channel read positions existed. It checks that opening the file leaves it untouched, then shares a checklist, marks a reply read and backs up the updated workspace. After restoring the second backup and restarting the helper, it checks unread replies, goal dependencies, ticket history and decisions. Keep the pre-upgrade backup for rollback. An older build may reject the updated file.
 
+A second fixture was saved by the local helper at `d56fc20` before sprints existed. The native bridge starts a sprint, swaps one ticket for another and assigns two tasks to different agents. The check compares scope history and assignment records after restart and restore. It also verifies that a backup with inconsistent scope history cannot create a restored copy.
+
 For a manual desktop release check, cancel each picker once with a draft in the personal window. Restore a disposable backup, open the copy, post a message and confirm that it appears only in the restored window. Close the copy and reopen it through the File menu. Confirm the message persists and the original draft is intact. Quit with the copy open and verify that its folder can be reopened. These window interactions require a signed-in desktop session.
 
 ## Test the packaged app in a desktop session
