@@ -2,6 +2,8 @@ import identify from "./identity.js";
 
 const $ = id => document.getElementById(id);
 const drafts = new Map();
+// Other tabs can invalidate this view, never grant access or send credentials.
+const changes = new BroadcastChannel("workngn-team-session");
 const view = $("view");
 let membership;
 let authors = new Map();
@@ -12,7 +14,8 @@ let csrf, space, channel, channels, messages, busy = false, generation = 0;
 async function post(path, data = {}, stop) {
   const start = generation;
   const headers = { "Content-Type": "application/json" };
-  if (csrf) headers["X-Workngn-CSRF"] = csrf;
+  if (path === "session/resume") headers["X-Workngn-Resume"] = "1";
+  else if (csrf) headers["X-Workngn-CSRF"] = csrf;
   const timeout = AbortSignal.timeout(16000);
   const res = await fetch("/api/" + path, {
     method: "POST", headers, body: JSON.stringify(data), credentials: "same-origin",
@@ -33,8 +36,8 @@ function notice(text = "", failure = false) {
 
 async function action(fn) {
   if (busy) return;
-  busy = true;
   const stamp = ++generation;
+  busy = stamp;
   notice();
   try {
     await fn();
@@ -45,7 +48,7 @@ async function action(fn) {
       err === 400 ? "Check the fields and try again." :
         "Could not confirm the result. Check the workspace before trying again.", true);
   } finally {
-    busy = false;
+    if (busy === stamp) busy = false;
   }
 }
 
@@ -119,8 +122,26 @@ function clear() {
   notice();
 }
 
+async function checkSession(expected, initial = false) {
+  const stamp = generation;
+  screen("Shared workspace", node("p", "Checking this browser’s session…"));
+  try {
+    const result = await post("session/resume");
+    if (stamp !== generation) return;
+    if (!result.csrf || (expected && result.csrf !== expected)) throw 403;
+    csrf = result.csrf;
+    await choose();
+  } catch (error) {
+    if (stamp !== generation) return;
+    signedOut();
+    if (error !== 403) notice("Could not check your session. Check your connection and try again.", true);
+    else if (!initial) notice("No matching session. Allow cookies for this site and sign in again.", true);
+  }
+}
+
 function signedOut() {
   generation++;
+  busy = false;
   clear();
   csrf = undefined;
   $("logout").hidden = true;
@@ -131,13 +152,14 @@ function signedOut() {
     if (typeof proof !== "string" || !proof) return;
     const result = await post("sign-in", { proof });
     if (!result.csrf) throw 403;
-    csrf = result.csrf;
-    await choose();
+    changes.postMessage(null);
+    await checkSession(result.csrf);
   }, "primary");
   enter.disabled = !identify;
   screen("Shared workspace", node("h2", "Work together in one place"),
     node("p", "Use your team’s verified identity to open channels, reply to teammates and review tickets."),
-    enter, node("small", identify ? "Reloading requires a fresh sign-in." : "Your operator needs to configure sign-in."));
+    enter, button("Check session", checkSession),
+    node("small", identify ? "Reloading can reopen a current session. Sign out before leaving a shared device." : "Your operator needs to configure sign-in."));
 }
 
 async function directory() {
@@ -502,8 +524,9 @@ async function people() {
       node("p", "They will lose access to this workspace. Any copies they already have remain with them."),
       button("Remove member", async () => {
         screen("People", node("p", "Removing member…"));
+        const stamp = generation;
         try { await post("members/remove", { workspaceID: space, ...data }); }
-        finally { await people(); }
+        finally { if (stamp === generation) await people(); }
         notice("Member removed.");
       }, "danger"), button("Cancel", people));
   }));
@@ -889,12 +912,15 @@ async function refresh() {
 
 $("refresh").onclick = () => action(refresh);
 $("logout").onclick = () => action(async () => {
+  const stamp = generation;
   try { await post("sign-out"); }
   catch {
+    if (stamp !== generation) return;
     signedOut();
-    notice("Cleared this view. Could not confirm sign-out on the server.", true);
+    notice("Could not confirm sign-out. Reloading may reopen this session. Check the session and sign out again before leaving.", true);
     return;
   }
+  changes.postMessage(null);
   signedOut();
 });
 let updating = false;
@@ -916,5 +942,12 @@ async function sync() {
 }
 setInterval(sync, 4000);
 document.addEventListener("visibilitychange", sync);
+changes.onmessage = () => {
+  signedOut();
+  notice("Another tab changed the session. Check the current session or sign in.");
+};
 window.addEventListener("pagehide", signedOut);
-signedOut();
+window.addEventListener("pageshow", event => {
+  if (event.persisted) action(() => checkSession(undefined, true));
+});
+action(() => checkSession(undefined, true));

@@ -14,9 +14,13 @@ Serve the handler over direct HTTPS on a dedicated origin. All requests use POST
 
 ## Browser session
 
-Exchange the trusted sign-in proof once. The server sets a secure, HTTP-only, strict SameSite cookie named `__Host-workngn` on the root path with no Domain attribute. Keep the separate returned `csrf` value in memory and send it in `X-Workngn-CSRF` on every subsequent request. Never put evidence, cookies or request values in URLs, storage, diagnostics or logs.
+Exchange the trusted sign-in proof once. The HTTPS handler sets two host-only, Secure, HTTP-only, strict SameSite cookies on the root path. `__Host-workngn` identifies the session and `__Host-workngn-recovery` holds an independent random recovery value. Each expires within an hour. Keep the separate returned `csrf` value in page memory and send it in `X-Workngn-CSRF` on ordinary reads and writes, including sign-out. Never put sign-in evidence, cookies or request values in URLs, web storage, diagnostics or logs.
 
-Sign-out revokes the server session before clearing the cookie. Discard the in-memory value. If a page reload loses that value, sign in again. The old session expires within an hour. Clearing a cookie alone does not revoke it. The service rechecks access for each operation. Removing a member blocks subsequent access to that workspace even while their session remains valid elsewhere.
+On reload, POST an empty JSON object to `/api/session/resume` with exactly one `X-Workngn-Resume: 1` header and no CSRF header. The same HTTPS, origin and JSON rules apply. Both cookies must match a single active session. The server derives the request value from the recovery cookie using SHA-256 with a fixed context prefix and verifies the digest of the session cookie and request value against the live session. A successful response returns only the original `csrf` value. It calls no identity provider, sets no cookies and never extends the expiry. Read `/api/workspaces/list` with the recovered value to check current access.
+
+Treat the cookie pair as sensitive as a signed-in session. Trusted same-origin scripts can request the in-memory proof. Keep untrusted content and services off the entire host because cookies are shared across ports. Neither cookie alone can resume the session. Older sessions without the recovery cookie require a fresh sign-in after reload. No database migration is needed.
+
+Sign-out revokes the session before expiring both cookies. Clearing browser data alone does not revoke a server session. After a session change discard drafts, pending responses and the in-memory request value. Other tabs may request a fresh session check but must never receive credentials from another tab. On failure, keep workspace content hidden. A transient outage permits a manual retry of the check only. Never replay an interrupted write.
 
 ## Requests
 
@@ -25,6 +29,7 @@ Success returns HTTP 200. A dash in the response column means an empty object.
 | Path | Request fields | Response fields |
 | --- | --- | --- |
 | `/api/sign-in` | `proof` | `csrf` |
+| `/api/session/resume` | Empty object | `csrf` |
 | `/api/sign-out` | Empty object | — |
 | `/api/account/export` | `workspaceID`, `afterChannelID`, `afterMessageID`, `limit` | `name`, `messages` |
 | `/api/workspaces/usage` | `workspaceID` | `plan`, `seatLimit`, `activeSeats`, `channels`, `messages`, `replies`, `tickets` |
@@ -99,7 +104,7 @@ Errors return one `error` string. HTTP 400 indicates malformed input or an unkno
 
 With PostgreSQL tools on PATH, run `go test -race -count=1 -run '^TestHTTPS' .` inside this directory. The tests use a temporary PostgreSQL cluster, loopback TLS and independent cookie jars. The identity fixture exists only in test code.
 
-Keep public access disabled. Launch still needs a real identity provider and proof exchange, invitation delivery and confirmation, session recovery and revocation controls, rate limits, trusted TLS infrastructure, safe monitoring, protected backups and an independent recovery rehearsal. Staging grants no agent, billing or publishing authority.
+Keep public access disabled. Launch still needs a real identity provider and proof exchange, invitation delivery and confirmation, account recovery and remote revocation controls, rate limits, trusted TLS infrastructure, safe monitoring, protected backups and an independent recovery rehearsal. Staging grants no agent, billing or publishing authority.
 
 ## Workspace directory migration
 

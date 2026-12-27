@@ -75,10 +75,14 @@ func (c *apiClient) post(t *testing.T, path string, in map[string]string, status
 	}
 	if status == 200 && (path == "/api/sign-in" || path == "/api/sign-out") {
 		cs := res.Cookies()
-		if len(cs) != 1 || !cs[0].Secure || !cs[0].HttpOnly || cs[0].Name != cookieName || cs[0].Domain != "" ||
-			cs[0].SameSite != http.SameSiteStrictMode || cs[0].Path != "/" ||
-			(path == "/api/sign-in" && cs[0].MaxAge != 3600) || (path == "/api/sign-out" && cs[0].MaxAge >= 0) {
-			t.Fatal("incorrect session cookie")
+		if len(cs) != 2 || cs[0].Name != cookieName || cs[1].Name != recoveryName {
+			t.Fatal("incorrect session cookies")
+		}
+		for _, cookie := range cs {
+			if !cookie.Secure || !cookie.HttpOnly || cookie.Domain != "" || cookie.SameSite != http.SameSiteStrictMode || cookie.Path != "/" ||
+				(path == "/api/sign-in" && (cookie.MaxAge != 3600 || len(cookie.Value) != 43)) || (path == "/api/sign-out" && (cookie.MaxAge >= 0 || cookie.Value != "")) {
+				t.Fatal("incorrect session cookie")
+			}
 		}
 	} else if len(res.Cookies()) != 0 {
 		t.Fatal("unexpected session cookie")
