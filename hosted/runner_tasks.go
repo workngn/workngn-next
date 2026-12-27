@@ -39,6 +39,7 @@ func (p *presence) verifyTicket(ctx context.Context, q *request, t runnerplan.Of
 }
 
 func (p *presence) finish(status string) {
+	p.reviewed = nil
 	p.Task = &runnerplan.Offer{ID: p.Task.ID, Action: p.Task.Action, Status: status}
 }
 
@@ -46,6 +47,9 @@ func (p *presence) finish(status string) {
 // irreversible offer. Another offer requires a new enrollment.
 func (p *presence) validate(ctx context.Context, q *request) error {
 	t := p.Task
+	if p.reviewed != nil {
+		t = p.reviewed
+	}
 	if t == nil || t.Body == "" {
 		return nil
 	}
@@ -75,6 +79,11 @@ func (p *presence) review(ctx context.Context, q *request, in map[string]string)
 		return ErrTicketConflict
 	}
 	p.finish(in["decision"])
+	if in["decision"] == "reviewed" {
+		copy := *t
+		copy.Status = "reviewed"
+		p.reviewed = &copy
+	}
 	return nil
 }
 

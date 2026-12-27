@@ -175,7 +175,23 @@ and confirms owner revocation, directory replacement and local disconnect.
 4. In the original browser, choose **Refresh status** within five minutes.
    Compare the checklist and the original ticket. Choose **Mark reviewed**
    or **Discard result**. Neither choice modifies the ticket, publishes
-   the checklist or saves the result. End the connection when finished.
+   the checklist or saves a copy in the ticket.
+5. To keep the result private, revoke the connection or wait for expiry.
+   To save a copy, check the reviewed result and version again. Confirm
+   the audience and choose **Save to ticket** before the original review
+   deadline. This is a separate decision. Everyone with ticket access,
+   including viewers and future members, can now read the saved checklist.
+6. Open **Tickets** as another member. Open the same ticket or choose
+   **Reload ticket**. Expand the entry under **Saved checklists**. After
+   a later edit that checklist is marked **Earlier version**. A retry
+   preserves the first successful save, owner and time. If a response
+   is lost, check the ticket before trying again.
+
+Saving leaves the ticket text, status, assignments and channels alone.
+A saved checklist persists in the database after runner revocation or
+disconnect. The disposable stage still removes its database on exit.
+Saving a copy preserves the checklist’s version of the text. Later edits
+do not redact it. Never save private information in this exercise.
 
 One enrollment supports one offer. Reconnect after a decline, expiration
 or changed ticket. Revoking or disconnecting ends access and removes the

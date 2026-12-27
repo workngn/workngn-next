@@ -71,6 +71,7 @@ func TestIndependentClusterRecovery(t *testing.T) {
 	var channel Channel
 	var root, reply Message
 	var ticket Ticket
+	var checklist SavedChecklist
 	var continuous, sealed DirectConversation
 	var private DirectMessage
 	// Synthetic continuity evidence fixed outside the archive. Never use
@@ -133,6 +134,16 @@ func TestIndependentClusterRecovery(t *testing.T) {
 		triaged, err := store.Triage(ctx, reader, hosted.Target{WorkspaceID: space, TicketID: ticket.ID}, Triage{Status: ticket.Status, Priority: ticket.Priority, AssigneeID: ticket.AssigneeID}, ticket.Version)
 		checkOutcome(t, err, nil)
 		ticket.Version = triaged.Version
+		target := hosted.Target{WorkspaceID: space, TicketID: ticket.ID}
+		hub := NewRunnerHub("stage.invalid", store)
+		_, in := reviewFixture(t, hub, owner, target)
+		_, err = hub.control(ctx, owner, "/api/runners/save", in)
+		checkOutcome(t, err, nil)
+		history, err := store.Checklists(ctx, reader, target, 0)
+		if err != nil || len(history.Entries) != 1 {
+			t.Fatal("missing saved checklist", err)
+		}
+		checklist = history.Entries[0]
 		request, err = store.RequestInvite(ctx, invitee, space)
 		checkOutcome(t, err, nil)
 		pending, err = store.Invite(ctx, owner, space, Subject{"other.provider", "first"}, hosted.Member)
@@ -182,7 +193,9 @@ func TestIndependentClusterRecovery(t *testing.T) {
 	target := hosted.Target{WorkspaceID: space, TicketID: ticket.ID}
 	deny := func(session Session) {
 		t.Helper()
-		_, err := store.Usage(ctx, session, space)
+		_, err := store.Checklists(ctx, session, target, 0)
+		checkOutcome(t, err, hosted.ErrDenied)
+		_, err = store.Usage(ctx, session, space)
 		checkOutcome(t, err, hosted.ErrDenied)
 		spaces, err := store.Workspaces(ctx, session)
 		if err != nil || len(spaces) > 0 {
@@ -276,6 +289,10 @@ func TestIndependentClusterRecovery(t *testing.T) {
 		tickets, err := store.Tickets(ctx, session, space, "", 10)
 		if err != nil || !slices.Equal(tickets, []Ticket{ticket}) {
 			t.Fatal("ticket mismatch", err)
+		}
+		history, err := store.Checklists(ctx, session, target, 0)
+		if err != nil || len(history.Entries) != 1 || history.Entries[0] != checklist || checklist.MemberID != root.AuthorID {
+			t.Fatal("lost reviewed checklist", err)
 		}
 		page, err := store.Activity(ctx, session, target, 0, 10)
 		if err != nil || len(page.Events) != 2 || page.AssigneeID != ticket.AssigneeID || page.Version != ticket.Version || page.Priority != "urgent" {

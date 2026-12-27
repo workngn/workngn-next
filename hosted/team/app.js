@@ -951,12 +951,55 @@ async function makeTicket(msg) {
   sidebar();
 }
 
+async function checklistHistory(target, current) {
+  const section = node("section", undefined, "checklist-history");
+  const earlier = button("Show earlier checklists", load);
+  const entries = node("div");
+  let before = "";
+  section.append(node("h3", "Saved checklists"), entries, earlier);
+  async function load() {
+    const page = await post("tickets/checklists", { ...target, before });
+    if (page.version !== current.version) {
+      section.replaceChildren(node("p", "The ticket changed. Reload it to see the latest checklists."));
+      return;
+    }
+    if (!page.entries.length) {
+      if (!before) return null;
+      earlier.remove();
+      entries.lastElementChild.querySelector("summary").focus();
+      notice("No earlier checklists.");
+      return section;
+    }
+    const labels = memberLabels(await roster());
+    const first = entries.children.length;
+    for (const entry of page.entries) {
+      const detail = node("details");
+      const label = entry.version === current.version ? "Current version" : "Earlier version";
+      const time = new Date(entry.at).toLocaleString();
+      const actor = labels.get(entry.memberID) ?? "Former member";
+      const summary = node("summary", label + " · " + time);
+      detail.append(summary,
+        node("small", "Saved by a workspace owner · " + actor),
+        node("small", "Ticket version " + entry.version),
+        node("div", entry.result, "text"));
+      entries.append(detail);
+      before = entry.id;
+    }
+    earlier.hidden = page.entries.length < 5;
+    if (first) entries.children[first].querySelector("summary").focus();
+    return section;
+  }
+  const result = await load();
+  return result === null ? null : section;
+}
+
 async function readTicket(ticket) {
   const target = { workspaceID: space, ticketID: ticket.id };
   const current = await post("tickets/read", target);
   const source = ticket.messageID ? await post("tickets/source", target) : null;
   const people = await assignable();
   const activity = await activityPanel(target, current, people);
+  const checklists = await checklistHistory(target, current);
   const panel = screen("Ticket", node("h2", ticketReference(ticket)), node("div", current.body, "text"), ticketFacts(current, people));
   if (membership.role !== "viewer") {
     const actions = node("div", undefined, "ticket-actions");
@@ -991,6 +1034,7 @@ async function readTicket(ticket) {
     }
   });
   $("search").hidden = false;
+  if (checklists) panel.append(checklists);
   panel.append(activity, reload, button("All tickets", () => tickets(ticket.id)));
   sidebar();
 }

@@ -42,9 +42,11 @@ type runnerStatus struct {
 }
 type presence struct {
 	runnerStatus
-	ctx     context.Context
-	owner   Session
-	changed chan struct{}
+	ctx      context.Context
+	owner    Session
+	changed  chan struct{}
+	reviewed *runnerplan.Offer
+	receipt  checklistReceipt
 }
 
 var projectSlug = regexp.MustCompile("^[a-z][a-z0-9-]{0,39}$")
@@ -102,6 +104,9 @@ func (h *RunnerHub) control(ctx context.Context, session Session, path string, i
 							return err
 						}
 						row := p.runnerStatus
+						if p.reviewed != nil {
+							row.Task = p.reviewed
+						}
 						if row.Task != nil {
 							copy := *row.Task
 							copy.Challenge = ""
@@ -123,12 +128,14 @@ func (h *RunnerHub) control(ctx context.Context, session Session, path string, i
 			return hosted.ErrDenied
 		}
 		switch path {
-		case "/api/runners/offer", "/api/runners/review":
+		case "/api/runners/offer", "/api/runners/review", "/api/runners/save":
 			if p.owner != session || p.Status != "enrolled" {
 				return hosted.ErrDenied
 			}
 			var err error
-			if path == "/api/runners/offer" {
+			if path == "/api/runners/save" {
+				err = p.save(ctx, q, in)
+			} else if path == "/api/runners/offer" {
 				err = p.offer(ctx, q, in)
 			} else {
 				err = p.review(ctx, q, in)

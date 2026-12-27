@@ -32,3 +32,6 @@ pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; unicode-bid
 article select { margin-bottom: 8px; max-width: 100% }
 
 article section > p:last-of-type { margin-bottom: 14px }
+.consent { display: flex; align-items: flex-start; gap: 12px; margin: 16px 0; cursor: pointer }
+.consent input { flex: none; width: 22px; height: 22px; min-height: 0; margin: 2px 0; accent-color: #202328 }
+button:disabled { cursor: default; background: #e5e7eb; color: #5b6069 }

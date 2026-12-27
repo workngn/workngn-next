@@ -43,7 +43,7 @@ func (t *localTask) update(next runnerplan.Offer) error {
 	if next.Action != runnerplan.Action || !requestID.MatchString(next.ID) || (t.offer.ID != "" && next.ID != t.offer.ID) {
 		return denied
 	}
-	if next.Status == "stale" || next.Status == "expired" || next.Status == "denied" || next.Status == "reviewed" || next.Status == "discarded" {
+	if next.Status == "saved" || next.Status == "stale" || next.Status == "expired" || next.Status == "denied" || next.Status == "reviewed" || next.Status == "discarded" {
 		if t.state != next.Status {
 			fmt.Fprintln(t.out, "Request ended:", next.Status)
 		}
@@ -61,6 +61,7 @@ func (t *localTask) update(next runnerplan.Offer) error {
 		// ticket data to a terminal. No ticket text is treated as a command.
 		fmt.Fprintf(t.out, "Ticket ID %q\nVersion %s\nTicket text %q\n", next.Ticket, next.Version, next.Body)
 		fmt.Fprintln(t.out, "Offline checklist only. Return one checkbox per nonblank line plus scope and review steps to the workspace owner. No repository reads, shell or providers.")
+		fmt.Fprintln(t.out, "The owner may save this checklist in ticket history for current and future ticket readers.")
 		fmt.Fprintln(t.out, "Request ID", next.ID)
 		fmt.Fprintln(t.out, "Type approve", next.ID, "or deny", next.ID)
 		return nil
