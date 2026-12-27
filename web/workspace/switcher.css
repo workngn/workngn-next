@@ -1,0 +1,36 @@
+#jump {
+  flex: none; margin: 0 13px; padding: 10px 11px; gap: 9px; justify-content: start;
+  background: #303139; border-color: #52545f; color: #f4f4f7; font-weight: 510;
+}
+#jump:hover { background: #3c3d45 }
+#jump kbd { margin-left: auto; color: #d3d6df; font: 12px system-ui }
+#jump:focus-visible { outline-color: #ffad8c }
+#switcher { width: min(540px, 94vw); margin: min(12dvh, 96px) auto auto; max-height: 82dvh }
+#switcher[open] { display: flex; flex-direction: column }
+.jump-head, .jump-footer, #jump-results [role=option] { display: flex; align-items: center; gap: 12px }
+.jump-head { justify-content: space-between; padding: 12px 14px 8px 20px }
+.jump-field { position: relative; margin: 0 18px 12px }
+.jump-field svg { position: absolute; left: 13px; top: 14px; color: #555965 }
+#switcher input { padding-left: 39px; height: 46px; font-size: 16px }
+#switcher input::placeholder { color: #626773; opacity: 1 }
+#switcher input:focus { outline: 2px solid #3665c7; outline-offset: 1px }
+#jump-results { overflow: auto; padding: 3px 9px; overscroll-behavior: contain }
+#jump-results [role=option] { padding: 12px; border-radius: 9px; cursor: pointer; font-weight: 560; overflow-wrap: anywhere }
+#jump-results [role=option]:hover { background: #f4f5f6 }
+#jump-results [aria-selected=true] { background: #fff0e8; box-shadow: inset 3px 0 #c2491b }
+#jump-results [aria-selected=true] svg { color: #a63c14 }
+#jump-results small { color: #585d67; max-width: 46%; text-align: right; margin-left: auto; font-weight: 450 }
+.jump-footer { justify-content: space-between; border-top: 1px solid var(--border); margin-top: 8px; padding: 13px 20px; font-size: 13px; color: #555965 }
+@media (max-width: 540px) {
+  #switcher { margin-top: 4dvh; max-height: 90dvh }
+  .jump-footer span + span { display: none }
+  #switcher input { padding-right: 5px }
+  #jump-results [role=option] { display: grid; grid-template-columns: 20px 1fr; gap: 1px 9px; padding: 8px 11px }
+  #jump-results svg { grid-row: span 2 }
+  #jump-results small { max-width: none; margin: 0; text-align: left }
+}
+@media (max-height: 600px) {
+  #jump:not([hidden]) + #nav { padding-block: 5px }
+  #jump:not([hidden]) + #nav .group-title { margin-block: 5px 0 }
+  #jump:not([hidden]) ~ .profile { padding-block: 8px }
+}
