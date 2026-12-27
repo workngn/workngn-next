@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -99,7 +100,10 @@ func (l *locked) verify(ctx context.Context, requireBranch bool) error {
 	var h struct {
 		Version int
 		Repo    string
-		Tickets []struct{ ID, Provider, Status, Commit, Base, Patch, RunID string }
+		Tickets []struct {
+			ID, Provider, Status, Commit, Base, Patch, RunID, Path, Blob string
+			Edit                                                         bool
+		}
 	}
 	if json.Unmarshal(raw, &h) != nil || h.Version != 1 || h.Repo != l.Checkout {
 		return errStore
@@ -111,12 +115,16 @@ func (l *locked) verify(ctx context.Context, requireBranch bool) error {
 			return errStore
 		}
 		if t.ID == l.TicketID && t.Status == "accepted" && t.Commit == l.Commit && t.RunID == "" {
-			a = Accepted{TicketID: t.ID, Base: t.Base, Commit: t.Commit, Patch: t.Patch}
+			if t.Edit {
+				if t.Provider != "codex" || t.Path == "" || t.Blob == "" || t.Patch != "" {
+					return errStore
+				}
+			} else if t.Path != "" || t.Blob != "" {
+				return errStore
+			}
+			a = Accepted{TicketID: t.ID, Base: t.Base, Commit: t.Commit, Patch: t.Patch, Path: t.Path, Blob: t.Blob}
 			provider = t.Provider
 		}
-	}
-	if l.state != nil && a != l.accepted {
-		return errStore
 	}
 	verify, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -128,15 +136,36 @@ func (l *locked) verify(ctx context.Context, requireBranch bool) error {
 		}
 		err = check(verify, l.Checkout, a.TicketID, a.Base, a.Commit, a.Patch)
 	case "codex":
-		err = runner.VerifyCodex(verify, l.Checkout, a.TicketID, a.Base, a.Commit, a.Patch, requireBranch)
+		if a.Path != "" {
+			a.Patch, err = a.editPatch(verify, l.Checkout, requireBranch)
+		} else {
+			err = runner.VerifyCodex(verify, l.Checkout, a.TicketID, a.Base, a.Commit, a.Patch, requireBranch)
+		}
 	default:
 		return errStore
 	}
 	if err != nil {
 		return err
 	}
+	if l.state != nil && a != l.accepted {
+		return errStore
+	}
 	l.accepted, l.state = a, info
 	return nil
+}
+
+// Edit history stores the selected blob ID, never source or diff text.
+// The runner independently verifies the single-file change and Git receipt.
+func (a Accepted) editPatch(ctx context.Context, repo string, requireBranch bool) (string, error) {
+	if !sha.MatchString(a.Blob) {
+		return "", errHistory
+	}
+	patch, err := runner.EditPatch(ctx, repo, a.TicketID, a.Path, a.Base, a.Commit, requireBranch)
+	prefix := "diff --git a/" + a.Path + " b/" + a.Path + "\nindex " + a.Blob + ".."
+	if err != nil || !strings.HasPrefix(patch, prefix) {
+		return "", errHistory
+	}
+	return patch, nil
 }
 
 func (o Owner) Preview(ctx context.Context) (Preview, error) {

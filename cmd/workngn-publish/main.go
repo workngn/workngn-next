@@ -1,4 +1,4 @@
-// Command workngn-publish reviews an accepted local task brief for GitHub.
+// Command workngn-publish reviews an accepted local change for GitHub.
 package main
 
 import (
@@ -45,7 +45,7 @@ func run(ctx context.Context, args []string) error {
 	var o publish.Owner
 	flags.StringVar(&o.Checkout, "repo", "", "absolute checkout path")
 	flags.StringVar(&o.Data, "data", "", "absolute private folder containing state.json")
-	flags.StringVar(&o.TicketID, "ticket", "", "accepted task brief ID")
+	flags.StringVar(&o.TicketID, "ticket", "", "accepted brief or source edit ticket ID")
 	flags.StringVar(&o.Commit, "commit", "", "full accepted commit SHA")
 	flags.StringVar(&o.Repository, "repository", "", "GitHub owner/repository")
 	flags.StringVar(&o.Base, "base", "", "GitHub base branch")
@@ -95,10 +95,16 @@ func run(ctx context.Context, args []string) error {
 
 func display(w io.Writer, p publish.Preview) error {
 	// Writing untrusted terminal escapes can hide the request being approved.
-	for _, r := range p.Patch {
-		if r != '\n' && r != '\t' && (!unicode.IsPrint(r) || unicode.Is(unicode.Cf, r)) {
-			return errors.New("the diff contains unsafe terminal characters. Cannot approve it here")
+	for _, text := range []string{p.Path, p.Metadata, p.Content, p.Patch} {
+		for _, r := range text {
+			if r != '\n' && r != '\t' && (!unicode.IsPrint(r) || unicode.Is(unicode.Cf, r)) {
+				return errors.New("the review contains unsafe terminal characters. Cannot approve it here")
+			}
 		}
+	}
+	ending := "ends in a newline"
+	if !strings.HasSuffix(p.Content, "\n") {
+		ending = "no final newline"
 	}
 	_, err := fmt.Fprintf(w, `GitHub destination  https://github.com/%s (%s)
 Base                %s at %s
@@ -107,12 +113,17 @@ Accepted commit     %s
 Draft title         %s
 Draft body          %s
 
-Publishing shares the entire brief below, ticket ID, Git history of this change,
-author and committer metadata including timestamp and timezone. Public repositories
-are visible to anyone. The branch can remain visible if draft creation fails.
-No automatic merge or release will occur.
+Publishing shares the full file and commit below, including ticket ID,
+timestamps and timezone. Anyone can read a public repository. The branch
+can remain visible if draft creation fails. Nothing is merged or released.
 
-%s`, p.Repository, p.Visibility, p.Base, p.BaseSHA, p.Head, p.Commit, p.Title, p.Body, p.Patch)
+Commit metadata
+%s
+Resulting file      %s (%d bytes, %s)
+%s
+Exact diff
+%s`, p.Repository, p.Visibility, p.Base, p.BaseSHA, p.Head, p.Commit, p.Title, p.Body,
+		p.Metadata, p.Path, len(p.Content), ending, p.Content, p.Patch)
 	if err == nil && p.ExistingURL != "" {
 		_, err = fmt.Fprintln(w, "Matching draft", p.ExistingURL)
 	}

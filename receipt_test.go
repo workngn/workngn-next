@@ -2,7 +2,9 @@ package main
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -130,4 +132,45 @@ func TestReceiptSessionCannotUnlockCodex(t *testing.T) {
 		receiptRequest(t, a, path, "{}", owner, 403)
 	}
 	receiptRequest(t, a, "tickets", editBody, owner, 400)
+}
+
+func TestEditReceiptNeedsSourceAccess(t *testing.T) {
+	f := editFixture(t)
+	p := f.call(t, f.owner, first+"preview", "{}", 200)
+	result := f.call(t, f.owner, first+"run", `{"approval":"`+p.Approval+`","approved":true}`, 200).Tickets[0]
+	body := fmt.Sprintf(`{"commit":"%s","patchDigest":"%x"}`, result.Commit, sha256.Sum256([]byte(result.Patch)))
+	f.call(t, f.owner, first+"accept", body, 200)
+	r := publish.Receipt{
+		Version: 1, TicketID: result.ID, Commit: result.Commit,
+		Repository: "sample/source", Base: "main", Head: "workngn/" + result.ID + "-" + result.Commit,
+		URL: "https://github.com/sample/source/pull/31", State: "open", UpdatedAt: time.Now().UTC(),
+	}
+	data, err := json.Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := f.app.root.Name()
+	if err := os.WriteFile(filepath.Join(root, "publication-"+result.Commit+".json"), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	checkPrivateEdit(t, f, "accepted")
+	state := receiptRequest(t, f.app, "state", "", f.owner, 200)
+	if !strings.Contains(state, r.URL) || !strings.Contains(state, "overflow-wrap") {
+		t.Fatal("owner cannot see verified change with receipt")
+	}
+	f.server.Close()
+	f.app.close()
+	a, err := openApp(f.app.repo, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.close()
+	a.receiptsOnly = true
+	owner := rand.Text() + rand.Text()
+	state = receiptRequest(t, a, "codex/unlock", `{"code":"`+a.newLaunch()+`"}`, owner, 200)
+	for _, value := range []string{"sample/source", result.Commit, "overflow-wrap", "layout.css", "Fix ticket layout"} {
+		if strings.Contains(state, value) {
+			t.Fatal("edit exposed to receipts-only session")
+		}
+	}
 }

@@ -15,7 +15,7 @@ import (
 
 var (
 	errConfig      = errors.New("choose a trusted Git and GitHub CLI, private GitHub configuration and a github.com owner/repository and base branch")
-	errHistory     = errors.New("the remote base or the single accepted task brief no longer matches the review")
+	errHistory     = errors.New("the remote base or the accepted change no longer matches the review")
 	errDestination = errors.New("cannot verify the repository, branch or draft on github.com")
 	errApproval    = errors.New("review and approve this exact destination and commit before publishing")
 	errDelivery    = errors.New("could not confirm publication. Check the branch and draft before retrying")

@@ -372,7 +372,7 @@ function review(ticket, path) {
       "Check the local brief before accepting. Your checkout stays unchanged."),
     element("p", "explain", "Base ", element("code", "", ticket.base.slice(0, 8)),
       " → Commit ", element("code", "", ticket.commit.slice(0, 8))));
-  if (accepted && !ticket.edit) section.append(publication(ticket));
+  if (accepted && (!ticket.edit || codex.unlocked)) section.append(publication(ticket));
   section.append(element("div", "patch", element("code", "path", path), diff));
   if (!accepted && ticket.provider === "codex" && !codex.unlocked) {
     section.append(element("p", "explain", accountStatus()));

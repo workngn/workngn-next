@@ -323,7 +323,7 @@ func (t ticket) verify(ctx context.Context, repo string, requireBranch bool) err
 
 // Receipts are local snapshots. Keep them out of persisted tickets and out
 // of responses to clients that have not redeemed the private terminal link.
-type briefView struct {
+type publishedTicketView struct {
 	ticket
 	Receipt        *publish.Receipt `json:"receipt,omitempty"`
 	ReceiptInvalid bool             `json:"receiptInvalid,omitempty"`
@@ -355,8 +355,8 @@ func (a *app) snapshot(ctx context.Context, p project, unlocked bool) any {
 				t.Log = "Could not verify the source change. Check the local Git history."
 			}
 		}
-		if unlocked && !t.Edit && t.Status == "accepted" {
-			view := briefView{ticket: t}
+		if unlocked && t.Status == "accepted" && (!t.Edit || (owner && t.Patch != "")) {
+			view := publishedTicketView{ticket: t}
 			result, err := publish.ReadReceipt(a.root, t.ID, t.Commit)
 			if err == nil {
 				view.Receipt = &result

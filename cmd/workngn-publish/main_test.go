@@ -30,3 +30,20 @@ func TestConfirm(t *testing.T) {
 		}
 	}
 }
+
+func TestConfirmSource(t *testing.T) {
+	p := publish.Preview{Visibility: "public", Repository: "org/project", Path: "source.go", Content: "package example\n// unchanged\n", Metadata: "author Workngn\n", Patch: "+package example\n", Title: "Review edit", Body: "Change the selected file."}
+	var out bytes.Buffer
+	if !confirm(t.Context(), strings.NewReader("PUBLISH abc\n"), &out, p, "abc") {
+		t.Fatal("valid confirmation refused")
+	}
+	for _, value := range []string{p.Path, p.Content, p.Metadata, p.Patch, p.Title, p.Body, "org/project (public)"} {
+		if !strings.Contains(out.String(), value) {
+			t.Fatal("missing public content")
+		}
+	}
+	p.Content += "\x1b[2J"
+	if confirm(t.Context(), strings.NewReader("PUBLISH abc\n"), &out, p, "abc") {
+		t.Fatal("unsafe source disclosure")
+	}
+}
