@@ -148,7 +148,7 @@ func TestRunnerBoundaryAndLimits(t *testing.T) {
 		t.Fatal("unbounded connections")
 	}
 	first.Until = time.Now()
-	if hub.current(first).Status != "ended" {
+	if hub.current(first, nil).Status != "ended" {
 		t.Fatal("expired request still active")
 	}
 }

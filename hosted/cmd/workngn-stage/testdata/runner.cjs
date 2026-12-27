@@ -21,6 +21,14 @@ module.exports = async function({owner,guest,workspaceID,url,fp,button,click,ste
   await expect(guest.locator("#notice")).toContainText("workspace owner");
   await expect(guest.locator("article")).toHaveCount(0);
   await guest.goto(url.href);
+  step("prepare checklist ticket");
+  const text="Check <button> labels.\nVerify the mobile layout.";
+  await click(owner,"Tickets");
+  await click(owner,"New ticket");
+  await owner.getByLabel("Unique ticket ID").fill("UX-41");
+  await owner.getByLabel("Ticket text").fill(text);
+  await click(owner,"Create ticket");
+  await button(owner,"Update details").waitFor();
   step("owner access");
   await owner.goto(location);
   await expect(owner.locator("#scope")).toContainText(workspaceID);
@@ -40,7 +48,7 @@ module.exports = async function({owner,guest,workspaceID,url,fp,button,click,ste
   expect((await failed)[0]).not.toBe(0);
   await click(owner,"Refresh status");
   await expect(owner.locator("#notice")).toContainText("No connected");
-  for (const scenario of ["revoke","replace","local"]){
+  for (const scenario of ["revoke","replace","local","review","deny"]){
     step("runner "+scenario);
     const probe=launch();
     const exit=once(probe,"exit");
@@ -58,7 +66,7 @@ module.exports = async function({owner,guest,workspaceID,url,fp,button,click,ste
     }
     try{
       await line("If you own");
-      await owner.setViewportSize({width:scenario==="replace"?390:1280,height:800});
+      await owner.setViewportSize({width:scenario==="replace"||scenario==="review"?390:1280,height:800});
       await click(owner,"Refresh status");
       await expect(owner.locator("article")).toHaveCount(0);
       probe.stdin.write("enroll design-kit\n");
@@ -72,10 +80,44 @@ module.exports = async function({owner,guest,workspaceID,url,fp,button,click,ste
       await expect(input).toBeFocused();
       await input.fill(ref);
       await input.press("Enter");
-      await line("Enrolled for status only");
+      await line("Enrolled. An offline checklist");
       await expect(owner.locator("article")).toContainText("Enrolled");
       await shot(scenario+"-connected");
-      if(scenario==="revoke"){
+      step("ticket "+scenario);
+      await button(owner,"Choose ticket").press("Enter");
+      await owner.getByLabel("Choose a ticket").selectOption("0");
+      await expect(owner.locator(".snapshot pre")).toHaveText(text);
+      await expect(owner.locator(".snapshot button")).toHaveCount(0);
+      const version=(await owner.locator(".snapshot p").textContent()).slice(8);
+      await shot(scenario+"-offer");
+      await button(owner,"Offer this version").press("Enter");
+      await line('Ticket ID "UX-41"');
+      await line("Version "+version);
+      await line('Ticket text "Check <button> labels.\\nVerify the mobile layout."');
+      const id=(await line("Request ID ")).split(" ").pop();
+      await expect(owner.locator("article h3")).toHaveText("Waiting for local approval");
+      if(scenario==="deny"){
+        probe.stdin.write("deny "+id+"\n");
+        await line("Request ended: denied");
+        await click(owner,"Refresh status");
+        await expect(owner.locator("article h3")).toHaveText("The operator declined");
+        await expect(owner.locator("pre")).toHaveCount(0);
+      }
+      if(scenario==="review"){
+        probe.stdin.write("approve unrelated\n");
+        await line("No action.");
+        probe.stdin.write("approve "+id+"\n");
+        await line("Checklist ready");
+        await click(owner,"Refresh status");
+        await expect(owner.locator("article h3")).toHaveText("Review checklist");
+        await expect(owner.locator("article pre").last()).toContainText("[ ] Check <button> labels.");
+        await shot("checklist");
+        await button(owner,"Mark reviewed").press("Enter");
+        await line("Request ended: reviewed");
+        await expect(owner.locator("article h3")).toHaveText("Reviewed");
+        await expect(owner.locator("pre")).toHaveCount(0);
+      }
+      if(["revoke","deny","review"].includes(scenario)){
         await button(owner,"Revoke connection").press("Enter");
         await line("Enrollment ended");
       }else if(scenario==="local"){

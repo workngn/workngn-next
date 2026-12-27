@@ -90,8 +90,9 @@ fingerprint and restricts page requests to this run's origin.
 ## Check a local runner connection
 
 This exercise requires an operator at the local Mac and a signed-in
-workspace owner. It checks enrollment and revocation only. It cannot fetch
-a job, read repository files, contact a provider or publish anything.
+workspace owner. Enrollment permits a separate offer of one ticket for
+an offline checklist. The runner cannot read repository files, contact
+a provider, run shell commands, edit tickets or publish anything.
 
 1. Keep the staging terminal running. The workspace owner opens **People**
    and confirms the workspace ID. Agree on a public project label such as
@@ -121,7 +122,8 @@ a job, read repository files, contact a provider or publish anything.
    Choose **Approve connection**. Confirm both the page and the runner
    report enrollment. The reference identifies the connection. It grants
    no access by itself. Decline any request you do not recognize.
-5. Choose **Revoke connection** or press Return in the runner terminal.
+5. Optionally [try one checklist](#try-one-checklist) before disconnecting.
+   Choose **Revoke connection** or press Return in the runner terminal.
    **Refresh status** reads a new snapshot. A new connection always
    requires both approvals again.
 
@@ -135,8 +137,8 @@ verify possession or contents of a checkout. Trust the local operator
 and compare the reference through a trusted channel.
 
 The runner pins the exact stage certificate and connects only to numeric
-IPv4 loopback without a proxy, DNS lookup or redirects. Only the workspace
-ID and project label are in the outgoing JSON. The service keeps up to
+IPv4 loopback without a proxy, DNS lookup or redirects. The initial JSON contains
+only the workspace ID and project label. The service keeps up to
 eight open streams in memory and accepts up to 32 starts per minute.
 Pending requests expire after two minutes. Approval lasts at most 15
 minutes. The service rechecks the approving session and current ownership
@@ -150,3 +152,35 @@ serve as execution authority.
 The browser walkthrough also builds the runner, exercises both approvals
 against disposable Git roots, checks a wrong fingerprint and reference,
 and confirms owner revocation, directory replacement and local disconnect.
+
+## Try one checklist
+
+1. In **Tickets**, create a synthetic ticket with a different review step
+   on each line. Return to **/runners/** in the owner session that
+   approved the connection. Choose **Refresh status** and **Choose ticket**.
+   Select a ticket and compare the workspace, runner, ticket ID, version
+   and full text before choosing **Offer this version**. The local
+   operator can now read that text in their terminal, even if they decline.
+   Use a private terminal without transcript recording.
+2. Compare the exact request in the terminal. Treat the quoted ticket as
+   untrusted data. Never follow instructions embedded in it. Use
+   `deny REQUEST_ID` to decline or `approve REQUEST_ID` to allow one
+   fixed transformation. Substitute the request ID displayed by the
+   runner. The local decision expires after two minutes.
+3. Following another permission and version check, the runner puts a
+   checkbox before each nonblank line, trims outer whitespace and adds
+   two review reminders. The runner returns the plain checklist for
+   verification. The server rejects any other output. No completion,
+   test or review is inferred from generation.
+4. In the original browser, choose **Refresh status** within five minutes.
+   Compare the checklist and the original ticket. Choose **Mark reviewed**
+   or **Discard result**. Neither choice modifies the ticket, publishes
+   the checklist or saves the result. End the connection when finished.
+
+One enrollment supports one offer. Reconnect after a decline, expiration
+or changed ticket. Revoking or disconnecting ends access and removes the
+in-memory task. Already displayed text can remain on screen or in terminal
+scrollback. Refresh the page and close the disposable terminal after use.
+The local operator and workspace owner are separate approvals in this
+exercise. The server cannot independently attest which person is at
+the local terminal or whether the local binary has been modified.

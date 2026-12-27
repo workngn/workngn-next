@@ -16,6 +16,7 @@ async function post(path, data = {}) {
   const response = await fetch("/api/" + path, {
     method:"POST", mode:"same-origin", redirect:"error", headers, body:JSON.stringify(data)
   });
+  if (response.status === 409) throw Error("changed");
   if (!response.ok) throw Error();
   return response.json();
 }
@@ -35,7 +36,12 @@ async function action(task) {
   const previous = document.activeElement;
   $("chooser").inert = list.inert = true;
   try { await task(); }
-  catch {
+  catch (error) {
+    if (error.message === "changed" && csrf) {
+      list.replaceChildren();
+      $("notice").textContent = "The ticket changed. Refresh status and check the latest version before offering it.";
+      return;
+    }
     reset();
     $("notice").textContent = "Could not verify access or connection. Reload to check the result before trying again.";
   } finally {
@@ -54,7 +60,7 @@ function entry(runner) {
   const target = {project, reference, workspaceID};
   const card = document.createElement("article");
   const active = status === "enrolled";
-  card.append(node("small", active ? "Enrolled · status only" : "Waiting for approval"),
+  card.append(node("small", active ? "Enrolled" : "Waiting for approval"),
     node("h2", project), node("p", "Reference ending in " + reference.slice(-6) +
       " · Expires at " + new Date(runner.until).toLocaleTimeString()));
   if (!active) {
@@ -86,6 +92,10 @@ function entry(runner) {
     row.append(input, approve);
     form.append(node("p", "Confirm the workspace and project with the person running the command. Only approve a request you recognize."), label, row);
     card.append(form);
+  }
+  if (active && runner.checklists) {
+    if (runner.task) showTask(card, target, runner.task);
+    else chooseTask(card, target);
   }
   const stop = node("button", active ? "Revoke connection" : "Decline request");
   stop.className = "stop";
@@ -126,3 +136,97 @@ action(async () => {
   $("chooser").hidden = false;
   await refresh();
 });
+
+// All ticket and checklist text stays literal, including untrusted markup.
+// Expose invisible control characters instead of applying their directions.
+function literal(value) {
+  return value.replaceAll("\\", "\\\\").replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu,
+    c => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+}
+
+function taskButton(text, run, primary = false) {
+  const button = node("button", text);
+  if (primary) button.className = "primary";
+  button.onclick = () => action(run);
+  return button;
+}
+
+function details(ticketID, version, body) {
+  const scope = node("div", "");
+  scope.className = "snapshot";
+  scope.append(node("strong", literal(ticketID)), node("p", "Version " + version), node("pre", literal(body)));
+  return scope;
+}
+
+function chooseTask(card, target) {
+  const panel = node("section", "");
+  panel.append(node("h3", "Offline checklist"));
+  const picker = node("div", "");
+  panel.append(picker);
+  card.append(panel);
+  async function load(after = "") {
+    const {tickets} = await post("tickets/list", {workspaceID:target.workspaceID, after, limit:"20"});
+    if (!picker.isConnected) return;
+    if (!tickets.length) {
+      picker.replaceChildren(node("p", "No more tickets. Create a ticket in the workspace or refresh to start again."));
+      return;
+    }
+    const label = node("label", "Choose a ticket");
+    const select = document.createElement("select");
+    select.id = label.htmlFor = "ticket-" + target.reference;
+    const preview = node("div", "");
+    select.add(new Option("Select a ticket…", ""));
+    tickets.forEach(({id,body}, index) => {
+      select.add(new Option(literal(id + " · " + body.slice(0, 55)), String(index)));
+    });
+    select.onchange = () => {
+      preview.replaceChildren();
+      if (select.value === "") return;
+      const {id, version, body} = tickets[Number(select.value)];
+      const offer = { ...target, action:"offline-checklist-v1", ticketID:id, version, body };
+      preview.append(details(id, version, body),
+        node("p", "Send this ID, version and ticket text to the local operator for " + target.project +
+          ". They can read it even if they decline. Only offer text you can share."),
+        node("p", "Approval makes one checkbox per nonblank line, plus scope and review steps. No ticket changes."),
+        taskButton("Offer this version", async () => {
+          await post("runners/offer", offer);
+          await refresh();
+        }, true));
+    };
+    picker.replaceChildren(label, select, preview);
+    if (tickets.length === 20) picker.append(taskButton("Next tickets", () => load(tickets.at(-1).id)));
+  }
+  picker.append(taskButton("Choose ticket", () => load()));
+}
+
+function showTask(card, target, task) {
+  const messages = {
+    offered:"Waiting for local approval", authorized:"Waiting for the checklist",
+    review:"Review checklist", reviewed:"Reviewed", discarded:"Discarded",
+    denied:"The operator declined", expired:"Request expired", stale:"The ticket changed"
+  };
+  const panel = node("section", "");
+  card.append(panel);
+  panel.append(node("h3", messages[task.status] || "Unavailable"));
+  if (!task.body) {
+    panel.append(node("p", "The ticket is unchanged by this request. Reconnect for another checklist."));
+    return;
+  }
+  panel.append(details(task.ticketID, task.version, task.body));
+  if (task.status !== "review") {
+    panel.append(node("p", "Refresh status after the local decision. To cancel now, revoke this connection."));
+    return;
+  }
+  panel.append(node("h4", "Returned checklist"), node("pre", literal(task.result)),
+    node("p", "Review or discard this result. Neither choice changes the ticket or saves a copy."));
+  const decide = async decision => {
+    await post("runners/review", {...target, requestID:task.id, ticketID:task.ticketID,
+      version:task.version, result:task.result, decision});
+    await refresh();
+  };
+  const row = node("div", "");
+  row.className = "row";
+  row.append(taskButton("Mark reviewed", () => decide("reviewed"), true),
+    taskButton("Discard result", () => decide("discarded")));
+  panel.append(row);
+}
