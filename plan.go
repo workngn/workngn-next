@@ -30,6 +30,7 @@ type dependencyEdit struct {
 }
 
 type planRequest struct {
+	Assignments    *goalAssignments  `json:"assignments"`
 	Existing       *existingPlan     `json:"existing"`
 	Dependencies   *dependencyEdit   `json:"dependencies"`
 	Approved       bool              `json:"approved"`
@@ -115,7 +116,7 @@ func (a *app) createPlan(w http.ResponseWriter, r *http.Request) {
 	if !a.decode(w, r, &in) {
 		return
 	}
-	if in.Existing == nil && in.Dependencies == nil && (!in.Approved || in.ChecklistID == nil || in.ExpectedAgents == nil || len(in.Tasks) < 1 || len(in.Tasks) > maxSubtasks) {
+	if in.Assignments == nil && in.Existing == nil && in.Dependencies == nil && (!in.Approved || in.ChecklistID == nil || in.ExpectedAgents == nil || len(in.Tasks) < 1 || len(in.Tasks) > maxSubtasks) {
 		problem(w, 400, "Review and approve a plan with 1 to 20 tasks.")
 		return
 	}
@@ -123,7 +124,9 @@ func (a *app) createPlan(w http.ResponseWriter, r *http.Request) {
 	ws.mu.Lock()
 	next := ws.data
 	save := next.addPlan
-	if in.Existing != nil {
+	if in.Assignments != nil {
+		save = next.assignGoal
+	} else if in.Existing != nil {
 		save = next.linkTickets
 	} else if in.Dependencies != nil {
 		save = next.editDependencies

@@ -12,15 +12,17 @@ import (
 )
 
 type sprint struct {
-	ID         string   `json:"id"`
-	ProjectID  string   `json:"projectID"`
-	State      string   `json:"state"`
-	Name       string   `json:"name"`
-	Goal       string   `json:"goal"`
-	Target     string   `json:"target,omitempty"`
-	Tickets    []string `json:"tickets"`
-	Unfinished []string `json:"unfinished,omitempty"`
-	CarryTo    string   `json:"carryTo,omitempty"`
+	ID           string        `json:"id"`
+	ProjectID    string        `json:"projectID"`
+	State        string        `json:"state"`
+	Name         string        `json:"name"`
+	Goal         string        `json:"goal"`
+	Target       string        `json:"target,omitempty"`
+	Tickets      []string      `json:"tickets"`
+	Unfinished   []string      `json:"unfinished,omitempty"`
+	CarryTo      string        `json:"carryTo,omitempty"`
+	InitialScope []string      `json:"initialScope,omitempty"`
+	Changes      []scopeChange `json:"scopeChanges,omitempty"`
 }
 
 func (w workspaceData) validateSprints(projects map[string]bool) error {
@@ -53,6 +55,9 @@ func (w workspaceData) validateSprints(projects map[string]bool) error {
 		}
 		if s.State != "planned" && len(s.Tickets) == 0 {
 			return errors.New("Select at least one ticket before starting a sprint.")
+		}
+		if !s.validScope(tickets, members) {
+			return errors.New("Check the saved sprint scope changes.")
 		}
 		switch s.State {
 		case "planned", "active":
@@ -124,7 +129,10 @@ func (w *workspaceData) changeSprint(project string, in sprintAction) error {
 	}
 	invalid := errors.New("Review the current sprint and choose a valid action.")
 	metadata := in.Name != "" || in.Goal != "" || in.Target != ""
-	if in.Action != "complete" && (in.Approved || in.Handling != "") {
+	if in.Action != "complete" && in.Handling != "" {
+		return invalid
+	}
+	if in.Approved && in.Action != "scope" && in.Action != "complete" {
 		return invalid
 	}
 	switch in.Action {
@@ -138,7 +146,17 @@ func (w *workspaceData) changeSprint(project string, in sprintAction) error {
 			return invalid
 		}
 		s := &w.Sprints[i]
+		if s.State == "active" && !slices.Equal(s.Tickets, in.Tickets) {
+			return errors.New("Review active sprint membership in the backlog.")
+		}
 		s.Name, s.Goal, s.Target, s.Tickets = name, goal, in.Target, in.Tickets
+	case "scope":
+		if i < 0 || w.Sprints[i].State != "active" || metadata || !in.Approved || len(in.Tickets) == 0 {
+			return invalid
+		}
+		if err := w.Sprints[i].reviseScope(w.Items, in.Tickets); err != nil {
+			return err
+		}
 	case "start":
 		if i < 0 || w.Sprints[i].State != "planned" || in.Tickets != nil || metadata {
 			return invalid

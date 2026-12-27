@@ -33,19 +33,71 @@ module.exports = async function goals({page,engine,origin,mode,called,approvals,
     }
     const data=await seed("items",{projectID:"P-1",messageID:"M-1",title:"Plan the meeting"});
     const tasks=["Write the invitation","Draft the agenda","Check both drafts"].map((title,i)=>({
-      title,assigneeID:i===1?"A-2":"A-1",dependsOn:i===2?[0,1]:[],
+      title,assigneeID:"",dependsOn:i===2?[0,1]:[],
     }));
-    await seed("items/WNG-1/plan",{approved:true,expectedItem:data.items[0],expectedAgents:data.agentRevisions,checklistID:"",tasks});
+    await seed("items/WNG-1/plan",{approved:true,expectedItem:data.items[0],expectedAgents:{},checklistID:"",tasks});
+    await seed("agents",{name:"Offline",provider:"demo",role:"Planner"});
+    const other=await seed("items",{projectID:"P-1",title:"Next meeting"});
+    await seed("items/WNG-5/plan",{approved:true,expectedItem:other.items.at(-1),
+      expectedAgents:{"A-1":other.agentRevisions["A-1"]},checklistID:"",
+      tasks:[{title:"Reserve room",assigneeID:"A-1",dependsOn:[]},
+        {title:"Set date",assigneeID:"",dependsOn:[]}]});
   }
   await page.goto(url);
   await page.reload();
   await expect(row(4)).toContainText("Waiting on");
   await expect(row(4).locator("[data-task]")).toHaveCount(0);
+  async function checkCapacity(text) {
+    await page.locator('[data-route-goal="WNG-5"]').press("Enter");
+    await expect(dialog).toContainText(text);
+    await expect(dialog).not.toContainText("our meeting starts");
+    await dialog.getByRole("button",{name:"Cancel"}).press("Enter");
+    await expect(dialog).toHaveCount(0);
+  }
   if(!connected) {
+    await checkCapacity("Codex needs setup");
     await expect(count).toHaveCount(0);
     await expect(page.locator("[data-task]")).toHaveCount(0);
     await expect(page.locator(".goals")).not.toContainText("our meeting starts");
     return;
+  }
+  if (!recovering) {
+    const assign = page.locator('[data-route-goal="WNG-1"]');
+    const picks = dialog.locator("select");
+    const save = dialog.locator("[type=submit]");
+    await assign.press("Enter");
+    await expect(picks).toHaveCount(2);
+    await expect(save).toBeDisabled();
+    await expect(dialog).toContainText("WNG-6");
+    await expect(dialog).toContainText("Assignment only");
+    await expect(dialog).not.toContainText("Keep it short.");
+    await picks.first().selectOption("A-1");
+    await page.keyboard.press("Escape");
+    await expect(assign).toBeFocused();
+    await assign.press("Enter");
+    await expect(picks.first()).toHaveValue("");
+    await picks.first().selectOption("A-1");
+    await picks.last().selectOption("A-2");
+    await seed("items/WNG-6",{status:"in_progress"});
+    await save.press("Enter");
+    await expect(dialog.locator(".form-error")).toContainText("refresh Goals");
+    assert.equal((await snapshot()).items[1].assigneeID,"");
+    await page.keyboard.press("Escape");
+    await page.locator("#refresh").click();
+    await expect(row(6)).toContainText("In progress");
+    await assign.press("Enter");
+    await expect(dialog).toContainText("In progress");
+    await picks.first().selectOption("A-1");
+    await picks.last().selectOption("A-2");
+    await expect(dialog).toContainText("2 selected");
+    assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth));
+    await shot("routing");
+    await save.press("Enter");
+    await expect(control(2,"select")).toBeFocused();
+    await expect(row(3)).toContainText("Jules");
+    await expect(row(4)).toContainText("Unassigned");
+    assert.equal(approvals.size,0);
+    assert(!fs.existsSync(called));
   }
   await expect(count).toContainText("2 of 2 remaining");
   if(recovering) {
@@ -75,6 +127,7 @@ module.exports = async function goals({page,engine,origin,mode,called,approvals,
   await expect.poll(()=>fs.existsSync(called)).toBe(true);
   await expect(control(2,"cancel")).toBeVisible();
   await expect(count).toContainText("1 of 1 active");
+  await checkCapacity("Busy · 1 of 1 active");
   await control(3,"compose").click();
   await expect(dialog.locator('[type=submit]')).toHaveCount(0);
   await message.check();
@@ -99,6 +152,7 @@ module.exports = async function goals({page,engine,origin,mode,called,approvals,
   assert.equal(approvals.size,2);
   assert(fs.existsSync(called));
   fs.unlinkSync(called);
+  await checkCapacity("Requests unavailable · 0 of 1 active · 0 of 2 remaining");
   await shot("review");
   await link.press("Enter");
   await expect(page.locator(".task")).toContainText("our meeting starts");
