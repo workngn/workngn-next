@@ -57,6 +57,7 @@ func describe(ctx context.Context, repo string) (project, error) {
 }
 
 type ticket struct {
+	RunID       string `json:"runID,omitempty"`
 	ID          string `json:"id"`
 	Title       string `json:"title"`
 	Description string `json:"description"`
@@ -75,6 +76,7 @@ type history struct {
 }
 
 type app struct {
+	codex             codexConnection
 	repo, workspaceID string
 	checkout, gitDir  os.FileInfo
 	root              *os.Root
@@ -221,13 +223,13 @@ func (a *app) load() error {
 	changed := false
 	for i := range h.Tickets {
 		t := &h.Tickets[i]
-		if t.ID != ticketID(i) || t.Provider != "demo" {
+		if t.ID != ticketID(i) || (t.Provider != "demo" && t.Provider != "codex") {
 			return errors.New("invalid ticket in project history")
 		}
 		switch t.Status {
 		case "review", "accepted":
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			err := runner.VerifyHistory(ctx, a.repo, t.ID, t.Base, t.Commit, t.Patch)
+			err := t.verify(ctx, a.repo, false)
 			cancel()
 			if err != nil {
 				return fmt.Errorf("cannot verify the saved diff for %s. Check its Git commit and data folder. The history is unchanged", t.ID)
@@ -236,6 +238,10 @@ func (a *app) load() error {
 		case "running":
 			t.Status = "failed"
 			t.Log = "Workngn stopped during the run. Check the local Git branches before retrying."
+			if t.Provider == "codex" {
+				t.RunID = ""
+				t.Log = "The Codex run was interrupted. Check your usage and local Git branches before approving another request."
+			}
 			changed = true
 		default:
 			return errors.New("unknown ticket status in project history")
@@ -293,14 +299,32 @@ func (a *app) save(next []ticket) error {
 	return a.dir.Sync()
 }
 
-func (a *app) snapshot(p project) any {
+func (t ticket) verify(ctx context.Context, repo string, requireBranch bool) error {
+	if t.Provider == "codex" {
+		return runner.VerifyCodex(ctx, repo, t.ID, t.Base, t.Commit, t.Patch, requireBranch)
+	}
+	if requireBranch {
+		return runner.Verify(ctx, repo, t.ID, t.Base, t.Commit, t.Patch)
+	}
+	return runner.VerifyHistory(ctx, repo, t.ID, t.Base, t.Commit, t.Patch)
+}
+
+func (a *app) snapshot(p project, owner bool) any {
 	a.mu.RLock()
 	tickets := slices.Clone(a.tickets)
+	status := a.codex.status
+	if !owner {
+		status = readiness{Enabled: status.Enabled}
+		for i := range tickets {
+			tickets[i].RunID = ""
+		}
+	}
 	a.mu.RUnlock()
 	return struct {
+		Codex       readiness         `json:"codex"`
 		WorkspaceID string            `json:"workspaceID"`
 		Project     project           `json:"project"`
 		Providers   []runner.Provider `json:"providers"`
 		Tickets     []ticket          `json:"tickets"`
-	}{a.workspaceID, p, runner.Detect(), tickets}
+	}{status, a.workspaceID, p, runner.Detect(), tickets}
 }

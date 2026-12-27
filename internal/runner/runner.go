@@ -40,12 +40,13 @@ const ticketPattern = "[A-Z][A-Z0-9]{0,19}-[1-9][0-9]{0,18}"
 var (
 	ticket  = regexp.MustCompile("^" + ticketPattern + "$")
 	oid     = regexp.MustCompile("^([0-9a-f]{40}|[0-9a-f]{64})$")
-	receipt = regexp.MustCompile("^Add task brief for (" + ticketPattern + ")\n\nBranch: (workngn/(" + ticketPattern + ")-[0-9a-f]{16})\nPatch: ([0-9a-f]{64})$")
+	receipt = regexp.MustCompile("^Add task brief for (" + ticketPattern + ")\n\nBranch: (workngn/(" + ticketPattern + ")-[0-9a-f]{16})\nPatch: ([0-9a-f]{64})(?:\nSource: (Codex))?$")
 )
 
 type project struct {
 	ctx          context.Context
 	dir, scratch string
+	generated    bool
 }
 
 // The caller owns the checkout. Only ordinary Git directories are supported.
@@ -91,7 +92,7 @@ func open(ctx context.Context, repo string) (*project, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &project{ctx, repo, scratch}, nil
+	return &project{ctx: ctx, dir: repo, scratch: scratch}, nil
 }
 
 func (p *project) git(input string, args ...string) (string, error) {
@@ -100,9 +101,13 @@ func (p *project) git(input string, args ...string) (string, error) {
 		"-c", "commit.gpgSign=false", "-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "core.quotePath=true"}
 	cmd := exec.CommandContext(p.ctx, "git", append(flags, args...)...)
 	cmd.Dir = p.scratch
+	name, email := "Workngn Demo", "demo@workngn.invalid"
+	if p.generated {
+		name, email = "Workngn", "workngn@workngn.invalid"
+	}
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + p.scratch, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null",
 		"GIT_INDEX_FILE=" + filepath.Join(p.scratch, "index"), "GIT_ALLOW_PROTOCOL=", "GIT_NO_LAZY_FETCH=1", "GIT_TERMINAL_PROMPT=0",
-		"GIT_AUTHOR_NAME=Workngn Demo", "GIT_COMMITTER_NAME=Workngn Demo", "GIT_AUTHOR_EMAIL=demo@workngn.invalid", "GIT_COMMITTER_EMAIL=demo@workngn.invalid"}
+		"GIT_AUTHOR_NAME=" + name, "GIT_COMMITTER_NAME=" + name, "GIT_AUTHOR_EMAIL=" + email, "GIT_COMMITTER_EMAIL=" + email}
 	cmd.Stdin = strings.NewReader(input)
 	out, err := cmd.Output()
 	if p.ctx.Err() != nil {
@@ -169,23 +174,57 @@ func Run(ctx context.Context, repo, ticketID, title, description, provider strin
 	if !ticket.MatchString(ticketID) || title == "" || !utf8.ValidString(title) || utf8.RuneCountInString(title) > 300 || strings.ContainsAny(title, "\r\n\x00") || !utf8.ValidString(description) || len(description) > 32<<10 || strings.ContainsRune(description, 0) {
 		return Result{}, errors.New("invalid ticket number, title or description")
 	}
+	brief := "# " + title + "\n\nTicket: " + ticketID + "\n"
+	if text := strings.TrimSpace(description); text != "" {
+		brief += "\n" + text + "\n"
+	}
+	return record(ctx, repo, ticketID, "", brief)
+}
+
+// BriefBase checks the destination before the owner agrees to a paid request.
+func BriefBase(ctx context.Context, repo, ticketID string) (string, error) {
+	if !ticket.MatchString(ticketID) {
+		return "", errors.New("invalid ticket")
+	}
+	p, err := open(ctx, repo)
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(p.scratch)
+	return p.destination(ticketID)
+}
+
+func (p *project) destination(ticketID string) (string, error) {
+	base, err := p.git("", "rev-parse", "--verify", "HEAD^{commit}")
+	if err != nil || !oid.MatchString(base) {
+		return "", errors.New("the project needs a first commit")
+	}
+	return base, p.vacant(base, "docs/tasks/"+ticketID+".md")
+}
+
+// RecordCodex takes only text. The provider never chooses a path or Git command.
+func RecordCodex(ctx context.Context, repo, ticketID, expected, text string) (Result, error) {
+	if !ticket.MatchString(ticketID) || !oid.MatchString(expected) || !utf8.ValidString(text) || strings.ContainsRune(text, 0) || len(text) > 32<<10 || strings.TrimSpace(text) == "" {
+		return Result{}, errors.New("invalid generated brief")
+	}
+	return record(ctx, repo, ticketID, expected, strings.TrimSpace(text)+"\n")
+}
+
+func record(ctx context.Context, repo, ticketID, expected, brief string) (Result, error) {
 	p, err := open(ctx, repo)
 	if err != nil {
 		return Result{}, err
 	}
 	defer os.RemoveAll(p.scratch)
-	base, err := p.git("", "rev-parse", "--verify", "HEAD^{commit}")
-	if err != nil || !oid.MatchString(base) {
-		return Result{}, errors.New("the project needs a first commit")
-	}
-	path := "docs/tasks/" + ticketID + ".md"
-	if err := p.vacant(base, path); err != nil {
+	base, err := p.destination(ticketID)
+	if err != nil {
 		return Result{}, err
 	}
-	brief := "# " + title + "\n\nTicket: " + ticketID + "\n"
-	if text := strings.TrimSpace(description); text != "" {
-		brief += "\n" + text + "\n"
+	if expected != "" && expected != base {
+		return Result{}, errors.New("the checkout changed during generation")
 	}
+	p.generated = expected != ""
+	path := "docs/tasks/" + ticketID + ".md"
 	if _, err := p.git("", "read-tree", base); err != nil {
 		return Result{}, err
 	}
@@ -208,6 +247,9 @@ func Run(ctx context.Context, repo, ticketID, title, description, provider strin
 	rand.Read(nonce[:])
 	branch := fmt.Sprintf("workngn/%s-%x", ticketID, nonce)
 	message := fmt.Sprintf("Add task brief for %s\n\nBranch: %s\nPatch: %x\n", ticketID, branch, sha256.Sum256([]byte(patch)))
+	if p.generated {
+		message += "Source: Codex\n"
+	}
 	commit, err := p.git(message, "commit-tree", tree, "-p", base)
 	if err != nil {
 		return Result{}, err
@@ -221,7 +263,7 @@ func Run(ctx context.Context, repo, ticketID, title, description, provider strin
 // Accept verifies the recorded parent, local branch and exact reviewed patch.
 // It writes nothing. The caller records acceptance against the immutable pair.
 func Accept(ctx context.Context, repo, base, commit string) error {
-	return verify(ctx, repo, "", base, commit, "", true)
+	return verify(ctx, repo, "", base, commit, "", true, false)
 }
 
 // Verify also binds the displayed patch and ticket to this exact commit.
@@ -229,7 +271,7 @@ func Verify(ctx context.Context, repo, ticketID, base, commit, patch string) err
 	if !ticket.MatchString(ticketID) || patch == "" {
 		return errors.New("missing ticket or patch")
 	}
-	return verify(ctx, repo, ticketID, base, commit, patch, true)
+	return verify(ctx, repo, ticketID, base, commit, patch, true, false)
 }
 
 // VerifyHistory permits a moved or deleted branch when reading historical reviews.
@@ -237,10 +279,18 @@ func VerifyHistory(ctx context.Context, repo, ticketID, base, commit, patch stri
 	if !ticket.MatchString(ticketID) || patch == "" {
 		return errors.New("missing ticket or patch")
 	}
-	return verify(ctx, repo, ticketID, base, commit, patch, false)
+	return verify(ctx, repo, ticketID, base, commit, patch, false, false)
 }
 
-func verify(ctx context.Context, repo, ticketID, base, commit, reviewed string, requireBranch bool) error {
+// VerifyCodex checks the source recorded in the commit as well as the reviewed diff.
+func VerifyCodex(ctx context.Context, repo, ticketID, base, commit, patch string, requireBranch bool) error {
+	if !ticket.MatchString(ticketID) || patch == "" {
+		return errors.New("missing ticket or patch")
+	}
+	return verify(ctx, repo, ticketID, base, commit, patch, requireBranch, true)
+}
+
+func verify(ctx context.Context, repo, ticketID, base, commit, reviewed string, requireBranch, generated bool) error {
 	invalid := errors.New("the reviewed commit or its local branch no longer matches")
 	if !oid.MatchString(base) || !oid.MatchString(commit) || len(base) != len(commit) || base == commit {
 		return invalid
@@ -253,7 +303,7 @@ func verify(ctx context.Context, repo, ticketID, base, commit, reviewed string, 
 	metadata, err := p.git("", "cat-file", "commit", commit)
 	header, message, _ := strings.Cut(metadata, "\n\n")
 	match := receipt.FindStringSubmatch(message)
-	if err != nil || match == nil || match[1] != match[3] || (ticketID != "" && match[1] != ticketID) {
+	if err != nil || match == nil || (match[5] == "Codex") != generated || match[1] != match[3] || (ticketID != "" && match[1] != ticketID) {
 		return invalid
 	}
 	if strings.Count(header, "\nparent ") != 1 || !strings.Contains(header, "\nparent "+base+"\n") {

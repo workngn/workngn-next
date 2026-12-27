@@ -138,3 +138,33 @@ dialog::backdrop { background: #1b23345c }
   .actions button { flex-grow: 1 }
   .tools { margin-top: 8px }
 }
+
+fieldset { padding: 0; border: none; margin: 22px 0 0; min-width: 0 }
+legend { padding: 0; margin-bottom: 8px; font-size: 14px; font-weight: 600 }
+label.runner { cursor: pointer; font-weight: 400; overflow-wrap: anywhere }
+.runner input { width: 17px; height: 17px; margin: 3px 0; padding: 0; flex: none; accent-color: #282a30 }
+.runner:has(input:checked) { border-color: #de714b; background: #fffbf8 }
+.runner:has(input:disabled) { cursor: default }
+.runner + .runner, .check { margin-top: 10px }
+.hint, .account { display: block; color: var(--muted); margin-top: 4px }
+.account, #account { font-size: 13px; overflow-wrap: anywhere }
+aside { overflow-y: auto }
+#consent { width: 620px; max-width: 94vw; max-height: 93dvh; overflow-wrap: anywhere; font-size: 14px }
+#consent dl { display: grid; grid-template-columns: auto 1fr; gap: 5px 14px; margin-block: 14px }
+#consent dt { color: var(--muted) }
+#consent dd { margin: 0 }
+#consent h3 { margin-top: 14px }
+#consent pre { background: #f6f7f9; margin-top: 6px; padding: 10px 12px; border-radius: 8px; max-height: 23dvh }
+#consent .warning { padding: 12px; color: #7b4109; background: #fff4db; border-radius: 8px; margin-top: 16px }
+#expires { font-size: 13px }
+@media(max-width:760px) {
+  #consent { padding: 16px }
+  #consent dd { font-size: 13px }
+  #consent pre { font-size: 12px }
+  fieldset { margin-top: 16px }
+  .runner .terminal { display: none }
+  .hint, .account { font-size: 13px }
+}
+@media(min-width:761px) {
+  fieldset .check { display: none }
+}
