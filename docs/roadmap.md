@@ -4,7 +4,7 @@
 
 ## What you can try today
 
-The local app turns ticket text into a Markdown brief on a separate Git branch. You can review the diff, accept the exact commit and reopen the ticket after restarting. The demo uses no model. The Codex and Claude Code indicators show whether the commands are installed. They do not check your account. There is no hosted signup or published binary yet.
+The local app turns ticket text into a Markdown brief on a separate Git branch. You can review the diff, accept the exact commit and reopen the ticket after restarting. The demo uses no model. The default indicators check installation only. [Optional Codex setup](codex.md) adds an account check and one explicitly approved text request for a task brief. Repository editing remains planned. There is no hosted signup or published binary yet.
 
 ## 1. [Build Workngn with Workngn](https://github.com/workngn/workngn-next/milestone/1)
 

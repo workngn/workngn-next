@@ -69,8 +69,20 @@ func (a *app) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Provider != "demo" {
-		problem(w, http.StatusBadRequest, "Only the local demo can run tickets in this build.")
-		return
+		if in.Provider != "codex" || a.codex.cli.Binary == "" {
+			problem(w, 400, "Only the local demo is enabled.")
+			return
+		}
+		if !a.requireOwner(w, r) {
+			return
+		}
+		a.mu.RLock()
+		ready := a.codex.status.Ready
+		a.mu.RUnlock()
+		if !ready {
+			problem(w, 409, "Check Codex before creating a ticket.")
+			return
+		}
 	}
 	a.mu.Lock()
 	item := ticket{ID: ticketID(len(a.tickets)), Title: in.Title, Description: in.Description, Status: "backlog", Provider: in.Provider}
@@ -94,6 +106,7 @@ func (a *app) action(w http.ResponseWriter, r *http.Request, target any, allowed
 		problem(w, http.StatusConflict, "Another Git operation is in progress. Try again when it finishes.")
 		return 0, ticket{}, false
 	}
+	owner := a.owner(r)
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	i := slices.IndexFunc(a.tickets, func(t ticket) bool { return t.ID == r.PathValue("id") })
@@ -103,6 +116,11 @@ func (a *app) action(w http.ResponseWriter, r *http.Request, target any, allowed
 		return 0, ticket{}, false
 	}
 	item := a.tickets[i]
+	if item.Provider == "codex" && !owner {
+		a.worker.Unlock()
+		problem(w, 403, "Open the private link from the terminal that started Workngn.")
+		return 0, ticket{}, false
+	}
 	if !slices.Contains(allowed, item.Status) {
 		a.worker.Unlock()
 		problem(w, http.StatusConflict, "The ticket has changed. Refresh to see its current status.")
@@ -125,11 +143,20 @@ func (a *app) replace(w http.ResponseWriter, i int, t ticket) bool {
 }
 
 func (a *app) run(w http.ResponseWriter, r *http.Request) {
-	i, t, ok := a.action(w, r, &struct{}{}, "backlog", "failed")
+	var in confirmation
+	i, t, ok := a.action(w, r, &in, "backlog", "failed")
 	if !ok {
 		return
 	}
 	defer a.worker.Unlock()
+	if t.Provider == "codex" {
+		a.runCodex(w, r, i, t, in)
+		return
+	}
+	if in.Approval != "" || in.Approved {
+		problem(w, 400, "The local demo does not take an approval.")
+		return
+	}
 	t.Status, t.Log = "running", "Preparing a local change."
 	if !a.replace(w, i, t) {
 		return
@@ -167,7 +194,7 @@ func (a *app) accept(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
 	defer cancel()
-	if err := runner.Verify(ctx, a.repo, t.ID, t.Base, t.Commit, t.Patch); err != nil {
+	if err := t.verify(ctx, a.repo, true); err != nil {
 		problem(w, http.StatusConflict, err.Error())
 		return
 	}

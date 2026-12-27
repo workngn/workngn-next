@@ -12,7 +12,10 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"syscall"
 	"time"
+
+	"github.com/workngn/workngn-next/internal/providers"
 )
 
 //go:embed web
@@ -22,13 +25,20 @@ func main() {
 	repo := flag.String("repo", "", "absolute path to the root of a Git checkout (required)")
 	data := flag.String("data", "", "private data directory outside the checkout (default: user configuration directory per project)")
 	listen := flag.String("listen", "127.0.0.1:8787", "IPv4 loopback address and port")
+	binary := flag.String("codex-bin", "", "opt in with an absolute path to a trusted Codex executable")
+	profile := flag.String("codex-home", "", "absolute path to a dedicated Workngn Codex profile")
+	signIn := flag.Bool("codex-login", false, "sign in with ChatGPT through the system browser, then exit")
 	flag.Parse()
-	if err := serve(*repo, *data, *listen); err != nil {
+	if err := start(*repo, *data, *listen, providers.Codex{Binary: *binary, Home: *profile}, *signIn); err != nil {
 		log.Fatal(err)
 	}
 }
 
 func serve(repo, data, listen string) error {
+	return start(repo, data, listen, providers.Codex{}, false)
+}
+
+func start(repo, data, listen string, cli providers.Codex, signIn bool) error {
 	host, _, err := net.SplitHostPort(listen)
 	if err != nil || host != "127.0.0.1" {
 		return errors.New("-listen must use 127.0.0.1 and a port")
@@ -38,20 +48,34 @@ func serve(repo, data, listen string) error {
 		return err
 	}
 	defer app.close()
+	if signIn || cli.Binary != "" || cli.Home != "" {
+		if err := app.configure(cli); err != nil {
+			return err
+		}
+		if signIn {
+			return login(app.codex.cli)
+		}
+	}
 	listener, err := net.Listen("tcp4", listen)
 	if err != nil {
 		return err
 	}
 	defer listener.Close()
+	if app.codex.cli.Binary != "" {
+		app.refresh(context.Background())
+		if err := app.launchLink(listener.Addr().String()); err != nil {
+			return err
+		}
+	}
 	server := &http.Server{
 		Handler:           app.handler(listener.Addr().String()),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      2 * time.Minute,
+		WriteTimeout:      3 * time.Minute,
 		IdleTimeout:       time.Minute,
 		MaxHeaderBytes:    16 << 10,
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	done := make(chan error, 1)
 	go func() {
@@ -62,6 +86,12 @@ func serve(repo, data, listen string) error {
 	case err := <-done:
 		return err
 	case <-ctx.Done():
+		app.mu.Lock()
+		app.codex.stopping = true
+		if app.codex.active != nil {
+			app.codex.active.cancel()
+		}
+		app.mu.Unlock()
 		shutdown, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
 		return server.Shutdown(shutdown)
@@ -85,6 +115,10 @@ func (a *app) handler(authority string) http.Handler {
 	})
 	mux.HandleFunc("GET /api/state", a.state)
 	mux.HandleFunc("POST /api/tickets", a.create)
+	mux.HandleFunc("POST /api/codex/check", a.checkCodex)
+	mux.HandleFunc("POST /api/codex/unlock", a.unlock)
+	mux.HandleFunc("POST /api/tickets/{id}/preview", a.preview)
+	mux.HandleFunc("POST /api/tickets/{id}/cancel", a.cancelCodex)
 	mux.HandleFunc("POST /api/tickets/{id}/run", a.run)
 	mux.HandleFunc("POST /api/tickets/{id}/accept", a.accept)
 
@@ -129,7 +163,7 @@ func (a *app) state(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusServiceUnavailable, "Cannot read the Git checkout. Check the repository and try again.")
 		return
 	}
-	writeJSON(w, http.StatusOK, a.snapshot(project))
+	writeJSON(w, http.StatusOK, a.snapshot(project, a.owner(r)))
 }
 
 func problem(w http.ResponseWriter, status int, message string) {
