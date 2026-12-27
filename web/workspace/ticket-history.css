@@ -11,3 +11,14 @@
   .ticket-history li { grid-template-columns: minmax(0, 1fr) }
   .activity-pages button { min-height: 44px }
 }
+
+.task header { flex-wrap: wrap }
+.task [data-task="history"] { margin-left: auto }
+.task-history { display: grid; gap: 12px; padding: clamp(16px, 4vw, 24px); overflow-wrap: anywhere }
+.task-history header { display: flex; gap: 10px; align-items: center; justify-content: space-between }
+.task-history ol { list-style: none; padding: 0; margin: 0; font-size: 14px }
+.task-history li { border-top: 1px solid var(--border) }
+.task-history summary { padding: 12px 0; cursor: pointer }
+.task-history summary small { display: block; padding-left: 16px; font-variant-numeric: tabular-nums }
+.run-details { display: grid; gap: 12px; padding: 8px 0 16px 16px }
+.run-note { font-size: 14px; color: #713712; background: #fff0e6; padding: 10px; border-radius: 9px }

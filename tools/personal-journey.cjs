@@ -1,6 +1,7 @@
 // Run from a trusted checkout with Playwright installed:
 // node tools/personal-journey.cjs "/path/to/Workngn Next.app/Contents/Helpers/workngn"
 // Add --supervision to test a second ticket, cancellation and stopped request recovery.
+// Use --history to recover a failed revision after an interrupted run.
 // Use --goals for a personal goal, two independent subtasks and a blocked follow-up.
 // The test-only bridge forwards UI requests. No native UI, account or Git project.
 const { chromium, webkit, expect } = require("@playwright/test");
@@ -15,7 +16,8 @@ const { createInterface } = require("node:readline");
 
 const goals = process.argv.includes("--goals");
 const supervision = process.argv.includes("--supervision");
-const limit = supervision ? 3 : 2;
+const history = process.argv.includes("--history");
+const limit = supervision || history ? 3 : 2;
 const draft = "Reminder: our meeting starts at noon.";
 const revised = "Book club meets at noon in the library.";
 const title = "Write a short invitation";
@@ -30,6 +32,8 @@ async function walk(engine, width, helper) {
   const mode = name => fs.writeFileSync(path.join(profile, "testcase"), name, { mode: 0o600 });
   const errors = [];
   const approvals = new Set();
+  const file = path.join(home, "data", "personal.json");
+  let interrupted;
 
   async function session(connected, recovering = false) {
     const args = [helper, "-desktop", "-listen", "127.0.0.1:0", "-data", path.join(home, "data")];
@@ -88,6 +92,12 @@ async function walk(engine, width, helper) {
       }
       const message = dialog.locator('[name=message][value="M-1"]');
       const activity = id => el('.task-activity [href="#item/WNG-' + id + '"]');
+      if (history) {
+        const capture = () => { interrupted = fs.readFileSync(file); };
+        await require("./task-history.cjs")({ page, engine, origin, mode, called, approvals, connected, recovering, capture });
+        assert.deepEqual(errors, []);
+        return;
+      }
       if (goals) {
         await require("./goal-tasks.cjs")({page, engine, origin, mode, called, approvals, connected, recovering});
         assert.deepEqual(errors, []);
@@ -259,7 +269,9 @@ async function walk(engine, width, helper) {
     fs.writeFileSync(mock, fs.readFileSync("internal/providers/testdata/codex.sh"), { mode: 0o700 });
     mode("task");
     await session(true);
-    if (supervision || goals) await session(true, true);
+    // Restart the disposable helper from the snapshot taken during a run.
+    if (history) fs.writeFileSync(file, interrupted);
+    if (supervision || goals || history) await session(true, true);
     fs.unlinkSync(mock);
     await session(false);
     console.log(engine.name(), "personal journey and offline restart passed");
