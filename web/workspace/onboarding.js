@@ -1,3 +1,4 @@
+import { plannerButton } from "./offline-planner.js";
 import { html, icon } from "./ui.js";
 
 export function firstProject() {
@@ -7,7 +8,7 @@ export function firstProject() {
       <div>
         <p class="project-kicker">Welcome to Workngn</p>
         <h2>Create your first project</h2>
-        <p id="project-guide">You’ll start in <strong>#general</strong>, your first channel. Turn any message into a ticket on your project board.</p>
+        <p id="project-guide">You’ll start in <strong>#general</strong>, your first channel. Write a message or try the offline planner.</p>
         <form id="first-project" data-kind="project">
           <label for="project-name">Project name</label>
           <input id="project-name" name="name" required maxlength="80" autocomplete="off"
@@ -42,11 +43,13 @@ export function setupFirstProject(input) {
   });
 }
 
-export function firstMessage(channel) {
+export function firstMessage(channel, ticket) {
   return html`<div class="project-empty first-message">
     <span class="tile">${icon("thread")}</span>
-    <h2>Start a conversation</h2>
-    <p>Write a note or a task in <strong>#${channel.name}</strong>. After you send it, choose <strong>Create ticket</strong> below the message to track it on your board.</p>
+    <h2>${ticket || channel.name !== "general" ? "Start a conversation" : "Plan your first task"}</h2>
+    <p>Write in <strong>#${channel.name}</strong>, then choose <strong>Create ticket</strong> below your message to track it.</p>
+    ${channel.name !== "general" ? "" : ticket ? html`<a class="saved-plan" href="#item/${ticket.id}">${icon("ticket")} ${ticket.id} · ${ticket.title} ${icon("arrow")}</a>` :
+      html`${plannerButton(channel.projectID)}<small>Try sample notes or use your own. Everything stays local.</small>`}
   </div>`;
 }
 
@@ -56,6 +59,7 @@ export function firstTicket(channel) {
     <h2>No tickets yet</h2>
     <p>Choose <strong>New ticket</strong> to add a task here.${channel ?
       html` To link a conversation, choose <strong>Create ticket</strong> below a message.` : ""}</p>
+    ${channel ? plannerButton(channel.projectID) : ""}
     ${channel ? html`<a href="#channel/${channel.id}">Open #${channel.name} ${icon("arrow")}</a>` : ""}
   </div>`;
 }

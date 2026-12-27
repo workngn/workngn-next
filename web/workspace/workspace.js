@@ -1,4 +1,5 @@
 import { setupProgress } from "./ticket-progress.js";
+import { setupPlanner } from "./offline-planner.js";
 import { setupFirstProject } from "./onboarding.js";
 import { setupProjectViews } from "./project-views.js";
 import { setupReadPosition } from "./channel-read.js";
@@ -91,6 +92,7 @@ const context = {
 
 const messageSearch = setupMessageSearch(view, context);
 const filters = setupTriage(view, context, ticketResults);
+setupPlanner({ view, modal, context, request, navigate, error });
 setupProjectViews({ view, modal, context, filters, request, render, navigate, error });
 setupPlans({ view, modal, context, error });
 setupReadPosition({ view, request, render, error });

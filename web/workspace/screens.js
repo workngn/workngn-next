@@ -106,7 +106,7 @@ export function conversation(state, channel, root, draft, target, fromReview = f
     ${readBar(state, channel, target, catchup)}
     <div class="history" role="region" tabindex="0" aria-label="Messages">
       ${root ? html`${messageRow(state, root, true, target)}<h2 class="divider">${messages.length} ${messages.length === 1 ? "reply" : "replies"}</h2>` :
-        !messages.length && !state.reviewAvailable ? firstMessage(channel) : html`<div class="channel-intro">
+        !messages.length && !state.reviewAvailable ? firstMessage(channel, state.items.findLast(item => item.projectID === channel.projectID)) : html`<div class="channel-intro">
           <span class="tile">${icon("hash")}</span>
           <h2>${messages.length ? "#" + channel.name : "Start a conversation"}</h2>
           <p>${messages.length ? "This is the beginning of #" + channel.name + "." :
