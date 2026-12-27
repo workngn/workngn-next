@@ -36,6 +36,10 @@ const editing = $("#edit");
 const filePath = $("#file-path");
 const pickFile = $("#pick-file");
 const gitOwner = window.webkit?.messageHandlers?.workngnGitCodex;
+let limits;
+function hasRequests() {
+  return !limits || limits.canRequest(codex);
+}
 let projectHead;
 let codex = {};
 let receiptAccess = "off";
@@ -68,7 +72,9 @@ function accountStatus() {
   if (!codex.enabled) return "Codex is off. To connect a dedicated profile, start Workngn with -codex-bin and -codex-home.";
   if (!codex.unlocked) return "Open the private link from the server terminal. Restart Workngn for a fresh link.";
   if (!codex.ready) return codex.message || "Sign in with the local Codex profile, then check again.";
-  return "ChatGPT " + codex.plan + " · Ready · Account fingerprint " + codex.account;
+  const status = hasRequests() ? "Ready" : "Connected";
+  const account = "ChatGPT " + codex.plan + " · " + status + " · Account fingerprint " + codex.account;
+  return [account, limits?.sessionNote(codex)].filter(Boolean).join(". ");
 }
 
 function updateAccount() {
@@ -78,7 +84,7 @@ function updateAccount() {
     $("#codex-choice .hint").textContent = "Propose one file edit. Review the committed file and confirm before sending it to OpenAI. Charges may apply.";
     $("#approve").textContent = "Continue to Mac confirmation…";
   }
-  codexOption.disabled = !codex.ready || !codex.unlocked;
+  codexOption.disabled = !codex.ready || !codex.unlocked || !hasRequests();
   updateFileChoice();
   for (const button of document.querySelectorAll(".check")) {
     button.hidden = !codex.enabled || !codex.unlocked;
@@ -107,7 +113,7 @@ function codexActions(t) {
   }
   if (pendingRun || jobs.starting.size || tickets.some(ticket => ticket.status === "running")) {
     section.append(element("p", "explain", "Wait for the current run to finish before previewing this ticket."));
-  } else if (codex.ready && codex.unlocked) {
+  } else if (codex.ready && codex.unlocked && hasRequests()) {
     section.append(element("p", "explain", t.edit ?
       t.revisionOf ? "Preview the previous proposal and your feedback. Sending them to OpenAI requires new approval. Charges may apply." :
       "Preview the committed file locally. After approval, OpenAI receives the entire file and ticket to propose a replacement. Charges may apply." :
@@ -127,6 +133,9 @@ function previewRequest(preview) {
       !Number.isFinite(expires) || !preview.account || preview.account !== codex.account ||
       !preview.plan || preview.plan !== codex.plan || !preview.version || preview.version !== codex.version) {
     throw new Error("The Codex setup or ticket changed. Choose Check Codex, then preview the request again.");
+  }
+  if (limits && !limits.matchesCount(codex, preview)) {
+    throw new Error("The session request count changed. Refresh and preview again.");
   }
   if ((gitOwner && !t.edit) || !matchingRequest(t, preview)) {
     throw new Error("The request does not match the selected file or ticket. Refresh and check the project.");
@@ -150,6 +159,7 @@ function previewRequest(preview) {
     Model: preview.model + " · Codex " + preview.version,
     Base: preview.base
   };
+  if (limits?.remaining(preview)) fields["Session requests"] = limits.remaining(preview) + ". " + limits.countHelp;
   if (t.revisionOf) fields["Previous commit"] = t.previousCommit;
   if (t.edit) fields.Blob = preview.source.blob;
   $("#consent dl").replaceChildren(...Object.entries(fields).flatMap(([key, value]) =>
@@ -174,7 +184,8 @@ function previewRequest(preview) {
     for (const field of consent.querySelectorAll("pre, dl, #scope, #source-heading")) field.replaceChildren();
   };
   approve.onclick = () => {
-    if (!consent.open || !valid() || pendingRun || restarted || selected() !== t) return;
+    if (!consent.open || !valid() || pendingRun || restarted || selected() !== t ||
+        (limits && !limits.matchesCount(codex, preview))) return;
     consent.close();
     runCodex(t.id, preview.approval);
   };
@@ -238,6 +249,7 @@ function observeRun(final = false) {
 }
 
 async function nativeRequest(path, data) {
+  limits ??= await import("/workspace/request-limit.js");
   const reply = await gitOwner.postMessage({
     workspaceID: workspaceID || "", path, body: data ? JSON.stringify(data) : null
   });
@@ -549,7 +561,7 @@ function review(ticket, path) {
     };
     dialog.showModal();
   }));
-  if (ticket.edit && !accepted) {
+  if (ticket.edit && !accepted && hasRequests()) {
     const button = element("button", "", "Request revision");
     button.onclick = () => requestRevision(ticket);
     button.disabled = busy || restarted;
@@ -604,6 +616,9 @@ function renderTicket(t) {
       element("dt", "", "Local agent"), element("dd", "", t.agentID),
       element("dt", "", "Run ID"), element("dd", "", element("code", "", t.runID)),
       element("dt", "", "Git base"), element("dd", "", element("code", "", t.base))));
+  }
+  if (t.edit && limits?.sessionNote(codex) && ["running", "review", "accepted"].includes(t.status)) {
+    article.append(element("p", "explain", limits.sessionNote(codex)));
   }
   if (t.description) article.append(element("p", "description", t.description));
   if (t.revisionOf || t.revisedBy) {
@@ -667,7 +682,7 @@ function render(watching = false) {
 function setBusy(value) {
   busy = value;
   $("#refresh").disabled = busy;
-  pickFile.disabled = busy || restarted || !codex.ready;
+  pickFile.disabled = busy || restarted || !codex.ready || !hasRequests();
   $("#submit").disabled = busy || restarted || !workspaceID || (codexOption.checked && (codexOption.disabled || (gitOwner && !filePath.value)));
   for (const check of document.querySelectorAll(".check")) check.disabled = busy || restarted;
   for (const button of document.querySelectorAll("#ticket button")) button.disabled = busy || restarted;

@@ -32,7 +32,7 @@ async function test(engine, home, binary) {
   const head = git("rev-parse", "HEAD").trim();
   fs.writeFileSync(file, "unsaved\n");
   const child = spawn("/bin/sh", ["-c", 'cat | "$@"', "test", binary, "-desktop", "-desktop-handoff",
-    "-desktop-git-codex", "-listen", "127.0.0.1:0", "-repo", repo, "-codex-bin", mock, "-codex-home", profile],
+    "-desktop-git-codex", "-desktop-request-limit", "2", "-listen", "127.0.0.1:0", "-repo", repo, "-codex-bin", mock, "-codex-home", profile],
     { env, stdio: ["pipe", "pipe", "ignore"] });
   const exited = once(child, "exit");
   const lines = createInterface({ input: child.stdout });
@@ -91,6 +91,7 @@ async function test(engine, home, binary) {
     const approve = () => page.locator("#approve").click();
     await page.goto(origin);
     await expect(page.locator("#account")).toContainText("Account fingerprint");
+    await expect(page.locator("#account")).toContainText("2 of 2 remaining");
     await expect(page.locator("[value=demo]")).toBeChecked();
     await page.locator("#title").fill("Private edit");
     await page.locator("#description").fill("Fix overflow.");
@@ -105,7 +106,7 @@ async function test(engine, home, binary) {
     assert.equal(await page.locator("#instructions").textContent(), preview.instructions);
     assert.equal(await page.locator("#prompt").textContent(), preview.prompt);
     await expect(page.locator("#consent")).toContainText("Charges may apply");
-    for (const value of [preview.account, preview.model, preview.version, preview.plan, head]) {
+    for (const value of ["2 of 2 remaining", preview.account, preview.model, preview.version, preview.plan, head]) {
       await expect(page.locator("#consent dl")).toContainText(value);
     }
     assert(!fs.existsSync(called));
@@ -119,14 +120,19 @@ async function test(engine, home, binary) {
     await press("Stop run");
     await expect(page.locator("#ticket .failed")).toBeVisible();
     await expect(page.locator(".run-log")).toContainText("Stopped");
+    await expect(page.locator("#account")).toContainText("1 of 2 remaining");
     assert.equal(requests, 2);
     mode("edit");
     await page.setViewportSize({ width: 480, height: 710 });
     await press("Preview request");
     await expect(page.locator("#consent")).toBeVisible();
+    await expect(page.locator("#consent dl")).toContainText("1 of 2 remaining");
     assert(await page.evaluate(() => document.querySelector("#consent").scrollWidth <= document.querySelector("#consent").clientWidth));
     await approve();
     await expect(page.locator("#ticket .patch")).toContainText("overflow-wrap: anywhere", { timeout: 12000 });
+    await expect(page.locator("#ticket")).toContainText("0 of 2 remaining");
+    await expect(button("Request revision")).toHaveCount(0);
+    await expect(page.locator("#codex-choice input")).toBeDisabled();
     await press("Accept result");
     await page.locator("#confirm").click();
     await expect(page.locator("#ticket .accepted")).toBeVisible();
@@ -135,6 +141,8 @@ async function test(engine, home, binary) {
     await expect(observer.locator("#ticket")).toContainText("Locked edit");
     await expect(observer.locator("body")).not.toContainText("Private edit");
     assert.deepEqual((await state()).tickets, [{ id: "WNG-1", edit: true, status: "accepted" }]);
+    assert(!("remainingRequests" in (await state()).codex));
+    await expect(observer.locator("body")).not.toContainText("Session requests");
     assert.equal(requests, 3);
     assert.equal(await page.evaluate(() => sessionStorage.length + localStorage.length), 0);
     assert.equal(git("rev-parse", "HEAD").trim(), head);

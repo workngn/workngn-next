@@ -1,3 +1,4 @@
+import { canRequest, sessionNote } from "./request-limit.js";
 import { taskActivity } from "./task-monitor.js";
 import { desktopHandlers } from "./desktop.js";
 import { statuses } from "./ui.js";
@@ -180,9 +181,9 @@ function detail(panel, context, agent, items) {
 
 function desktopSetup(setup, codex) {
   const enabled = codex?.enabled;
-  const title = !enabled ? "Offline mode" : codex.unlocked && codex.ready ? "Codex ready" : "Check Codex connection";
+  const title = !enabled ? "Offline mode" : codex.unlocked && codex.ready ? (canRequest(codex) ? "Codex ready" : "Codex connected") : "Check Codex connection";
   const explanation = enabled
-    ? "Each text request needs your approval. Switching modes restarts the workspace."
+    ? [sessionNote(codex), "Each text request needs your approval. Switching modes restarts the workspace."].filter(Boolean).join(" ")
     : "Projects and checklists work offline. Optional Codex setup uses a dedicated ChatGPT profile. Runs require approval and may incur charges.";
   const status = node("p", "agent-muted", explanation);
   status.setAttribute("role", "status");
