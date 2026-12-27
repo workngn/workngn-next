@@ -13,7 +13,7 @@ esac
 cd "$(dirname "$0")/../.."
 export GIT_NO_REPLACE_OBJECTS=1 GOPROXY=off GOENV=off GOWORK=off GOTOOLCHAIN=local
 export LC_ALL=C TZ=UTC COPYFILE_DISABLE=1
-unset GOOS GOARCH GOFLAGS GOARM64 ZIPOPT
+unset GOOS GOARCH GOFLAGS GOARM64 ZIPOPT WORKNGN_DRAFT_VERIFY
 rev=$(git rev-parse --verify 'HEAD^{commit}')
 [ "$1" = "$rev" ] || fail 'Expected the full commit ID of HEAD.'
 status=$(git status --porcelain=v1 --untracked-files=all)
@@ -29,7 +29,7 @@ tar -xf "$work/source.tar" -C "$work/src"
 cmp tools/preview/mac.sh "$work/src/tools/preview/mac.sh"
 (
     cd "$work/src"
-    go build -trimpath -buildvcs=false -o "$work/preview" ./tools/preview
+    go build -trimpath -buildvcs=false -o "$work/" ./tools/preview ./tools/preview/verify-mac
 )
 # The CLI builder exports HEAD itself. Fail if it saw another revision.
 GOROOT="$(go env GOROOT)" "$work/preview" -target darwin/arm64 -out "$work/cli"
@@ -90,5 +90,4 @@ cp "$dest/manifest.json" "$work/manifest.json"
 (cd "$work" && shasum -a 256 "$archive" manifest.json > SHA256SUMS)
 mkdir "$out"
 cp "$work/$archive" "$work/manifest.json" "$work/SHA256SUMS" "$out/"
-(cd "$out" && shasum -a 256 -c SHA256SUMS)
-echo "Verified local preview $archive"
+"$work/verify-mac" "$rev" "$out"

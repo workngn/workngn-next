@@ -24,18 +24,42 @@ The default builds all four targets. Add e.g. `-target darwin/arm64` for just on
 
 ## Package the Mac app with the tools
 
-For a private preview on an Apple silicon Mac, use native Apple command line tools and Go 1.27. Start from a trusted clean checkout. Compare the full revision with the reviewed commit before building. Use a new output folder outside the checkout.
+Use a trusted, clean checkout on an Apple silicon Mac with native Go 1.27 and Apple command line tools. From the repository root, substitute the full 40-character commit ID from review. The builder refuses a different HEAD, local changes or an existing destination.
 
 ```sh
-git rev-parse HEAD
+reviewed='paste the full reviewed commit ID here'
 work=$(mktemp -d)
-tools/preview/mac.sh "$(git rev-parse HEAD)" "$work/preview"
-(cd "$work/preview" && shasum -a 256 -c SHA256SUMS && cat manifest.json)
+tools/preview/mac.sh "$reviewed" "$work/preview"
 ```
 
-The ZIP contains **Workngn Next.app**, all three command-line programs, the license, quickstart, build manifest and per-file checksums. The builder exports that revision, uses `desktop/macos/build.sh` and `tools/preview -target darwin/arm64`, then extracts a fresh copy with `ditto`. It checks file hashes, executable permissions, native architectures and strict signatures of both the app and its helper. It never launches them. Run `tools/preview/mac-test.sh` to check input refusals and compare two complete builds with the same toolchain.
+The builder exports the commit, builds the app and three commands, checks a fresh extraction with `ditto` and runs the offline verifier on the final folder. On success, record the printed commit and **ZIP SHA-256** together in a trusted location separate from the preview. Keep the ZIP, `manifest.json` and `SHA256SUMS` together in their own folder. Keep the previous verified build until its replacement passes. Discard partial output after a failure.
 
-Confirm the recorded commit before using Finder to extract the ZIP into an empty folder. From inside the extracted folder, run `shasum -a 256 -c SHA256SUMS` and `codesign --verify --deep --strict "Workngn Next.app"`. Read **QUICKSTART.md** before opening it. Keep this local. Ad hoc signing checks bundle integrity only. No publisher identity, notarization, fresh installation, upgrade or rollback is verified by this build. Other native architectures remain untested.
+### Verify a saved Mac preview offline
+
+Build the verifier once from trusted source matching the preview format. Keep it outside the preview folder. The verifier uses only the Go standard library and local Apple tools. After compilation it needs neither Go nor a Git checkout.
+
+```sh
+check=$(mktemp -d)
+GOENV=off GOWORK=off GOPROXY=off GOTOOLCHAIN=local \
+    go build -trimpath -buildvcs=false -o "$check/verify-mac" ./tools/preview/verify-mac
+```
+
+Use the two values saved separately at build time. The directory argument is the folder **containing** the ZIP. Leave it unchanged during verification.
+
+```sh
+reviewed='paste the full reviewed commit ID here'
+digest='paste the recorded 64-character lowercase ZIP SHA-256 here'
+preview='/absolute/path/to/preview'
+"$check/verify-mac" "$reviewed" "$preview" "$digest"
+```
+
+Require exit status zero, `Verified local Mac preview` with the expected commit and the matching ZIP digest. On failure, stop and obtain a fresh copy or rebuild from the reviewed commit. Regenerating the checksum files would discard evidence of changes. Omitting the last argument checks internal consistency only. A digest taken from the folder itself gives no independent evidence.
+
+The verifier checks the exact three output files, both complete checksum lists, identical manifests and the ZIP's ordered file names and permissions. It rejects extra entries, links, duplicate fields and unexpected signing, notarization or target values. It limits the ZIP and its total expanded contents to 128 MiB each. It writes only expected names to a private temporary folder, checks all seven arm64 executables, compares the six Go programs' package paths and Go versions with expectations, and checks strict ad hoc signatures including the app bundle. It removes the temporary copy without launching or installing anything.
+
+To rehearse from a clean checkout, run `go test ./tools/preview/...` and `tools/preview/mac-test.sh`. The script compares two builds byte for byte, checks the second outside the checkout against the first digest, then confirms that changing a signed resource still fails after both checksum lists are regenerated.
+
+**Limits.** Keep these previews local. The recorded digest ties a copy to the trusted build. The manifest and ad hoc signatures alone cannot establish source provenance or publisher identity. Swift and SDK versions are checked for format only. No notarization service is queried. Verification does not exercise installation, startup, updates, data recovery, rollback or other architectures. Read [QUICKSTART.md](QUICKSTART.md) before any separate manual trial.
 
 ## Verify and install command-line archives locally
 
