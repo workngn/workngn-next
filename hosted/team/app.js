@@ -43,6 +43,7 @@ async function action(fn) {
     await fn();
   } catch (err) {
     if (stamp !== generation) return;
+    if (direct && (err === 403 || !direct.writable)) closeDirect();
     if (err === 403 && space && !await access(stamp)) return;
     notice(err === 403 ? "Access denied. Check your session, role and references." :
       err === 400 ? "Check the fields and try again." :
@@ -97,6 +98,7 @@ function form(fields, label, submit) {
 }
 
 function screen(title, ...children) {
+  direct = null;
   $("refresh").hidden = true;
   channel = null;
   messages = [];
@@ -111,6 +113,8 @@ function screen(title, ...children) {
 }
 
 function clear() {
+  direct = null;
+  privateDrafts.clear();
   drafts.clear();
   authors.clear();
   membership = space = channel = null;
@@ -268,7 +272,8 @@ function sidebar() {
   const nav = $("nav");
   nav.classList.toggle("compact", membership.role !== "owner");
   nav.replaceChildren(node("strong", membership.name + " · " + membership.role, "workspace-name"),
-    button("Workspaces", choose), button("Tickets", tickets), button("People", people));
+    button("Workspaces", choose), button("Tickets", tickets), button("People", people), button("Direct messages", directList));
+  if (direct) nav.lastChild.setAttribute("aria-current", "page");
   if (membership.role === "owner") nav.append(button("+ New channel", newChannel));
   if (!channels.length) return;
   nav.append(node("strong", "Channels"));
@@ -842,6 +847,165 @@ function editTicket(ticket, current, people, draft = current.body, conflict = fa
   editor.elements.body.focus();
 }
 
+// Direct messages never enter the channel history, replies or ticket controls.
+// Keep drafts bound to a specific conversation, not a mutable name or account.
+const privateDrafts = new Map();
+let direct = null;
+
+async function directPages(kind, conversationID, after = "") {
+  const rows = [];
+  for (;;) {
+    const query = { workspaceID: space, after, limit: "100" };
+    if (conversationID) query.conversationID = conversationID;
+    const result = await post("direct/" + kind, query);
+    const page = kind === "list" ? result.conversations : result.messages;
+    rows.push(...page);
+    if (page.length < 100) return rows;
+    after = page.at(-1).id;
+  }
+}
+
+function closeDirect() {
+  privateDrafts.clear();
+  screen("Direct messages", node("p", "This conversation is unavailable. Check access before reopening it."),
+    button("Back to direct messages", directList));
+  sidebar();
+}
+
+async function directList() {
+  const panel = screen("Direct messages", node("h2", "Choose a teammate"),
+    node("p", "Only the two participants can open a conversation here. Messages are stored on the server. Names are unverified. Compare member references with your teammate before sending."));
+  direct = { panel };
+  sidebar();
+  $("refresh").hidden = false;
+  await refreshDirect(direct);
+}
+
+async function openDirect(memberID, existing) {
+  const entry = existing || await post("direct/open", { workspaceID: space, memberID });
+  if (entry.memberID !== memberID || !entry.id) throw 403;
+  screen("Direct messages");
+  direct = { id: entry.id, memberID, rows: [] };
+  sidebar();
+  $("refresh").hidden = false;
+  await refreshDirect(direct);
+  if (direct?.writable) $("composer").elements.body.focus();
+}
+
+function drawDirectList(chat, members, conversations, labels) {
+  const peers = members.filter(m => !m.self);
+  const items = node("section", undefined, "direct-choices");
+  chat.current = new Map(conversations.map(c => [c.memberID, c]));
+  const current = document.activeElement.dataset.peer;
+  items.append(node("small", "Your member reference · " + members.find(m => m.self).id));
+  for (const resume of [true, false]) {
+    const choices = peers.filter(member => resume ? chat.current.has(member.id) :
+      !chat.current.has(member.id) && member.role !== "viewer" && membership.role !== "viewer");
+    if (!choices.length) continue;
+    items.append(node("h3", resume ? "Conversations" : "Start a conversation"));
+    for (const peer of choices) {
+      const open = button(undefined, () => openDirect(peer.id, chat.current.get(peer.id)), "choice");
+      open.dataset.peer = peer.id;
+      open.append(node("strong", labels.get(peer.id)), node("span", peer.role),
+        node("small", "Member reference · " + peer.id));
+      items.append(open);
+    }
+  }
+  if (!items.querySelector("button")) items.append(node("p", membership.role === "viewer" ?
+    "No conversations to read. Viewers cannot start or send direct messages." : "No teammates available. A member or owner can join you here."));
+  const previous = chat.panel.querySelector(".direct-choices");
+  if (previous?.isEqualNode(items)) return;
+  if (previous) previous.replaceWith(items);
+  else chat.panel.append(items);
+  if (current) {
+    const next = [...items.querySelectorAll("button")].find(el => el.dataset.peer === current);
+    (next || $("title")).focus({preventScroll:true});
+  }
+}
+
+function drawDirectChat(chat, peer, labels, changed) {
+  const name = labels.get(peer.id);
+  const canWrite = membership.role !== "viewer" && peer.role !== "viewer";
+  if (!$("messages")) {
+    const recipient = node("div", undefined, "recipient");
+    const who = node("strong");
+    who.id = "recipient";
+    recipient.append(who, node("small", "Member reference · " + peer.id));
+    const history = node("div");
+    history.id = "messages";
+    history.tabIndex = 0;
+    history.setAttribute("role", "region");
+    history.setAttribute("aria-label", "Direct messages");
+    view.className = "chat";
+    view.replaceChildren(recipient, history);
+  }
+  $("recipient").textContent = "Direct message with " + name;
+  const history = $("messages");
+  if (changed || chat.name !== name) {
+    const bottom = history.scrollHeight - history.scrollTop - history.clientHeight < 6;
+    const top = history.scrollTop;
+    history.replaceChildren(...chat.rows.map(msg => {
+      const article = node("article", undefined, "message");
+      article.append(node("strong", msg.authorID === peer.id ? name : "You"),
+        node("small", " · " + new Date(msg.createdAt).toLocaleString()), node("p", msg.body));
+      return article;
+    }));
+    if (!chat.rows.length) history.append(node("p", "No direct messages yet.", "empty"));
+    history.scrollTop = bottom ? history.scrollHeight : top;
+    chat.name = name;
+  }
+  if (chat.writable === canWrite) return;
+  chat.writable = canWrite;
+  $("composer")?.remove();
+  if (!canWrite) {
+    privateDrafts.delete(chat.id);
+    const explanation = node("p", "Read only. Both people need a member or owner role to send messages.", "empty");
+    explanation.id = "composer";
+    view.append(explanation);
+    return;
+  }
+  const submit = form([field("body", "Private message", 16000, privateDrafts.get(chat.id))],
+    "Send direct message", async data => {
+      if (direct !== chat || !chat.writable) return;
+      await post("direct/send", { workspaceID: space, conversationID: chat.id, body: data.body });
+      privateDrafts.delete(chat.id);
+      submit.elements.body.value = "";
+      await refresh();
+      if (submit.isConnected) {
+        submit.inert = false;
+        submit.elements.body.focus();
+      }
+    });
+  submit.id = "composer";
+  submit.elements.body.oninput = event => privateDrafts.set(chat.id, event.target.value);
+  submit.elements.body.onkeydown = event => {
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+    event.preventDefault();
+    submit.requestSubmit();
+  };
+  view.append(submit);
+}
+
+async function refreshDirect(chat) {
+  const received = chat.id ? await directPages("messages", chat.id, chat.rows.at(-1)?.id) : [];
+  const members = await roster();
+  const labels = memberLabels(members);
+  // Recheck both participants after paging, before displaying any new text.
+  const visible = await directPages("list");
+  if (direct !== chat) return;
+  const live = new Set(visible.map(c => c.id));
+  for (const key of privateDrafts.keys()) if (!live.has(key)) privateDrafts.delete(key);
+  const self = members.find(m => m.self);
+  if (!self || self.role !== membership.role) throw 403;
+  if (!chat.id) return drawDirectList(chat, members, visible, labels);
+  const peer = members.find(m => m.id === chat.memberID && !m.self);
+  if (!peer ||
+      !visible.some(c => c.id === chat.id && c.memberID === peer.id) ||
+      received.some(m => m.authorID !== peer.id && m.authorID !== self.id)) throw 403;
+  chat.rows.push(...received);
+  drawDirectChat(chat, peer, labels, received.length > 0);
+}
+
 function drawMessages() {
   const history = $("messages");
   const wasAtBottom = history.scrollHeight - history.scrollTop - history.clientHeight < 6;
@@ -955,6 +1119,7 @@ async function refresh() {
       return;
     }
     const added = await list("channels", space, undefined, channels.at(-1)?.id);
+    if (direct) await refreshDirect(direct);
     const received = channel ? await list("messages", space, channel.id, messages.at(-1)?.id) : [];
     const active = channel || $("roster") ? await roster() : null;
     if (stamp !== generation) return;
@@ -968,6 +1133,7 @@ async function refresh() {
     if (added.length) { channels.push(...added); sidebar(); }
     if (received.length || renamed) { messages.push(...received); drawMessages(); }
   } catch {
+    if (stamp === generation && direct) closeDirect();
     if (await access(stamp)) notice("Could not refresh the workspace. Try again.", true);
   }
 }
