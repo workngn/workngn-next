@@ -3,6 +3,21 @@ import Foundation
 @main
 struct OriginTests {
     static func main() throws {
+        // Git → project → Git replaces the web view while its read can still be in flight.
+        let firstView = NSObject(), nextView = NSObject()
+        let firstID = ObjectIdentifier(firstView), nextID = ObjectIdentifier(nextView)
+        var activity = HandoffActivity()
+        precondition(activity.begin(firstID, action: "read"))
+        precondition(!activity.begin(firstID, action: "read"))
+        precondition(!activity.begin(nextID, action: "share"))
+        precondition(activity.begin(nextID, action: "read"))
+        activity.finish(firstID)
+        precondition(!activity.begin(nextID, action: "accept"))
+        activity.finish(nextID)
+        precondition(activity.begin(nextID, action: "accept"))
+        precondition(!activity.begin(firstID, action: "read"))
+        activity.finish(nextID)
+
         let base = "http://127.0.0.1:4321/"
         let launch = Origin(base)!
         for value in ["http://127.0.0.1:0/", "http://127.0.0.1:65536/", "http://127.0.0.1:04321/",
