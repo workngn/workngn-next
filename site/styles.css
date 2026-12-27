@@ -50,7 +50,7 @@ main > .wrap section { padding-block: clamp(58px, 7vw, 100px); border-bottom: 1p
 .label { font-size: 13px; text-transform: uppercase; letter-spacing: .07em; color: #b73f18; font-weight: 600; margin-bottom: 15px }
 h2 { font-weight: 680; font-size: clamp(32px,3.3vw,47px); line-height: 1.09; letter-spacing: -.038em; text-wrap: balance }
 h3 { font-size: 21px; font-weight: 635; letter-spacing: -.03em }
-h2 + p, .terminal ~ p, .more { margin-top: 19px }
+h2 + p, #agents p + p, .terminal ~ p, .more { margin-top: 19px }
 p a, dd a, dt a, .more { color: var(--ink); font-weight: 600; text-underline-offset: 4px; text-decoration: underline; text-decoration-color: #ff936d }
 .more { display: inline-block }
 .terminal { border-radius: 15px; background: var(--ink); color: #fff; font-size: 14px; overflow: hidden; box-shadow: 0 6px 16px #25242a14 }
@@ -69,10 +69,10 @@ dt:first-child span { color: #116648; background: #def6eb }
 dd + dt, details + details { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 20px }
 summary { font-weight: 600; cursor: pointer }
 footer { padding-block: 32px }
-#review ol { grid-template-columns: minmax(0, 1fr); gap: 24px; margin: 0 }
-#review li { position: relative; padding-left: 56px }
-#review li::before { position: absolute; left: 0 }
-#review li p { margin-top: 4px }
+:is(#agents, #review) ol { grid-template-columns: minmax(0, 1fr); gap: 24px; margin: 0 }
+:is(#agents, #review) li { position: relative; padding-left: 56px }
+:is(#agents, #review) li::before { position: absolute; left: 0 }
+:is(#agents, #review) li p { margin-top: 4px }
 #changes dt a { font-weight: 640 }
 #status dt span { flex-shrink: 0 }
 p code { overflow-wrap: anywhere }
@@ -105,6 +105,10 @@ p code { overflow-wrap: anywhere }
   picture { padding: 5px }
   pre { font-size: 12px; padding: 15px }
   nav { gap: 8px; font-size: 13px }
+}
+@media (max-width: 450px) {
+  header nav { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center }
+  header nav a { padding: 3px 0 }
 }
 @media (max-width:365px) {
   .buttons a { padding-inline: 9px }

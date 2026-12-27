@@ -14,13 +14,19 @@ Open the printed address. If the default port is busy, run `./workngn-next -list
 
 Create a project and post “Choose a venue” in **#general**. Reply in the thread, then create a ticket from the message. Set its priority and assign it to yourself. Try saving an agent and assigning the ticket to it. Assignment records a plan only. It cannot start a provider or spend money.
 
-Use invented data. The browser connects over IPv4 loopback. Other processes and users on this computer can reach the workspace. Data is unencrypted. Keep credentials out of messages and instructions.
+To try the offline tool, open the linked ticket, choose messages under **Local checklist**, preview the selection and approve creation. Review and accept the checklist. Sharing it with the original thread is optional.
+
+**Codex is optional and browser-only.** The Mac preview uses the same default personal folder and does not start Codex. Quit it first. For a supported CLI and dedicated profile, follow the [owner setup guide](https://github.com/workngn/workngn-next/blob/main/docs/codex.md) matching your build. A personal request sends approved task and profile text, optional messages and revision context to OpenAI. It may use plan allowance or credits and incur charges. Never share the private terminal link.
+
+Use invented data. The browser connects over IPv4 loopback. Other processes and users on this computer can reach the workspace. Data is unencrypted. Keep credentials out of messages and instructions. Personal Codex results are saved in the same data file. The app limits unshared results to an unlocked owner, but anyone able to read the file can see them. Sharing posts the full result as an ordinary local message.
 
 ### Restart, back up and restore
 
 Press Ctrl+C to stop. Run the same command to resume. After your first change, `personal.json` lives under `workngn-next/personal` in your user configuration folder. On macOS this starts at `~/Library/Application Support`. On Linux it starts at `$XDG_CONFIG_HOME` or `~/.config`. You can choose a separate private folder with `-data "/absolute/path/to/private-folder"`. Use the same folder each time.
 
 Stop the app before backing up the folder or changing versions. Keep the backup and your previous installation. Extract the verified replacement into a new directory. Restore a private copy of the backup with owner-only permissions, run the new binary with `-data` pointing to the copy and verify the saved ticket, thread and assignment.
+
+Keep the dedicated CLI profile separate from data backups. Older builds may reject files containing newer checklist or task results. To roll back, use a separate copy of the backup made before updating. Keep the newer data for later recovery.
 
 ## Optional code review
 

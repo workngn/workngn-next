@@ -24,11 +24,17 @@ Open the address printed in the terminal, usually `http://127.0.0.1:8787/`. If t
 3. Create a ticket from the message. Set the priority to **High**, assign it to yourself and find it on the project board. Follow its link back to the conversation.
 4. In **Agents**, add a planner with a role and instructions. Assign the ticket to the planner and restart the app to check the assignment.
 
-An agent here is a saved profile. Assignment records who should handle the work. It cannot start a model, send messages, read files or incur charges. The separate [code review workflow](#try-a-local-review) supports explicitly approved Codex runs.
+Assignment records who should handle the work. It never starts a provider or incurs a charge.
+
+**Try an offline checklist.** On the linked ticket, choose **Choose messages** under **Local checklist**. Select lines to turn into tasks and open questions. Preview the selection, approve creation and review the result. You can revise the selection or add a planning note before accepting. **Share in original thread** posts a reply from you with a link to the ticket. This is a fixed formatting tool. It runs without a model or network access.
+
+**Optional personal Codex tasks.** In a browser, [start an owner session](docs/codex.md#prepare-a-dedicated-profile), assign an open ticket to a Codex profile and review the exact disclosure before deciding whether to send it to OpenAI. No Git checkout is needed. Usage or charges may apply. A [Git review](#try-a-local-review) is a separate workflow.
+
+The [Mac desktop preview](desktop/macos/README.md) supports the offline workflow. It shares the default personal data folder with the browser server. Quit one before starting the other. To use Codex, close the desktop app and follow the browser instructions.
 
 ### Personal data and recovery
 
-Use a trusted single-user computer. Workngn listens on IPv4 loopback and checks the browser origin. Other local processes and users on the same machine can reach the workspace. There is no local sign-in. Files are stored as unencrypted JSON. Never put passwords or provider credentials in messages or agent instructions.
+Use a trusted single-user computer. Workngn listens on IPv4 loopback and checks the browser origin. Other local processes and users on the same machine can reach the workspace. There is no local sign-in. Files are stored as unencrypted JSON. Never put passwords or provider credentials in messages or agent instructions. Personal Codex results are saved locally with the workspace. Before sharing, the app shows their text only to the unlocked owner. Anyone with access to the data file can read it. After sharing, anyone with local workspace access can read the reply.
 
 Press Ctrl+C to stop. After the first change, the default data file is `personal.json` inside the following folder.
 
@@ -36,6 +42,8 @@ Press Ctrl+C to stop. After the first change, the default data file is `personal
 - Linux uses `$XDG_CONFIG_HOME/workngn-next/personal/` or `~/.config/workngn-next/personal/` when that variable is unset.
 
 Use `-data "/absolute/path/to/private-folder"` to choose a different folder. Keep it outside the application and any repository. Stop the app before copying the whole folder to a private backup. To test a restore, copy the backup into a fresh private folder, preserve owner-only file permissions and launch with `-data` pointing to the copy. Check the project, conversation, ticket link and agent assignment before replacing existing data. Never combine two workspace files. If the app detects an outside change, stop and inspect both copies before continuing.
+
+Back up the data **before** changing builds. Newer workspaces can contain checklist and Codex result history that older builds cannot open. To roll back, use the older build with a separate copy of its matching pre-update backup. Keep the newer data so you do not lose later work. Back up the data folder separately from the dedicated Codex profile.
 
 ## Try a local review
 

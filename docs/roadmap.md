@@ -18,7 +18,7 @@ An individual should be able to restart offline and find their work intact. Shar
 
 ## What you can try today
 
-[Start locally](../README.md#start-a-personal-workspace) without Git or sign-in. Create a project, post messages and replies, link a conversation to a ticket, set priority and status, and assign the ticket to yourself or a saved agent. Restart offline to reopen your work. This workspace is for one person. Agent profiles store instructions and assignments only. Supervised runs from a conversation and automatic replies remain planned.
+[Start locally](../README.md#start-a-personal-workspace) without Git or sign-in. Create a project, post messages and replies, link a conversation to a ticket, set priority and status, and assign the ticket to yourself or a saved agent. Restart offline to reopen your work. This workspace is for one person. The Mac preview and browser can format selected thread messages into a local checklist without a model. The browser also supports [explicitly approved personal Codex requests](codex.md#run-a-personal-task). Review the result, ask for a revision or accept it. Posting to a linked thread requires a separate choice. Assignment alone never starts a run.
 
 With [a Git checkout](../README.md#try-a-local-review), the separate review screen turns ticket text into a Markdown brief on a separate Git branch. You can review the diff, accept the exact commit and reopen the ticket after restarting. The demo uses no model. The default indicators check installation only. [Optional Codex setup](codex.md) lets you approve one request for a brief or an edit to a single tracked file. Review the complete committed file before sharing it with OpenAI. Acceptance stays local. There is no hosted signup or published binary yet.
 

@@ -16,6 +16,7 @@
     <nav aria-label="Main">
       <a href="#quickstart">Quickstart</a>
       <a href="#workflow">Workflow</a>
+      <a href="#agents">Agents</a>
       <a href="#review">Git review</a>
       <a href="#status">Status</a>
       <a href="#docs">Docs</a>
@@ -77,6 +78,30 @@
           </li>
         </ol>
       </section>
+      <section id="agents" class="split">
+        <div>
+          <div class="label">Agents and local tools</div>
+          <h2>Choose what leaves your device.</h2>
+          <p>The <a href="https://github.com/workngn/workngn-next#start-a-personal-workspace">local checklist</a> works offline in the browser and Mac app. On a ticket linked to a message, choose up to 40 messages from the thread. Workngn groups their lines into tasks and open questions without a model or charges.</p>
+          <p>The Mac app runs no provider. For an optional Codex text task, quit the app and use the browser setup.</p>
+          <a class="more" href="https://github.com/workngn/workngn-next/blob/main/docs/codex.md#run-a-personal-task">Try a personal Codex task <span aria-hidden="true">↗</span></a>
+        </div>
+        <ol>
+          <li>
+            <h3>Connect in the browser</h3>
+            <p>Follow the <a href="https://github.com/workngn/workngn-next/blob/main/docs/codex.md#prepare-a-dedicated-profile">dedicated profile guide</a> to sign in with ChatGPT through a supported Codex CLI. Start Workngn without a repository. Open the private terminal link within five minutes and keep it secret.</p>
+          </li>
+          <li>
+            <h3>Preview a single request</h3>
+            <p>Assign an open ticket to a Codex profile. Choose <strong>Prepare request</strong> and optionally select up to five messages from its thread. Check the account, model, ticket, agent instructions and selected text. The preview expires in five minutes. Personal tasks have no files or tools.</p>
+          </li>
+          <li>
+            <h3>Approve, review and share</h3>
+            <p>Approval sends the displayed text to OpenAI. A run can use ChatGPT plan allowance or credits and incur charges. There’s no API key fallback. Stopping cannot undo usage.</p>
+            <p>Revisions include your feedback and the previous result. Each needs fresh approval. Accepting saves the result locally. Sharing posts the full text to the thread for anyone with local workspace access.</p>
+          </li>
+        </ol>
+      </section>
       <section id="review" class="split">
         <div>
           <div class="label">Optional · Git review</div>
@@ -109,8 +134,8 @@
         <dl>
           <dt>Personal projects <span>Local</span></dt>
           <dd>Create channels, reply in threads and plan work on a board. Reopen the same workspace to pick up where you left off.</dd>
-          <dt>Agent profiles <span>Manual</span></dt>
-          <dd>Save a role, instructions and a preferred tool. A ticket assignment tracks responsibility. Connecting an account and approving a provider request are separate actions.</dd>
+          <dt>Agent profiles <span>Opt-in runs</span></dt>
+          <dd>Save roles and instructions locally. Only the browser workflow supports approved Codex requests. Assigning a ticket never authorizes a run.</dd>
           <dt>Shared and hosted workspaces <span>Planned</span></dt>
           <dd>Team access, a packaged desktop release and optional hosting are on the roadmap. There’s no hosted sign-up or published pricing.</dd>
         </dl>
@@ -123,6 +148,8 @@
           <a class="more" href="https://github.com/workngn/workngn-next/blob/main/docs/roadmap.md">View the roadmap <span aria-hidden="true">↗</span></a>
         </div>
         <dl>
+          <dt><a href="https://github.com/workngn/workngn-next/issues/49">Personal ticket results ↗</a></dt>
+          <dd>Prepare a checklist offline or approve a Codex text task in the browser. Review a draft, request changes and share the accepted result with the original thread.</dd>
           <dt><a href="https://github.com/workngn/workngn-next/issues/13">Personal workspace ↗</a></dt>
           <dd>Use the local browser or Mac app to turn a message into a linked ticket and assign it to yourself or an agent profile.</dd>
           <dt><a href="https://github.com/workngn/workngn-next/tree/main/cmd/workngn-publish">Draft pull requests ↗</a></dt>
@@ -144,11 +171,11 @@
           </details>
           <details>
             <summary>Where does my work live?</summary>
-            <p>By default, personal work is in <code>workngn-next/personal/personal.json</code> under your user configuration directory. Stop the app before backing up the folder. For Git review, keep the matching checkout, its Git history and its Workngn data together.</p>
+            <p>By default, personal work is in <code>workngn-next/personal/personal.json</code> under your user configuration directory. Stop the app before <a href="https://github.com/workngn/workngn-next#personal-data-and-recovery">backing up the folder</a>. For Git review, keep the matching checkout, its Git history and its Workngn data together.</p>
           </details>
           <details>
             <summary>Can I use the workspace offline?</summary>
-            <p>Once you have the source and Go toolchain, personal projects work locally. GitHub publishing and remote provider requests require a connection.</p>
+            <p>Personal projects and checklists work offline after setup. GitHub publishing and Codex requests require a connection.</p>
           </details>
           <details>
             <summary>Does detecting a CLI sign me in?</summary>
