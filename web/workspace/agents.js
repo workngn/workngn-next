@@ -35,7 +35,14 @@ function field(label, input, name, value, maxLength, placeholder) {
   return node("label", "agent-field", label, input);
 }
 
-function editor(panel, context, agent) {
+export function createFirstAgent(context, itemID) {
+  const { agents, items, reviewAvailable } = context.state;
+  const item = items.find(t => t.id === itemID);
+  if (reviewAvailable || agents.length || !item || item.assigneeID || item.status === "done") return;
+  editor(document.body, context, null, item);
+}
+
+function editor(panel, context, agent, ticket) {
   const heading = node("h2", "", agent ? "Edit agent" : "New agent");
   heading.id = "agent-editor-title";
   const dialog = node("dialog", "agent-editor");
@@ -45,28 +52,45 @@ function editor(panel, context, agent) {
   const error = node("p", "agent-error");
   error.setAttribute("role", "alert");
   const save = node("button", "primary", agent ? "Save changes" : "Create agent");
+  if (ticket) {
+    heading.textContent = "New agent for " + ticket.id;
+    save.textContent = "Create and assign";
+    provider.prepend(new Option("Choose a tool", ""));
+    for (const option of provider.options) {
+      if (option.value) option.text += option.value === "codex" ? " · Approval required" : " · Assignment only";
+    }
+    error.className = "form-error";
+    error.hidden = true;
+  }
   const cancel = button("Cancel", () => dialog.close());
   const form = node("form", "", heading,
     field("Name", document.createElement("input"), "name", agent?.name, 80, "e.g. Ada"),
     field("Role", document.createElement("input"), "role", agent?.role, 120, "e.g. Code reviewer"),
-    field("Preferred tool", provider, "provider", agent?.provider ?? "demo"),
+    field("Preferred tool", provider, "provider", ticket ? "" : agent?.provider ?? "demo"),
     field("Instructions (optional)", document.createElement("textarea"), "instructions",
       agent?.instructions, 8000, "What should this agent focus on? Leave out credentials and private information."),
     node("p", "agent-muted", "This saves a local profile. Choosing a tool does not connect an account or run tickets."),
-    error, node("div", "agent-buttons", cancel, save));
+    error, node("div", ticket ? "modal-actions" : "agent-buttons", cancel, save));
+  if (ticket) {
+    heading.after(node("p", "", ticket.title));
+    form.className = "check-form";
+  }
   dialog.append(form);
   panel.append(dialog);
   dialog.addEventListener("close", () => dialog.remove());
-  dialog.addEventListener("cancel", event => { if (save.disabled) event.preventDefault(); });
+  dialog.addEventListener("cancel", event => { if (cancel.disabled) event.preventDefault(); });
   form.addEventListener("submit", async event => {
     event.preventDefault();
     if (save.disabled) return;
     const values = Object.fromEntries(new FormData(form));
     if (!values.name.trim() || !values.role.trim()) {
+      error.hidden = false;
       error.textContent = "Enter a name and role.";
       return;
     }
-    save.disabled = cancel.disabled = true;
+    const controls = [...form.elements];
+    controls.forEach(el => el.disabled = true);
+    let created = false;
     try {
       if (agent) {
         values.expectedName = agent.name;
@@ -76,6 +100,20 @@ function editor(panel, context, agent) {
       }
       const path = "/api/workspace/agents" + (agent ? "/" + encodeURIComponent(agent.id) : "");
       const id = await context.post(path, values);
+      if (ticket) {
+        created = true;
+        if (!id) throw new Error("Check the agent directory.");
+        await context.post("/api/workspace/items/" + encodeURIComponent(ticket.id), {
+          assigneeID: id, expectedAssigneeID: "", expectedStatus: ticket.status,
+          expectedTitle: ticket.title, expectedDescription: ticket.description, expectedPriority: ticket.priority,
+        });
+        dialog.close();
+        if (location.hash === "#item/" + ticket.id) {
+          document.querySelector("#ticket-assignee-name")?.focus();
+          document.querySelector("#notice").textContent = "Agent assigned. No task started.";
+        }
+        return;
+      }
       dialog.close();
       if (!agent && id && !panel.hidden) {
         panel.dataset.agentId = id;
@@ -83,8 +121,19 @@ function editor(panel, context, agent) {
       }
       panel.querySelector(".agent-title")?.focus();
     } catch (err) {
-      error.textContent = err.message;
-      save.disabled = cancel.disabled = false;
+      error.hidden = false;
+      if (created) {
+        // The two writes are independent. Never resubmit the profile on a conflict.
+        error.textContent = "Agent saved. Assignment unconfirmed. " + err.message +
+          " Refresh and check Assigned to. Use Edit ticket to choose the saved agent.";
+        save.hidden = true;
+        cancel.textContent = "Close";
+        cancel.disabled = false;
+        cancel.focus();
+      } else {
+        controls.forEach(el => el.disabled = false);
+        error.textContent = err.message;
+      }
     }
   });
   dialog.showModal();

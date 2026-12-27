@@ -62,3 +62,14 @@ test("a shared checklist links back to its ticket instead of offering a duplicat
   assert.match(String(details(snapshot, project, item, false)), /Shared in thread/);
   assert.match(String(details(state, project, item, false)), /Choose messages/);
 });
+
+test("first agent setup belongs to open, unassigned personal tickets only", () => {
+  const personal = { ...state, agents: [] };
+  const unassigned = { ...item, assigneeID: "" };
+  const offer = (snapshot, ticket) => String(details(snapshot, project, ticket, false));
+  assert.match(offer(personal, unassigned), /data-first-agent="WNG-1"/);
+  for (const [snapshot, ticket] of [
+    [state, unassigned], [personal, { ...item, assigneeID: "me" }],
+    [personal, { ...unassigned, status: "done" }], [{ ...personal, reviewAvailable: true }, unassigned],
+  ]) assert.doesNotMatch(offer(snapshot, ticket), /data-first-agent/);
+});
