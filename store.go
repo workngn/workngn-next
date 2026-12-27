@@ -85,6 +85,7 @@ type history struct {
 }
 
 type app struct {
+	desktop           bool
 	workspace         workspaceStore
 	receiptsOnly      bool
 	codex             codexConnection

@@ -34,8 +34,16 @@ func main() {
 	desktop := flag.Bool("desktop", false, "report the personal workspace URL and stop when standard input closes")
 	flag.Parse()
 	if err := start(*repo, *data, *listen, providers.Codex{Binary: *binary, Home: *profile}, *signIn, *receipts, *desktop); err != nil {
-		if *desktop && errors.Is(err, errDataBusy) {
-			fmt.Println("busy")
+		if *desktop {
+			switch {
+			case errors.Is(err, errDataBusy):
+				fmt.Println("busy")
+			case errors.Is(err, errLoginRequired):
+				fmt.Println("login-required")
+			default:
+				fmt.Println("unavailable")
+			}
+			os.Exit(1)
 		}
 		log.Fatal(err)
 	}
@@ -56,8 +64,9 @@ func start(repo, data, listen string, cli providers.Codex, signIn, receipts, des
 	if repo == "" && receipts {
 		return errors.New("GitHub receipts require -repo")
 	}
-	if desktop && (signIn || cli.Binary != "" || cli.Home != "") {
-		return errors.New("start the web app in a terminal for optional Codex access")
+	native := desktop && (signIn || cli.Binary != "" || cli.Home != "")
+	if native && (listen != "127.0.0.1:0" || data == "" || cli.Binary == "" || cli.Home == "") {
+		return errNativeUnavailable
 	}
 	app, err := openApp(repo, data)
 	if err != nil {
@@ -65,6 +74,16 @@ func start(repo, data, listen string, cli providers.Codex, signIn, receipts, des
 	}
 	defer app.close()
 	app.receiptsOnly = receipts
+	app.desktop = desktop
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	var owner [32]byte
+	if native {
+		owner, err = desktopOwner(ctx, stop, os.Stdin)
+		if err != nil {
+			return err
+		}
+	}
 	if signIn || cli.Binary != "" || cli.Home != "" {
 		if receipts {
 			return errors.New("use -receipts alone or start with Codex to see saved GitHub results")
@@ -72,8 +91,12 @@ func start(repo, data, listen string, cli providers.Codex, signIn, receipts, des
 		if err := app.configure(cli); err != nil {
 			return err
 		}
-		if signIn {
-			return login(app.codex.cli)
+		if native {
+			if err := app.connectDesktop(ctx, owner, signIn, desktopBrowser); err != nil {
+				return err
+			}
+		} else if signIn {
+			return login(ctx, app.codex.cli)
 		}
 	}
 	listener, err := net.Listen("tcp4", listen)
@@ -81,10 +104,10 @@ func start(repo, data, listen string, cli providers.Codex, signIn, receipts, des
 		return err
 	}
 	defer listener.Close()
-	if app.codex.cli.Binary != "" {
-		app.refresh(context.Background())
+	if !native && app.codex.cli.Binary != "" {
+		app.refresh(ctx)
 	}
-	if app.receiptsOnly || app.codex.cli.Binary != "" {
+	if !desktop && (app.receiptsOnly || app.codex.cli.Binary != "") {
 		if err := app.launchLink(listener.Addr().String()); err != nil {
 			return err
 		}
@@ -97,15 +120,20 @@ func start(repo, data, listen string, cli providers.Codex, signIn, receipts, des
 		IdleTimeout:       time.Minute,
 		MaxHeaderBytes:    16 << 10,
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+
 	if desktop {
+		if ctx.Err() != nil {
+			return errNativeUnavailable
+		}
+		server.BaseContext = func(net.Listener) context.Context { return ctx }
 		// The desktop parent owns this pipe. Its disappearance must not leave
 		// a detached local service holding the private data lock.
 		if _, err := fmt.Printf("http://%s/\n", listener.Addr()); err != nil {
 			return err
 		}
-		go func() { _, _ = io.Copy(io.Discard, os.Stdin); stop() }()
+		if !native {
+			go func() { _, _ = io.Copy(io.Discard, os.Stdin); stop() }()
+		}
 	}
 	done := make(chan error, 1)
 	go func() {
@@ -118,6 +146,9 @@ func start(repo, data, listen string, cli providers.Codex, signIn, receipts, des
 	case <-ctx.Done():
 		app.mu.Lock()
 		app.codex.stopping = true
+		if native {
+			app.codex.owner = [32]byte{}
+		}
 		if app.codex.active != nil {
 			app.codex.active.cancel()
 		}
@@ -154,7 +185,11 @@ func (a *app) handler(authority string) http.Handler {
 	mux.HandleFunc("POST /api/workspace/{kind}", a.workspaceChange)
 	mux.HandleFunc("POST /api/workspace/{kind}/{id}", a.workspaceChange)
 	mux.HandleFunc("POST /api/codex/check", a.checkCodex)
-	mux.HandleFunc("POST /api/codex/unlock", a.unlock)
+	if a.desktop {
+		mux.HandleFunc("POST /api/codex/unlock", http.NotFound)
+	} else {
+		mux.HandleFunc("POST /api/codex/unlock", a.unlock)
+	}
 	if a.repo == "" {
 		mux.HandleFunc("POST /api/workspace/items/{id}/codex", a.personalTask)
 	} else {

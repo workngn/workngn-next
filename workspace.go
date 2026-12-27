@@ -141,7 +141,7 @@ func (a *app) workspaceState(w http.ResponseWriter, r *http.Request) {
 
 func (a *app) writeWorkspace(w http.ResponseWriter, r *http.Request, data workspaceData) {
 	owner := a.repo == "" && a.owner(r)
-	codex := map[string]bool{"enabled": a.repo == "" && a.codex.cli.Binary != ""}
+	codex := map[string]bool{"desktop": a.desktop, "enabled": a.repo == "" && a.codex.cli.Binary != ""}
 	if owner {
 		a.mu.RLock()
 		codex["ready"] = a.codex.status.Ready
