@@ -1,3 +1,4 @@
+import { matches, ticketControls } from "./triage.js";
 import { taskPanel } from "./tasks.js";
 import { checklistPanel } from "./checklists.js";
 import { badge, html, icon, options, priorities, statuses } from "./ui.js";
@@ -105,9 +106,10 @@ function ticketRow(state, item) {
   </a>`;
 }
 
-export function tickets(state, project, board) {
+export function tickets(state, project, board, filters = {}) {
   const items = state.items.filter(t => t.projectID === project.id);
-  return html`<div class="tickets">
+  const visible = items.filter(item => matches(item, filters));
+  return html`<div class="tickets" data-project="${project.id}" data-layout="${board ? "board" : "list"}">
     <div class="toolbar">
       <div role="group" aria-label="Ticket layout">
         <a href="#project/${project.id}/list" ${!board ? "aria-current=page" : ""}>${icon("list")}List</a>
@@ -115,7 +117,21 @@ export function tickets(state, project, board) {
       </div>
       <button class="primary" data-action="ticket">${icon("plus")}New ticket</button>
     </div>
-    ${board ? html`<div class="board">
+    ${items.length ? ticketControls(state, filters, visible.length, items.length) : ""}
+    <div class="ticket-results">${!items.length && !board ?
+      html`<div class="empty"><span class="tile">${icon("ticket")}</span><h2>No tickets yet</h2>
+        <p>Create a ticket here or start with a message.</p>
+        <a class="back" href="#channel/${state.channels.find(c => c.projectID === project.id)?.id}">Open conversation ${icon("arrow")}</a>
+      </div>` : ticketResults(state, visible, board, !items.length)}</div>
+  </div>`;
+}
+
+export function ticketResults(state, items, board, emptyProject = false) {
+  if (!items.length && !emptyProject) {
+    return html`<div class="empty no-matches"><span class="tile">${icon("search")}</span>
+      <h2>No matching tickets</h2><p>Change your search or clear the filters.</p></div>`;
+  }
+  return board ? html`<div class="board">
       ${Object.keys(statuses).map(status => {
         const column = items.filter(t => t.status === status);
         return html`<section><h2>${badge(status)}<span class="count">${column.length}</span></h2>
@@ -123,14 +139,9 @@ export function tickets(state, project, board) {
           <button data-action="ticket" data-status="${status}" aria-label="Add ticket to ${statuses[status]}">${icon("plus")}Add ticket</button>
         </section>`;
       })}
-    </div>` : items.length ? html`<div class="list">
+    </div>` : html`<div class="list">
       <div class="columns" aria-hidden="true"><span>ID</span><span>Title</span><span>Status</span><span>Priority</span><span>Assigned to</span></div>
-      ${items.map(item => ticketRow(state, item))}</div>` :
-      html`<div class="empty"><span class="tile">${icon("ticket")}</span><h2>No tickets yet</h2>
-        <p>Create a ticket here or start with a message.</p>
-        <a class="back" href="#channel/${state.channels.find(c => c.projectID === project.id)?.id}">Open conversation ${icon("arrow")}</a>
-      </div>`}
-  </div>`;
+      ${items.map(item => ticketRow(state, item))}</div>`;
 }
 
 export function details(state, project, item, board) {

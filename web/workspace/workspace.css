@@ -204,3 +204,31 @@ body > dialog .check-option input { width: 18px; height: 18px; flex: none; accen
 body > dialog .check-form p.cost { color: #713712; background: #fff0e6; padding: 12px; margin: 0; border-radius: 9px }
 .check-form .check-text { font-size: 14px }
 .check-form section { min-width: 0 }
+
+.triage { display: grid; grid-template-columns: minmax(0, 1.6fr) repeat(3, minmax(0, 1fr)); gap: 12px }
+.triage label { min-width: 0; display: grid; gap: 5px; font-size: 13px; font-weight: 550; color: #515663 }
+.triage label span { position: relative; min-width: 0 }
+.triage .glyph { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); pointer-events: none; color: var(--muted) }
+.triage input, .triage select { width: 100%; height: 40px; font-size: 14px; font-weight: 430; color: #212328; text-overflow: ellipsis }
+.triage input { padding-left: 36px; appearance: none }
+.triage select:has(option:checked:not([value=""])) { border-color: #ecab92; background: #fff4ef }
+.result-count { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; min-height: 34px; font-size: 13px; color: var(--muted); margin: -5px 0 10px }
+#ticket-reset { border: none; background: transparent; color: #a33e1a; font-size: 13px; padding: 6px 4px }
+#ticket-reset:hover { text-decoration: underline }
+.empty.no-matches { margin-top: 7vh }
+@media (max-width: 920px) {
+  .triage { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px }
+}
+@media (max-width: 760px) {
+  .triage input, .triage select { font-size: 16px; height: 44px; padding-right: 6px }
+  .triage select { padding-left: 7px }
+  #ticket-reset { min-height: 42px }
+  .toolbar { margin-bottom: 15px }
+}
+@media (max-width: 365px) {
+  .triage .glyph { display: none }
+  .triage input { padding-left: 8px }
+}
+@media (max-width: 530px) {
+  .triage:has(#ticket-reset:not([hidden])) + .ticket-results .board section:not(:has(.ticket)) { display: none }
+}

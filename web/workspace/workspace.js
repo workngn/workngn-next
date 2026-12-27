@@ -1,9 +1,10 @@
 import { watchWorkspace, updateHistory } from "./live.js";
+import { setupTriage } from "./triage.js";
 import { personalSession } from "./task-request.js";
 import { setupTasks } from "./tasks.js";
 import { setupChecklists } from "./checklists.js";
 import { renderAgents } from "./agents.js";
-import { conversation, details, dialogForm, sidebar, tickets, welcome } from "./screens.js";
+import { conversation, details, dialogForm, sidebar, ticketResults, tickets, welcome } from "./screens.js";
 import { html, icon } from "./ui.js";
 
 const $ = selector => document.querySelector(selector);
@@ -59,6 +60,7 @@ const context = {
   },
 };
 
+const filters = setupTriage(view, context, ticketResults);
 setupChecklists({ view, modal, context, request, error });
 const observeTask = setupTasks({ view, modal, context, request, exchange, error, render, blocked: () => busy });
 
@@ -101,7 +103,7 @@ function render(live = false) {
   } else if (current && page === "project") {
     if (layout) board = layout === "board";
     heading = "Tickets";
-    body = tickets(state, project, board);
+    body = tickets(state, project, board, filters.get(project.id));
   } else if (item) {
     heading = item.id;
     body = details(state, project, item, board);
