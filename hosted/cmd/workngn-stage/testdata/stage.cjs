@@ -1,0 +1,160 @@
+// Start the actual disposable CLI. Only non-secret comparison references
+// reach the simulated terminal. Never print request or response contents.
+const { spawn } = require("node:child_process");
+const { once } = require("node:events");
+const { createInterface } = require("node:readline");
+const tls = require("node:tls");
+const { chromium, webkit } = require("@playwright/test");
+const [bin, pg] = process.argv.slice(2);
+const child = spawn(bin, ["-pg-bin", pg], {env:{PATH:"/usr/bin:/bin",PGHOST:"blocked.invalid"}});
+const finished = once(child,"exit");
+const lines = createInterface({input:child.stdout})[Symbol.asyncIterator]();
+let phase = "startup";
+const check = ok => { if (!ok) throw Error("check failed"); };
+async function waitFor(prefix) {
+  for (;;) {
+    let timer;
+    try {
+      const deadline = new Promise((_, reject) => { timer=setTimeout(()=>reject(Error("timeout")),15000); });
+      const {value,done} = await Promise.race([lines.next(),deadline]);
+      check(!done);
+      if (value.startsWith(prefix)) return value;
+    } finally { clearTimeout(timer); }
+  }
+}
+const button = (p,name) => p.getByRole("button",{name,exact:true});
+const click = (p,name) => button(p,name).click();
+const form = (p,name) => p.locator("form").filter({has:button(p,name)});
+async function fill(p,label,fields) {
+  for(const [name,value] of Object.entries(fields)) await form(p,label).locator("[name="+name+"]").fill(value);
+}
+const browsers = [];
+async function open(type,width,url){
+  const browser = await type.launch({headless:true});
+  browsers.push(browser);
+  const page = await browser.newPage({ignoreHTTPSErrors:true,viewport:{width,height:800}});
+  page.setDefaultTimeout(6000);
+  await page.route("**/*",route => new URL(route.request().url()).origin===url.origin ? route.continue() : route.abort());
+  const response=await page.goto(url.href);
+  check(response.ok());
+  await button(page,"Sign in").waitFor();
+  return page;
+}
+async function pair(page,account) {
+  phase="compare pairing reference in "+page.viewportSize().width;
+  await button(page,"Sign in").press("Enter");
+  phase="open pairing dialog "+page.viewportSize().width;
+  const dialog=page.getByRole("dialog");
+  const ref=await dialog.locator("code").textContent();
+  check(/^[a-f0-9]{16}$/.test(ref));
+  const terminal=await waitFor("Browser reference ");
+  check(terminal.split(" ")[2]===ref);
+  check(await page.evaluate(()=>!localStorage.length&&!sessionStorage.length&&!document.cookie&&!location.hash));
+  if(process.env.TEAM_SCREENSHOTS) await page.screenshot({
+    path:process.env.TEAM_SCREENSHOTS+"/approval-"+page.viewportSize().width+".png",mask:[dialog.locator("code")]});
+  if(account===null){
+    phase="cancel pending sign-in";
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({state:"detached"});
+    return;
+  }
+  if(!account){
+    child.stdin.write("deny "+ref+"\n");
+    phase="close declined prompt";
+    await click(page,"Close");
+    await dialog.waitFor({state:"detached"});
+    await button(page,"Sign in").waitFor();
+    return;
+  }
+  phase="operator approval";
+  child.stdin.write("approve "+ref+" "+account+"\n");
+  await button(page,"Create workspace").waitFor();
+  check(await page.evaluate(()=>!localStorage.length&&!sessionStorage.length&&!document.cookie));
+}
+async function exercise(){
+  const fp=(await waitFor("Certificate SHA-256 ")).split(" ").pop();
+  const url=new URL(await waitFor("https://"));
+  check(/^stage-[a-z0-9]+\.localhost$/.test(url.hostname)&&url.pathname==="/team/"&&!url.search&&!url.hash);
+  phase="check certificate";
+  const socket=tls.connect({host:"127.0.0.1",port:Number(url.port),servername:url.hostname,rejectUnauthorized:false});
+  await once(socket,"secureConnect");
+  check(socket.getPeerCertificate().fingerprint256.replaceAll(":","").toLowerCase()===fp);
+  socket.destroy();
+  phase="open Chromium";
+  const owner=await open(chromium,1280,url);
+  phase="open WebKit";
+  const guest=await open(webkit,390,url);
+  await pair(owner,null);
+  await pair(owner);
+  await pair(owner,"alice");
+  await pair(guest,"bob");
+  phase="cookie scope";
+  for(const p of [owner,guest]){
+    for(const host of ["127.0.0.1","localhost","other.localhost"]){
+      const cookies=await p.context().cookies("https://"+host+":9443/");
+      check(cookies.length===0);
+    }
+  }
+  phase="create workspace";
+  await fill(owner,"Create workspace",{name:"Volunteer schedule"});
+  await click(owner,"Create workspace");
+  await button(owner,"Create channel").waitFor();
+  await click(owner,"People");
+  phase="invitation";
+  const workspaceID=(await owner.locator(".workspace-reference").textContent()).split(" · ")[1];
+  await click(guest,"Request an invitation");
+  await fill(guest,"Create request",{workspaceID});
+  await click(guest,"Create request");
+  const code=await guest.locator(".request-code").textContent();
+  await fill(owner,"Review request",{code});
+  await click(owner,"Review request");
+  check(await owner.locator(".confirmation").textContent()===await guest.locator(".confirmation").textContent());
+  await owner.getByRole("checkbox").check();
+  await owner.getByLabel("Access").selectOption("member");
+  await click(owner,"Confirm invitation");
+  await button(owner,"Revoke invitation").waitFor();
+  const inviteID=await owner.locator("code").last().textContent();
+  await click(guest,"Back to workspaces");
+  await fill(guest,"Review invitation",{workspaceID,inviteID});
+  await click(guest,"Review invitation");
+  await click(guest,"Accept invitation");
+  await click(guest,"People");
+  await guest.locator("#roster li").nth(1).waitFor();
+  phase="direct conversation";
+  for (const p of [owner,guest]) {
+    await click(p,"Direct messages");
+    await p.locator(".direct-choices button[data-peer]").press("Enter");
+    await p.locator("#composer textarea").waitFor();
+  }
+  for (const [sender,recipient,body] of [[owner,guest,"Can you cover Thursday?"],[guest,owner,"Yes, from noon."]]) {
+    await sender.locator("#composer textarea").fill(body);
+    await click(sender,"Send direct message");
+    for (const p of [sender,recipient]) {
+      await p.locator("#messages").getByText(body,{exact:true}).waitFor({timeout:10000});
+    }
+  }
+  phase="session recovery";
+  await guest.reload();
+  await guest.locator("#choices button").waitFor();
+  await click(guest,"Sign out");
+  await pair(guest,"charlie");
+  await guest.locator("#choices p").waitFor();
+  check((await guest.locator("#choices button").count())===0);
+  await click(guest,"Sign out");
+  await pair(guest,"bob");
+  await guest.locator("#choices button").waitFor();
+  for(const p of [guest,owner]) {
+    await click(p,"Sign out");
+    await button(p,"Sign in").waitFor();
+  }
+}
+(async()=>{
+ try{ await exercise(); }
+ catch(error){console.error("Stopped at",phase,error.name,error.message.match(/net::ERR_[A-Z_]+/)?.[0] || "");process.exitCode=1;}
+ finally{
+  await Promise.all(browsers.map(b=>b.close()));
+  if(child.exitCode===null) child.stdin.end("quit\n");
+  const [status]=await finished;
+  if(status!==0){console.error("Service cleanup failed");process.exitCode=1;}
+ }
+})();
