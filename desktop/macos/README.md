@@ -18,7 +18,7 @@ Choose a local output folder outside iCloud Drive and other synchronized locatio
 codesign --verify --deep --strict "$out/Workngn Next.app"
 ```
 
-The script builds for this Mac's architecture and refuses to overwrite an existing app. It signs the helper and the bundle ad hoc for local development. This preview has no Developer ID signature, notarization or automatic updates. Keep it local. A build failure may leave an incomplete bundle. Choose a fresh output directory for the next build.
+The script builds for this Mac's architecture and refuses to overwrite an existing app. It signs the workspace helper, publisher and bundle ad hoc for local development. This preview has no Developer ID signature, notarization or automatic updates. Keep it local. A build failure may leave an incomplete bundle. Choose a fresh output directory for the next build.
 
 ## Use the app
 
@@ -62,9 +62,20 @@ Sharing requires an original thread and matching project text. Later edits to th
 
 To work on two tickets, prepare the second ticket separately. Each has its own copy folder. Reopen the checkout and select the ticket by ID to continue. Only the Mac checkout window shows handoff details. If a check fails, refresh and inspect the task, file, branch and base before retrying. **Cancel handoff…** closes the ticket and preserves files and commits. If interrupted, inspect any partial copy and use a new ticket. Keep the checkout, its branches and its matching data folder together.
 
+### Preview a GitHub draft
+
+Open an accepted local brief, single-file Codex edit or manual handoff of one to eight files in **Git Review**. Choose **Preview GitHub draft…** to inspect the proposed draft while the checkout stays open. This option belongs to the Mac Git window. A browser cannot start it.
+
+1. Use a trusted Homebrew installation of GitHub CLI 2 in `/opt/homebrew` or `/usr/local`. The app checks the resolved Homebrew package location, executable permissions, ownership and macOS signature. An ad hoc signature checks integrity only. Continue only if you trust the installation. For other installations use the [separate preview command](../../cmd/workngn-publish/README.md#preview-with-the-workspace-open).
+2. Sign in separately with GitHub CLI using a private `GH_CONFIG_DIR` you own outside the checkout. Choose a folder without symbolic links or group or other permissions. In the folder picker press Command-Shift-G to enter its path. Never paste credentials into Workngn.
+3. Enter the exact GitHub owner/repository and base branch and choose that configuration folder. Check the checkout, ticket, commit, destination, CLI and folder before choosing **Read GitHub**. The separate publisher uses this profile for GitHub reads. GitHub may see the ticket number and commit reference in a branch lookup. **Stop** cancels the check. A request already sent may have reached GitHub.
+4. Inspect the destination, visibility, draft text, commit metadata, full changed files and exact diff in the native sheet. Check for private content, including the names of selected files you left unchanged. The page receives none of this preview. No branch is pushed, draft created or result saved.
+
+This is a snapshot. A changed workspace, mismatched remote base, missing review branch or unavailable profile can prevent verification. Keep the original checkout and handoff folder, check access and retry while the workspace is idle. Close the Git window before creating a draft or refreshing a saved result with the separate command. Publishing requires another review and explicit approval.
+
 ### Read a saved GitHub result
 
-The separate publisher supports one to eight files accepted in the Mac app. To inspect a GitHub draft before sharing anything, run [preview -while-open](../../cmd/workngn-publish/README.md#preview-with-the-workspace-open) in a separate terminal. It contacts GitHub and leaves your workspace open. Close the Git window before creating a draft or refreshing a saved result. Review each changed file in full and check the commit message for every selected path, even if you left that file unchanged. If you [publish an accepted file handoff or refresh its result](../../cmd/workngn-publish/README.md) with the separate owner command, reopen the checkout and select that ticket in the Mac window. **GitHub · Saved result** shows the pull request address, state, check counts when available, merge commit if merged and the time of the last update. Copy the address to open it yourself. The app reads a local snapshot and makes no GitHub request. Other browser windows cannot read the result.
+If you [publish an accepted file handoff or refresh its result](../../cmd/workngn-publish/README.md) with the separate owner command, reopen the checkout and select that ticket in the Mac window. **GitHub · Saved result** shows the pull request address, state, check counts when available, merge commit if merged and the time of the last update. Copy the address to open it yourself. Reading this saved result uses only a local snapshot. Other browser windows cannot read the result.
 
 If the snapshot is missing or cannot be verified against the ticket and accepted commit, check the matching data folder and Git history. Close the checkout before using the owner command to refresh the saved result. Keep the data folder private because saved results can identify private repositories.
 

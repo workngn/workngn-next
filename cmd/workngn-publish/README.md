@@ -6,6 +6,8 @@ For a Mac file handoff, use the original checkout and keep the handoff folder in
 
 The commit identifies a manual edit and includes a fingerprint tying it to the private handoff. The publisher leaves the task text and local folder paths out of the draft. **Every selected path appears in the commit message**, including filenames you used only for context. Review every changed file in full for private content, including unchanged lines and any instructions copied into it. The preview lists changed files in selection order and shows the exact Git diff separately. If any of those paths or contents should stay private, cancel the draft.
 
+On Mac, [preview a draft in the Git window](../../desktop/macos/README.md#preview-a-github-draft) with a supported GitHub CLI installation and an existing private profile. The app bundles this separate publisher for read-only checks. Creating a draft still requires a terminal.
+
 Build from the trusted Workngn Next source tree. Run the command in a private terminal. Preview displays each resulting changed file, diff, commit metadata, destination, visibility and draft text. Review all of it before sharing the branch. For a source edit, Workngn reconstructs the diff from Git using the exact base, paths and original blobs recorded on the ticket. For a multi-file handoff, it rebuilds the accepted commit from the destination base and selected changes in an isolated repository. Any mismatch stops publication. It leaves staged and working files out of the publication.
 
 ```sh

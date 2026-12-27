@@ -14,6 +14,7 @@ final class Checkout: NSObject, NSWindowDelegate, WKNavigationDelegate {
     private var origin: Origin?
     private var privateReview = false
     private var restored = false
+    private var draft: DraftBridge?
     private var handoff: HandoffBridge?
     private var codexBridge: GitCodexBridge?
     var usesCodex: Bool { codexBridge != nil }
@@ -49,6 +50,7 @@ final class Checkout: NSObject, NSWindowDelegate, WKNavigationDelegate {
             let owner = try Owner(process: process, input: control.fileHandleForWriting, scope: .handoff)
             let bridge = HandoffBridge(owner: owner, window: window, repo: repo, picker: picker)
             handoff = bridge
+            draft = DraftBridge(owner: owner, window: window, home: home, repo: repo)
             if let codex {
                 let edits = try Owner(process: process, input: control.fileHandleForWriting, scope: .gitCodex)
                 codexBridge = GitCodexBridge(owner: edits, window: window, repo: repo, picker: bridge.picker, limit: codex.limit)
@@ -120,6 +122,10 @@ final class Checkout: NSObject, NSWindowDelegate, WKNavigationDelegate {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+        if privateReview, let draft {
+            draft.origin = origin
+            configuration.userContentController.addScriptMessageHandler(draft, contentWorld: .page, name: "workngnDraft")
+        }
         if privateReview, let handoff {
             handoff.origin = origin
             configuration.userContentController.addScriptMessageHandler(handoff, contentWorld: .page, name: "workngnHandoff")
@@ -163,6 +169,8 @@ final class Checkout: NSObject, NSWindowDelegate, WKNavigationDelegate {
         stopped = true
         codexBridge?.invalidate()
         codexBridge = nil
+        draft?.cancel()
+        draft = nil
         handoff?.invalidate()
         handoff = nil
         origin = nil
@@ -205,6 +213,7 @@ final class Checkout: NSObject, NSWindowDelegate, WKNavigationDelegate {
         }
         web.navigationDelegate = nil
         decisionHandler(.cancel)
+        draft?.cancel()
         handoff?.forgetSelection()
         codexBridge?.forgetSelection()
         display(url)

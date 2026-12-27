@@ -94,7 +94,13 @@ async function test(engine, home, binary) {
       return { status: r.status, body: await r.text() };
     });
     await page.addInitScript(() => {
-      window.webkit = { messageHandlers: { workngnHandoff: { postMessage: window.testBridge } } };
+      window.drafts = [];
+      window.webkit = { messageHandlers: {
+        workngnDraft: { postMessage: data => {
+          window.drafts.push(data);
+          return new Promise(resolve => { window.dismiss = resolve; });
+        } },
+        workngnHandoff: { postMessage: window.testBridge } } };
     });
     const field = id => page.locator("#handoff-" + id);
     async function press(id) {
@@ -225,6 +231,15 @@ async function test(engine, home, binary) {
     await expect(page.locator(".file-handoff .publication")).toHaveCount(0);
     const accepted = await field("commit").textContent();
     assert.notEqual(accepted,reviewed);
+    const draft = page.locator("#draft-preview");
+    await draft.evaluate(button => button.click());
+    assert.deepEqual(await page.evaluate(() => window.drafts), []);
+    await draft.focus();
+    await page.keyboard.press("Enter");
+    await expect(draft).toBeDisabled();
+    assert.deepEqual(await page.evaluate(() => window.drafts), [{ workspaceID, ticketID: "WNG-3", commit: accepted }]);
+    await page.evaluate(() => window.dismiss(true));
+    await expect(draft).toBeFocused();
     const multi = { ...receipt, ticketID: "WNG-3", commit: accepted, head: "workngn/WNG-3-" + accepted,
       url: "https://github.com/sample/project/pull/18" };
     save(multi);
@@ -234,6 +249,7 @@ async function test(engine, home, binary) {
     await observer.reload();
     await expect(observer.locator("#ticket")).toContainText("Private file handoff");
     await expect(observer.locator("body")).not.toContainText(multi.url);
+    await expect(observer.locator("#draft-preview")).toHaveCount(0);
     assert(!JSON.stringify(await state()).includes(multi.url));
     const summary = "Project ticket WNG-1 · Git review WNG-3 accepted locally. No merge or push.";
     await expect(field("summary")).toHaveText(summary);

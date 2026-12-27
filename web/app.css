@@ -192,10 +192,10 @@ aside { overflow-y: auto }
 #consent #ticket-text { max-height: 14dvh }
 #consent pre, .patch pre { unicode-bidi: plaintext }
 
-.publication { margin-top: 16px; padding: 16px; border: 1px solid var(--border); border-radius: 11px; background: #f8f9fa; font-size: 14px; overflow-wrap: anywhere }
+.draft-preview, .publication { margin-top: 16px; padding: 16px; border: 1px solid var(--border); border-radius: 11px; background: #f8f9fa; font-size: 14px; overflow-wrap: anywhere }
 .publication .row { flex-wrap: wrap; margin: 8px 0 }
 .publication a { color: #2050a4; text-underline-offset: 3px; text-decoration: underline }
-.publication .explain { font-size: 13px }
+.draft-preview .explain, .publication .explain { font-size: 13px }
 
 .project-workspace { flex: none; margin-inline: 6px }
 @media (min-width: 761px) and (max-width: 975px) {
