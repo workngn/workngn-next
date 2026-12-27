@@ -234,7 +234,7 @@ body > dialog .check-form p.cost { color: #713712; background: #fff0e6; padding:
   .triage input { padding-left: 8px }
 }
 @media (max-width: 530px) {
-  .triage:has(#ticket-reset:not([hidden])) + .ticket-results .board section:not(:has(.ticket)) { display: none }
+  .triage:has(#ticket-reset:not([hidden])) + .ticket-results .board:has(.ticket) section:not(:has(.ticket)) { display: none }
 }
 
 #open-search { display: inline-grid; place-items: center; margin-left: auto; border-radius: 8px }
@@ -292,3 +292,15 @@ body > dialog .team-intro p { margin: 6px 0 0; line-height: 1.45; color: #585d67
 .channel-read { padding: 8px var(--pad); background: #eff7f4; font-size: 13px; color: #334f49; justify-content: space-between; max-height: 30%; overflow: auto; flex-shrink: 0 }
 .channel-read a { text-decoration: underline; text-underline-offset: 3px; padding-block: 9px; font-weight: 600 }
 .channel-read button { font-size: 13px; padding: 7px 10px }
+
+.result-count:has(.saved-views) { flex-wrap: wrap; row-gap: 6px }
+.saved-views { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; color: #353943 }
+.saved-views button, .view-dialog .check-actions button { font-size: 13px; padding: 5px 10px }
+.view-dialog section { padding-top: 12px; border-top: 1px solid var(--border) }
+.view-dialog [data-open-view] { display: block; border: none; padding: 5px 0; font-size: 16px; color: #19634e; text-align: left; max-width: 100%; overflow-wrap: anywhere; text-decoration: underline; text-underline-offset: 3px }
+.view-dialog .check-actions { margin-top: 10px; gap: 6px }
+.view-dialog section small { margin-top: 5px }
+.view-dialog .delete-view { background: #a52a2a; color: white }
+@media (max-width: 760px) {
+  .saved-views button, .view-dialog button { min-height: 44px }
+}

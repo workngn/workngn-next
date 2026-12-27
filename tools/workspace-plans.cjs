@@ -39,6 +39,17 @@ async function readiness({ context, page, target, post, snapshot }) {
   await page.locator("#ticket-status").selectOption("backlog");
   await search.fill("publish");
   await expect(count).toHaveText("1 of 6 tickets");
+  await page.locator("[data-views=create]").press("Enter");
+  const dialog = page.locator("dialog[open]");
+  await expect(dialog).toContainText("Board · Editor · Backlog · High · Ready · “publish”");
+  await expect(dialog).toContainText("search text");
+  await expect(dialog).toContainText("Anyone with access");
+  await fits("dialog[open]");
+  await expect(dialog.locator("input")).toBeFocused();
+  await dialog.locator("input").fill("Ready <drafts>");
+  await dialog.locator("input").press("Enter");
+  await expect(page.locator("[data-views=open]")).toBeFocused();
+  await fits("#view");
   await search.press("Enter");
   await expect(page.locator('.ticket[href="#item/WNG-3"]')).toBeFocused();
   await page.locator('.toolbar [href="#project/P-1/list"]').press("Enter");
@@ -98,6 +109,119 @@ async function readiness({ context, page, target, post, snapshot }) {
   await expect(page.locator("#plan-title")).toHaveText("Subtasks · 2 of 2 done");
   await post("items/WNG-1",{status:"done"});
   assert.equal((await snapshot()).taskResults?.length || 0, 0);
+}
+
+async function savedViews({ context, page, target, snapshot, engine, assertFits }) {
+  const list = target.replace("#item/WNG-1", "#project/P-1/list");
+  const before = await snapshot();
+  await page.goto(list);
+  const picker = page.locator("[data-views=open]");
+  const create = page.locator("[data-views=create]");
+  const dialog = page.locator("dialog[open]");
+  const apply = dialog.locator("[data-open-view]");
+  const submit = dialog.locator("[type=submit]");
+  const search = page.locator("#ticket-search");
+  const shot = async name => {
+    await assertFits();
+    if (process.env.WORKNGN_VIEW_SHOTS) {
+      await page.screenshot({ path: path.join(process.env.WORKNGN_VIEW_SHOTS, name + "-" + engine.name() + ".png") });
+    }
+  };
+  await expect(search).toHaveValue("");
+  await picker.press("Enter");
+  await expect(apply).toBeFocused();
+  await expect(apply).toHaveText("Ready <drafts>");
+  await shot("picker");
+  await apply.press("Enter");
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue("publish");
+  await expect(page.locator(".tickets")).toHaveAttribute("data-layout", "board");
+  for (const [key, value] of Object.entries({ status: "backlog", priority: "high", assignee: "A-1", readiness: "ready" })) {
+    await expect(page.locator("#ticket-" + key)).toHaveValue(value);
+  }
+  await expect(page.locator("#ticket-count")).toHaveText("0 of 6 tickets");
+  await shot("filters");
+  await page.locator("#ticket-reset").press("Enter");
+  await page.locator('.toolbar a[href$="/list"]').press("Enter");
+  await search.fill("Draft");
+  await create.click();
+  await dialog.locator("input").fill("Drafts to review");
+  await shot("save");
+  await submit.click();
+  await expect(picker).toContainText("(2)");
+  await picker.press("Enter");
+  await dialog.locator("[data-edit-view=rename]").first().press("Space");
+  await dialog.locator("input").fill("Drafts to review");
+  await submit.click();
+  await expect(dialog.locator(".form-error")).toContainText("unique");
+  await expect(dialog.locator("input")).toBeFocused();
+  await dialog.locator("input").fill("Waiting on editor");
+  await submit.press("Enter");
+  await expect(dialog).toHaveCount(0);
+  await picker.press("Enter");
+  await expect(apply.first()).toHaveText("Waiting on editor");
+  const second = await context.newPage();
+  await second.goto(list);
+  await second.locator("[data-views=open]").click();
+  await second.locator("[data-edit-view=rename]").first().click();
+  await second.locator("dialog[open] input").fill("Checked elsewhere");
+  await second.locator("dialog[open] input").press("Enter");
+  await expect(second.locator("dialog[open]")).toHaveCount(0);
+  await dialog.locator("[data-edit-view=delete]").first().click();
+  await expect(dialog.locator("[data-view-back]")).toBeFocused();
+  await shot("delete");
+  await submit.click();
+  await expect(dialog.locator(".form-error")).toContainText("changed");
+  await page.keyboard.press("Escape");
+  await expect(picker).toBeFocused();
+  await page.locator("#refresh").click();
+  await expect(picker).toBeEnabled();
+  await picker.press("Enter");
+  await expect(apply.first()).toHaveText("Checked elsewhere");
+  await dialog.locator("[data-edit-view=delete]").first().click();
+  await dialog.locator("[data-view-back]").press("Enter");
+  await expect(apply.first()).toBeFocused();
+  await dialog.locator("[data-edit-view=delete]").first().click();
+  await submit.press("Enter");
+  await expect(picker).toContainText("(1)");
+  await expect(search).toHaveValue("Draft");
+  await expect(second.locator("[data-views=open]")).toContainText("(1)", { timeout: 10000 });
+  await expect(second.locator("#ticket-search")).toHaveValue("");
+  await page.locator("#ticket-reset").click();
+  await page.locator('.toolbar a[href$="/board"]').click();
+  await picker.press("Enter");
+  await apply.press("Enter");
+  await expect(page.locator(".tickets")).toHaveAttribute("data-layout", "list");
+  await expect(search).toHaveValue("Draft");
+  await expect(page.locator(".list .ticket")).toHaveCount(1);
+  await expect(page.locator(".list .ticket")).toContainText("Draft intro");
+  await shot("list");
+  // A picker held open across deletion must not replace this tab's search,
+  // keep a phantom entry, or strand keyboard focus in a closed dialog.
+  await search.fill("Keep this search");
+  await picker.press("Enter");
+  await second.locator("[data-views=open]").press("Enter");
+  await second.locator("[data-edit-view=delete]").press("Enter");
+  await second.locator("dialog[open] [type=submit]").press("Enter");
+  await expect(second.locator("[data-views=create]")).toBeFocused();
+  await expect(second.locator("[data-views=open]")).toHaveCount(0);
+  await apply.press("Enter");
+  await expect(page.locator("#error")).toContainText("changed");
+  await expect(picker).toHaveCount(0);
+  await expect(create).toBeFocused();
+  await expect(search).toHaveValue("Keep this search");
+  await second.close();
+  await search.fill("x".repeat(500));
+  await create.press("Enter");
+  await expect(dialog.locator("#view-summary")).toContainText("x".repeat(500));
+  await assertFits();
+  await page.keyboard.press("Escape");
+  await expect(create).toBeFocused();
+  const after = await snapshot();
+  assert.equal(after.ticketViews, undefined);
+  for (const key of ["items", "agents", "messages", "taskResults", "plans", "ticketActivity", "readThrough"]) {
+    assert.deepEqual(after[key], before[key]);
+  }
 }
 
 async function dependencies({context, page, target, snapshot}) {
@@ -265,6 +389,7 @@ async function journey(engine, width, tmp, binary, coding) {
         return;
       }
       if (restart === "completed") {
+        await savedViews({ context, page, target, snapshot, engine, assertFits });
         await page.goto(target.replace("#item/WNG-1","#project/P-1/goals"));
         const goals = page.locator(".goals");
         await expect(goals).toContainText("2 of 2 done");
@@ -288,9 +413,34 @@ async function journey(engine, width, tmp, binary, coding) {
         await expect(page.locator(".plan")).toContainText("Who reviews?");
         assert.equal((await snapshot()).plans.length, 2);
         if (!coding) await readiness({ context, page, target, post, snapshot });
+        else {
+          await page.goto(target.replace("#item/WNG-1", "#project/P-1/list"));
+          await expect(page.locator("#ticket-search")).toBeVisible();
+          await expect(page.locator("[data-views]")).toHaveCount(0);
+        }
         return;
       }
       await post("projects", {name: coding ? "Release" : "Magazine"});
+      if (!coding) {
+        // A layout can be saved before the project has tickets to filter.
+        const empty = await context.newPage();
+        await empty.goto(target.replace("#item/WNG-1", "#project/P-1/board"));
+        await empty.locator("[data-views=create]").press("Enter");
+        await empty.locator("dialog[open] input").fill("All tickets");
+        await empty.locator("dialog[open] input").press("Enter");
+        const picker = empty.locator("[data-views=open]");
+        await expect(picker).toBeFocused();
+        await empty.locator('.toolbar a[href$="/list"]').press("Enter");
+        await picker.press("Enter");
+        await empty.locator("[data-open-view]").press("Enter");
+        await expect(empty.locator(".tickets")).toHaveAttribute("data-layout", "board");
+        await expect(picker).toBeFocused();
+        await picker.press("Enter");
+        await empty.locator("[data-edit-view=delete]").press("Enter");
+        await empty.locator("dialog[open] [type=submit]").press("Enter");
+        await expect(picker).toHaveCount(0);
+        await empty.close();
+      }
       await post("agents", {name: "Editor", role: "Review", provider: "codex"});
       await post("messages", {channelID:"C-1",body:"Write <intro>\nWho reviews?\nPublish"});
       await post("items", {projectID:"P-1",messageID:"M-1",title:"Launch"});

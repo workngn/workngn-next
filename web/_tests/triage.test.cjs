@@ -50,6 +50,24 @@ test("board and list count matching tickets only in this project", () => {
   assert.match(board, /Done<\/span><span class="count">0/);
 });
 
+test("personal saved views are scoped to this project and never prefill a new tab", () => {
+  const saved = { projectID: project.id, name: "Reading", layout: "board", filters: { query: "Private draft" } };
+  const snapshot = { ...state, ticketViews: [saved, { ...saved, projectID: "P-2" }] };
+  for (const board of [false, true]) {
+    const initial = String(tickets(snapshot, project, board));
+    assert.match(initial, /Saved views \(1\)/);
+    assert.match(initial, /4 of 4 tickets/);
+    assert.doesNotMatch(initial, /Private draft|Reading/);
+    assert.doesNotMatch(String(tickets({ ...snapshot, reviewAvailable: true }, project, board)), /data-views/);
+    const empty = String(tickets(snapshot, { id: "P-3" }, board));
+    assert.match(empty, /data-views="create"/);
+    assert.doesNotMatch(empty, /data-views="open"|ticket-search/);
+    const waiting = String(tickets(snapshot, project, board, { readiness: "waiting" }));
+    assert.match(waiting, /value="waiting" selected/);
+    assert.match(waiting, /0 of 4 tickets/);
+  }
+});
+
 test("subtask filters combine with search, assignment, priority and status across plans", () => {
   const planned = {
     ...state,
