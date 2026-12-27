@@ -96,3 +96,67 @@ test("session disclosures reject stale, exhausted or partially reported counts",
     assert(!matchesCount(invalid, invalid));
   }
 });
+
+test("a lower count keeps only draft inputs and always needs a fresh approval", () => {
+  const { monitor } = require("../workspace/task-monitor.js");
+  const { taskPending } = require("../workspace/tasks.js");
+  const state = snapshot();
+  const [item] = state.items;
+  const count = { requestLimit: 2, remainingRequests: 2 };
+  Object.assign(state.codex, count);
+  state.messages = [{ id: "M-1", body: "Selected message" }];
+  item.messageID = "M-1";
+  const selection = { messageIDs: ["M-1"], feedback: "Keep this feedback" };
+  const preview = { ...count, expiresAt: "2099-01-01", approval: "obsolete", prompt: "private prompt" };
+  try {
+    monitor.keep(state, item, preview, selection);
+    state.codex.remainingRequests = 1;
+    monitor.reconcile(state);
+    assert.equal(monitor.get(state, item), undefined);
+    assert.equal(monitor.held.size, 0);
+    assert.deepEqual(monitor.draft(state, item), selection);
+    assert(taskPending());
+    assert.doesNotMatch(JSON.stringify([...monitor.drafts]), /obsolete|private prompt|Selected message/);
+    assert.match(String(taskActivity(state)), /Needs new preview/);
+    const panel = String(taskPanel(state, item));
+    assert.match(panel, /Open draft/);
+    assert.doesNotMatch(panel, /Keep this feedback|Review preview|Approve and run/);
+    state.codex.remainingRequests = 0;
+    monitor.reconcile(state);
+    assert.deepEqual(monitor.draft(state, item), selection);
+    assert.doesNotMatch(String(taskPanel(state, item)), /data-task="select"/);
+    monitor.discard(item.id);
+    assert.equal(taskPending(), false);
+  } finally { monitor.clear(); }
+});
+
+test("a recovered draft is discarded when its owner or input changes", () => {
+  for (const change of [
+    state => state.codex.unlocked = false,
+    state => state.workspaceID = "another",
+    state => state.items[0].title = "changed",
+    state => state.agents[0].instructions = "changed",
+    state => state.messages = [],
+    state => state.taskResults[0].status = "accepted",
+    state => state.codex.requestLimit = 3,
+    state => state.codex.remainingRequests = null,
+  ]) {
+    const session = new TaskMonitor();
+    const state = snapshot();
+    const [item] = state.items;
+    item.messageID = "M-1";
+    state.messages = [{ id: "M-1" }];
+    state.taskResults = [
+      { id: "R-1", itemID: item.id, text: "Original", status: "review" },
+      { id: "R-2", itemID: item.id, status: "failed" },
+    ];
+    const selection = { messageIDs: ["M-1"], feedback: "Try again." };
+    session.keep(state, item, { requestLimit: 2, remainingRequests: 2, expiresAt: "2099-01-01" }, selection);
+    Object.assign(state.codex, { requestLimit: 2, remainingRequests: 1 });
+    session.reconcile(state);
+    assert.deepEqual(session.draft(state, item), selection);
+    change(state);
+    session.reconcile(state);
+    assert.equal(session.drafts.size, 0);
+  }
+});
