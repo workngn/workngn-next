@@ -57,7 +57,15 @@ nav strong.workspace-name { margin-top: 6px; font-size: 14px; text-transform: no
 .choice span { color: var(--muted); text-transform: capitalize }
 .message button { margin-right: 6px }
 article:focus { outline: 2px solid #de5832; background: #fff5ef }
+#usage-summary { display: grid; gap: 12px; background: #f5f6f8; padding: 18px; border-radius: 12px; margin-top: 12px }
+.usage strong { font-size: 22px; line-height: 1.2; letter-spacing: -.5px }
+.usage p { font-size: 14px }
+.usage .capacity { color: #823515; background: #fff0e9; padding: 10px 12px; border-radius: 8px }
+.usage dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; padding-top: 12px; border-top: 1px solid var(--line); gap: 10px }
+.usage dt { font-size: 13px; color: var(--muted) }
+.usage dd { margin: 0; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums }
 @media(max-width:760px) {
+  .usage dl { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   body { display: flex; flex-direction: column }
   .brand { height: 50px }
   aside { padding: 0 12px; flex: none }

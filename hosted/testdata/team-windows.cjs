@@ -22,6 +22,22 @@ async function open(browser, subject, width) {
   await by(p,"Create workspace").waitFor();
   return p;
 }
+async function usage(page, seats, counts) {
+  await by(page,"View usage").focus();
+  await page.keyboard.press("Enter");
+  const summary = page.locator("#usage-summary");
+  await expect(summary).toContainText("Example");
+  await expect(summary).toContainText(seats);
+  await expect(summary.locator(".capacity")).toHaveCount(seats === "2 of 2" ? 1 : 0);
+  await expect(summary.locator("dd")).toHaveText(counts.map(String));
+  await click(page,"Refresh usage");
+  await expect(summary.locator("dd")).toHaveText(counts.map(String));
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+  if (process.env.TEAM_SCREENSHOTS) await page.screenshot({path:process.env.TEAM_SCREENSHOTS + "/usage-" + page.viewportSize().width + ".png"});
+  await click(page,"Hide usage");
+  await expect(summary).toBeHidden();
+}
+
 async function walkthrough(owner, member) {
   await fill(owner,"Create workspace",{name:"Design studio"});
   await click(owner,"Create workspace");
@@ -32,6 +48,9 @@ async function walkthrough(owner, member) {
   await by(owner,"Reply").waitFor();
   await click(owner,"People");
   const recipient = {recipientIssuer:"test.provider",recipientID:"second"};
+  await fill(owner,"Create invitation",recipient);
+  await usage(owner,"1 of 2",[1,1,0,0]);
+  await expect(form(owner,"Create invitation").locator("[name=recipientID]")).toHaveValue("second");
   async function reviewMemberInvite() {
     await fill(owner,"Create invitation",recipient);
     await owner.locator("select[name=role]").selectOption("member");
@@ -75,6 +94,7 @@ async function walkthrough(owner, member) {
     await expect(by(p,"Tickets")).toBeVisible();
   }
   await expect(by(member,"People")).toHaveCount(0);
+  await expect(by(member,"View usage")).toHaveCount(0);
   await expect(by(member,"+ New channel")).toHaveCount(0);
   await expect(member.getByLabel("Switch channel")).toBeVisible();
   await click(member,"Workspaces");
@@ -119,6 +139,7 @@ async function walkthrough(owner, member) {
   await click(owner,"Save reviewed changes");
   await expect(owner.locator(".text")).toHaveText("Approved after review");
   await click(owner,"People");
+  await usage(owner,"2 of 2",[1,1,1,2]);
   await fill(owner,"Review removal",recipient);
   await click(owner,"Review removal");
   await click(owner,"Remove member");
@@ -150,6 +171,11 @@ async function walkthrough(owner, member) {
   await expect(by(member,"Edit ticket")).toHaveCount(0);
   await click(member,"Workspaces");
   await expect(member.getByRole("button",{name:/Design studio.*viewer/})).toBeVisible();
+  await fill(member,"Create workspace",{name:"Private workspace"});
+  await click(member,"Create workspace");
+  await by(member,"Create channel").waitFor();
+  await click(member,"People");
+  await usage(member,"1 of 2",[0,0,0,0]);
   await click(owner,"Workspaces");
   await fill(owner,"Create workspace",{name:"Design studio"});
   await click(owner,"Create workspace");
