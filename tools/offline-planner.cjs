@@ -50,6 +50,8 @@ async function walk(engine, width, height) {
         await project.press("Enter");
         const composer = page.locator(".composer textarea");
         await expect(composer).toBeFocused();
+        await expect(page.locator(".first-message")).toContainText("sample notes");
+        await expect(page.locator(".first-message")).toBeInViewport({ ratio: 1 });
         await shot("start");
         await composer.fill("Unsent idea");
         await page.keyboard.press(engine === webkit ? "Shift+Alt+Tab" : "Shift+Tab");
@@ -58,6 +60,23 @@ async function walk(engine, width, height) {
         await expect(dialog.locator("input")).toBeFocused();
         await expect(dialog.locator("[type=submit]")).toBeInViewport({ ratio: 1 });
         await shot("notes");
+        const title = dialog.locator("input");
+        const original = await title.inputValue();
+        await title.fill("  ");
+        await enter("Preview plan");
+        await expect(title).toBeFocused();
+        await expect(title).toHaveAttribute("aria-errormessage", "planner-error");
+        await expect(dialog.getByRole("alert")).toBeInViewport({ ratio: 1 });
+        await title.fill(original);
+        const notes = dialog.locator("textarea");
+        const sample = await notes.inputValue();
+        await notes.fill("   ");
+        await enter("Preview plan");
+        await expect(notes).toBeFocused();
+        await expect(notes).toHaveAttribute("aria-invalid", "true");
+        await expect(dialog.getByRole("alert")).toBeInViewport({ ratio: 1 });
+        await notes.fill(sample);
+        await expect(notes).not.toHaveAttribute("aria-invalid", "true");
         await dialog.locator("input").press("Enter");
         await expect(dialog.locator("h2")).toBeFocused();
         await expect(dialog.locator("li").first()).toHaveText("Choose a meeting place");
@@ -73,6 +92,8 @@ async function walk(engine, width, height) {
         await expect(dialog.locator("textarea")).toHaveValue(/Reserve the library/);
         await enter("Preview plan");
         await expect(dialog.locator("[type=submit]")).toBeInViewport({ ratio: 1 });
+        await expect(dialog).toContainText("assigned to you");
+        await expect(dialog).toContainText("Nothing will be posted to chat");
         await shot("plan");
         await enter("Save as ticket");
       } else {
@@ -82,6 +103,7 @@ async function walk(engine, width, height) {
       await expect(page.locator(".detail")).toContainText("Reserve the library");
       await expect(page.locator(".detail")).toContainText("Who will host?");
       await expect(page.locator("#ticket-assignee-name")).toHaveText("You");
+      await shot("ticket");
       assert.deepEqual(writes, ["/api/workspace/projects", "/api/workspace/items"]);
       assert.deepEqual(errors, []);
     } finally {

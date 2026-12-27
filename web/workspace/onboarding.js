@@ -8,7 +8,7 @@ export function firstProject() {
       <div>
         <p class="project-kicker">Welcome to Workngn</p>
         <h2>Create your first project</h2>
-        <p id="project-guide">You’ll start in <strong>#general</strong>, your first channel. Write a message or try the offline planner.</p>
+        <p id="project-guide">Start in <strong>#general</strong>, your first channel. Send a message or turn notes into a ticket.</p>
         <form id="first-project" data-kind="project">
           <label for="project-name">Project name</label>
           <input id="project-name" name="name" required maxlength="80" autocomplete="off"
@@ -44,12 +44,21 @@ export function setupFirstProject(input) {
 }
 
 export function firstMessage(channel, ticket) {
+  if (channel.name === "general" && !ticket) {
+    return html`<div class="project-empty first-message">
+      <span class="tile">${icon("ticket")}</span>
+      <h2>Turn notes into a ticket</h2>
+      <p class="planner-intro">Preview a plan on this device using sample notes or your own.</p>
+      ${plannerButton(channel.projectID)}
+      <small>Or send a message in <strong>#general</strong> and choose <strong>Create ticket</strong> below it.</small>
+    </div>`;
+  }
   return html`<div class="project-empty first-message">
     <span class="tile">${icon("thread")}</span>
-    <h2>${ticket || channel.name !== "general" ? "Start a conversation" : "Plan your first task"}</h2>
+    <h2>Start a conversation</h2>
     <p>Write in <strong>#${channel.name}</strong>, then choose <strong>Create ticket</strong> below your message to track it.</p>
-    ${channel.name !== "general" ? "" : ticket ? html`<a class="saved-plan" href="#item/${ticket.id}">${icon("ticket")} ${ticket.id} · ${ticket.title} ${icon("arrow")}</a>` :
-      html`${plannerButton(channel.projectID)}<small>Try sample notes or use your own. Everything stays local.</small>`}
+    ${channel.name === "general" ? html`<a class="saved-plan" href="#item/${ticket.id}">${icon("ticket")}
+      <span>${ticket.id} · ${ticket.title}</span> ${icon("arrow")}</a>` : ""}
   </div>`;
 }
 
