@@ -145,12 +145,11 @@ export function tickets(state, project, board, filters = {}, goalGroups) {
   if (goalGroups) return html`<div class="tickets" data-project="${project.id}" data-layout="goals">
     ${toolbar}${goals(state, project.id, tasks, goalGroups)}</div>`;
   const visible = items.filter(item => matches(item, filters, tasks));
-  const hasPlans = items.some(t => tasks.has(t.id));
   return html`<div class="tickets" data-project="${project.id}" data-layout="${board ? "board" : "list"}">
     ${toolbar}
-    ${ticketControls(state, project.id, filters, visible.length, items.length, hasPlans)}
+    ${ticketControls(state, project.id, filters, visible.length, items.length)}
     <div class="ticket-results">${!items.length && !board ? emptyList(state, project) :
-      ticketResults(state, visible, board, tasks, !items.length)}</div>
+      ticketResults(state, visible, board, tasks, filters, !items.length)}</div>
   </div>`;
 }
 
@@ -163,10 +162,19 @@ function emptyList(state, project) {
   </div>`;
 }
 
-export function ticketResults(state, items, board, tasks, emptyProject = false) {
+export function ticketResults(state, items, board, tasks, filters, emptyProject = false) {
   if (!items.length && !emptyProject) {
+    if (filters.goal) {
+      const goal = state.items.find(t => t.id === filters.goal);
+      return html`<div class="empty no-matches"><span class="tile">${icon("search")}</span>
+        <h2>No matching subtasks</h2>
+        <p>No subtasks for ${goal.id} · ${goal.title} match all the selected filters.</p>
+        <button type="button" id="ticket-show-goal">Show all subtasks for ${goal.id}</button></div>`;
+    }
     return html`<div class="empty no-matches"><span class="tile">${icon("search")}</span>
-      <h2>No matching tickets</h2><p>Change your search or clear the filters.</p></div>`;
+      <h2>No matching tickets</h2><p>${filters.dependency ?
+        "Only subtasks match a dependency filter. Set Dependencies to Any or clear the filters." :
+        "Change your search or clear the filters."}</p></div>`;
   }
   return board ? html`<div class="board">
       ${Object.keys(statuses).map(status => {

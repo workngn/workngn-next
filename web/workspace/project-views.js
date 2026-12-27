@@ -1,10 +1,20 @@
 import { html, statuses, priorities } from "./ui.js";
 
-function describe(state, saved) {
-  const { assignee, status, priority, readiness, query } = saved.filters;
+export const dependencies = { blocking: "Blocking others", dependent: "Has dependencies", independent: "No dependencies" };
+
+export function goalLabels(state, project) {
+  if (!state.plans?.length) return {};
+  const parents = new Set(state.plans.map(plan => plan.parentID));
+  return Object.fromEntries(state.items.filter(t => t.projectID === project && parents.has(t.id))
+    .map(t => [t.id, t.id + " · " + t.title]));
+}
+
+function describe(state, saved, goals) {
+  const { assignee, status, priority, readiness, query, goal, dependency } = saved.filters;
   const assigned = assignee === "me" ? state.user.name : assignee === "unassigned" ? "Unassigned" :
     state.agents.find(agent => agent.id === assignee)?.name;
-  return [saved.layout === "board" ? "Board" : "List", assigned, statuses[status], priorities[priority],
+  return [saved.layout === "board" ? "Board" : "List", goal && "Goal " + goals[goal], assigned,
+    statuses[status], priorities[priority], dependencies[dependency],
     readiness === "ready" ? "Ready" : readiness === "waiting" ? "Waiting" : "",
     query && "“" + query + "”"].filter(Boolean).join(" · ");
 }
@@ -30,6 +40,7 @@ export function setupProjectViews({ view, modal, context, filters, request, rend
     const path = "/api/workspace/projects/" + project + "/views";
     const current = { layout, filters: filters.get(project) || {} };
     const rows = projectViews(context.state, project);
+    const goals = goalLabels(context.state, project);
     const projectName = context.state.projects.find(p => p.id === project).name;
     const title = { create: "Save view", rename: "Rename view", delete: "Delete view" };
     const show = () => { if (!modal.open) modal.showModal(); };
@@ -46,7 +57,7 @@ export function setupProjectViews({ view, modal, context, filters, request, rend
         <p>Open a view to replace this tab’s filters and layout. Save a new view to keep any changes.</p>
         ${rows.map(row => html`<section>
           <button type="button" data-open-view="${row.id}" aria-describedby="summary-${row.id}">${row.name}</button>
-          <small id="summary-${row.id}">${describe(context.state, row)}</small>
+          <small id="summary-${row.id}">${describe(context.state, row, goals)}</small>
           <div class="check-actions">
             <button type="button" data-edit-view="rename" data-id="${row.id}" aria-label="Rename ${row.name}">Rename</button>
             <button type="button" data-edit-view="delete" data-id="${row.id}" aria-label="Delete ${row.name}">Delete</button>
@@ -94,7 +105,7 @@ export function setupProjectViews({ view, modal, context, filters, request, rend
       const deleting = action === "delete";
       modal.innerHTML = html`<form class="check-form view-dialog">
         <h2 id="dialog-title">${title[action]} · ${projectName}</h2>
-        <p id="view-summary">${describe(context.state, saved || current)}</p>
+        <p id="view-summary">${describe(context.state, saved || current, goals)}</p>
         ${deleting ? html`<strong>Delete “${saved.name}” from this project?</strong>
           <small>This removes the saved view for every window. Tickets and current filters stay unchanged.</small>` :
           html`<label>View name<input name="name" value="${saved?.name || ""}" required maxlength="60" autocomplete="off"

@@ -11,10 +11,15 @@ export function taskIndex(state) {
       const blockers = task.dependsOn.map(id => items.get(id)).filter(t => t.status !== "done");
       const done = items.get(task.itemID).status === "done";
       index.set(task.itemID, {
-        parent: items.get(plan.parentID), blockers,
+        parent: items.get(plan.parentID), blockers, hasDependencies: task.dependsOn.length > 0,
         readiness: done ? "done" : blockers.length ? "waiting" : "ready",
       });
     }
+  }
+  // A task can be waiting itself while blocking other unfinished work.
+  for (const task of index.values()) {
+    if (task.readiness !== "waiting") continue;
+    for (const blocker of task.blockers) index.get(blocker.id).blocking = true;
   }
   return index;
 }
