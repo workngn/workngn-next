@@ -6,21 +6,26 @@ const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { suites, run } = require("./mac-checks.cjs");
 
-test("all eleven Mac journeys run once with at most two simultaneous fixtures", async () => {
-  const helper = "/scratch/workngn";
+test("all thirteen Mac journeys run once with at most two simultaneous fixtures", async () => {
+  const helper = "/scratch/Workngn Next/workngn";
+  const groups = suites(helper);
+  assert.equal(groups.length, 2);
   const seen = [];
   let active = 0, peak = 0;
-  await run(suites(helper), async args => {
-    seen.push(args.join(" "));
+  await run(groups, async args => {
+    seen.push(args);
     peak = Math.max(peak, ++active);
     await new Promise(resolve => setImmediate(resolve));
     active--;
   });
   assert.equal(peak, 2);
-  const paths = ["workspace-windows", "workspace-plans", "review-inbox", "linked-reviews",
-    "file-handoff", "git-codex", "offline-jobs", "team-entry"].map(name => "tools/" + name + ".cjs");
-  for (const flag of ["", " --supervision", " --goals"]) paths.push("tools/personal-journey.cjs " + helper + flag);
-  assert.deepEqual(seen.sort(), paths.sort());
+  const commands = ["workspace-windows", "workspace-plans", "review-inbox", "linked-reviews",
+    "file-handoff", "git-codex", "offline-jobs", "team-entry"].map(name => ["tools/" + name + ".cjs"]);
+  commands.push(["tools/personal-onboarding.cjs", helper]);
+  for (const flags of [[], ["--supervision"], ["--goals"], ["--history"]]) {
+    commands.push(["tools/personal-journey.cjs", helper, ...flags]);
+  }
+  assert.deepEqual(seen.sort(), commands.sort());
 });
 
 test("either failure stops new work and waits for the other fixture to finish", async () => {
@@ -42,18 +47,26 @@ test("a failing child in either lane makes the CI command exit nonzero", t => {
   const dir = mkdtempSync(join(tmpdir(), "mac-checks-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(join(dir, "tools"));
-  const helper = join(dir, "workngn");
+  const helper = join(dir, "Workngn Next", "workngn");
   const groups = suites(helper);
-  for (const failed of [0, 1]) {
-    // Later scripts succeed so a missing failure status cannot hide behind ENOENT.
-    groups.forEach((jobs, index) => jobs.forEach(([script], step) => {
-      const code = index === failed && step === 0 ? 17 : 0;
-      writeFileSync(join(dir, script), "process.exit(" + code + ")");
-    }));
+  for (const [script] of groups.flat()) writeFileSync(join(dir, script), "");
+  const failures = [
+    groups[0][0], groups[1][0],
+    ["tools/personal-onboarding.cjs", helper],
+    ["tools/personal-journey.cjs", helper, "--history"],
+  ];
+  for (const [script, ...args] of failures) {
+    // A script can run in several modes. Fail only the exact invocation under test.
+    const file = join(dir, script);
+    writeFileSync(file, `
+      const { isDeepStrictEqual } = require("node:util");
+      if (isDeepStrictEqual(process.argv.slice(2), ${JSON.stringify(args)})) process.exit(17);
+    `);
     const result = spawnSync(process.execPath, [require.resolve("./mac-checks.cjs"), helper],
       { cwd: dir, encoding: "utf8", timeout: 10000 });
-    assert.equal(result.status, 1);
-    assert(result.stderr.includes(groups[failed][0][0] + " failed"));
+    writeFileSync(file, "");
+    assert.equal(result.status, 1, result.stderr);
+    assert(result.stderr.includes([script, ...args.slice(1)].join(" ") + " failed"));
     assert(result.stderr.includes("(17)"));
   }
 });

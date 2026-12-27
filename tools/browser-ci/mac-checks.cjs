@@ -12,8 +12,10 @@ function suites(helper) {
       ["tools/workspace-plans.cjs"],
       ["tools/review-inbox.cjs"],
       ["tools/team-entry.cjs"],
+      ["tools/personal-onboarding.cjs", helper],
       ["tools/personal-journey.cjs", helper],
       ["tools/personal-journey.cjs", helper, "--supervision"],
+      ["tools/personal-journey.cjs", helper, "--history"],
       ["tools/personal-journey.cjs", helper, "--goals"],
     ],
     [
