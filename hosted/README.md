@@ -1,6 +1,6 @@
 # Hosted ticket storage
 
-This staging module exercises the [workspace policy](../internal/hosted/access.go) against PostgreSQL. It adds no network endpoint. The local app still builds with the root Go module alone.
+This staging module exercises the [workspace policy](../internal/hosted/access.go) against PostgreSQL. The [staging HTTPS adapter](HTTP.md) runs only in an explicitly configured server. The local app still builds with the root Go module alone.
 
 ## Run locally or in CI
 
@@ -29,7 +29,7 @@ Neither login may own the schema, inherit the other role or bypass row security.
 ## Staging request flow
 
 1. A trusted server calls `Issuer.SignIn` with evidence validated by its configured verifier. The verifier must check issuer, signature, audience, expiry and replay protection. Only the issuer and subject pair identifies a user. The test verifier recognizes invented identities only. No real verifier, browser callback or deployment is included.
-2. A future HTTPS handler sets the returned host-only, secure, HTTP-only, strict SameSite cookie. It returns the separate request value to same-origin code with caching disabled. Keep this value in memory. Never log either value or put them in URLs. The database stores a digest of the pair. Sessions last at most one hour.
+2. The HTTPS handler sets the returned host-only, secure, HTTP-only, strict SameSite cookie. It returns the separate request value to same-origin code with caching disabled. Keep this value in memory. Never log either value or put them in URLs. The database stores a digest of the pair. Sessions last at most one hour.
 3. Call `Gate.Resolve` on every same-origin HTTPS POST, including reads. Configure the exact trusted host and require the separate value in `X-Workngn-CSRF`. The resulting reference grants nothing on its own. Store methods bind it to one transaction, resolve current server records and hold row locks across the operation. The database enforces membership and ticket scope as well as the Go checks.
 4. `CreateWorkspace` creates a new workspace and its initial owner together. Only the display name comes from the client. Equal names produce separate tenants. Ticket keys always include the workspace. Concurrent edits serialize and the last committed text wins. Reconcile uncertain commits before retrying.
 5. On sign-out, call `Store.SignOut` to invalidate the server session before clearing both browser values. If a reload loses the in-memory request value, return to verified sign-in and replace the cookie and request value together. A cookie alone cannot resume access. The abandoned pair expires at its original deadline. There is no recovery from local storage or an unverified client claim.
