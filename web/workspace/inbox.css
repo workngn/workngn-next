@@ -25,3 +25,22 @@
   .inbox li { flex-wrap: wrap; gap: 0 }
   .inbox-thread { margin: -10px 0 6px 46px; flex-basis: 100%; padding-left: 0 }
 }
+
+.inbox-sections, .catchup { max-width: 980px; margin: auto; padding: 18px var(--pad) 0 }
+.inbox-sections { display: flex; gap: 18px; flex-wrap: wrap; border-bottom: 1px solid var(--border) }
+.inbox-sections a { padding: 10px 0 13px; font-weight: 560; color: var(--muted); border-bottom: 3px solid transparent }
+.inbox-sections a[aria-current] { color: #19634e; border-color: currentColor }
+.inbox-sections span { margin-left: 4px; font-variant-numeric: tabular-nums }
+.catchup { padding-bottom: 52px; overflow-wrap: anywhere }
+.catchup h2 { margin: 4px 0; font-size: 19px }
+.catchup p { font-size: 14px; color: var(--muted); line-height: 1.5 }
+.channel-summary { display: grid; grid-template-columns: 1fr auto; gap: 5px 12px; padding: 16px 0; border-bottom: 1px solid var(--border) }
+.channel-summary h3 { font-size: 16px; line-height: 1.45 }
+.channel-summary > a { grid-column: 1 / -1; display: grid; grid-template-columns: 120px 1fr; align-items: baseline; gap: 3px 10px; padding-block: 9px }
+.channel-summary > a span { color: #19634e; font-size: 13px; font-weight: 580 }
+.channel-summary a:hover, .channel-summary a:focus-visible { text-decoration: underline; text-underline-offset: 3px }
+.channel-summary button { grid-column: 1 / -1; justify-self: start; font-size: 13px }
+@media (max-width: 580px) {
+  .channel-summary, .channel-summary > a { grid-template-columns: 1fr }
+  .channel-summary button { min-height: 44px }
+}

@@ -16,14 +16,18 @@ export function newMessages(state) {
   return channels;
 }
 
-export function readBar(state, channel, target) {
+export function messageRoute(message, via) {
+  const route = message.parentID ? "#thread/" + message.parentID : "#channel/" + message.channelID;
+  return route + "/" + message.id + "/" + via;
+}
+
+export function readBar(state, channel, target, catchup = false) {
   const messages = newMessages(state).get(channel.id);
   if (!messages) return "";
   const index = messages.indexOf(target);
   const replies = messages.filter(m => m.parentID);
   const jump = (message, label) => {
-    const route = message.parentID ? "#thread/" + message.parentID : "#channel/" + channel.id;
-    return html`<a href="${route}/${message.id}/new">${label}</a>`;
+    return html`<a href="${messageRoute(message, catchup ? "catchup" : "new")}">${label}</a>`;
   };
   const next = messages[index + 1];
   const reply = messages.slice(index + 1).find(m => m.parentID);
@@ -47,9 +51,16 @@ export function setupReadPosition({ view, request, render, error }) {
       await request("/api/workspace/channels/" + markChannel + "/read", { through });
       const history = view.querySelector(".history");
       const keep = button.isConnected;
+      const row = button.closest("[data-catchup]");
+      const adjacent = row?.nextElementSibling || row?.previousElementSibling;
+      const next = adjacent?.dataset.catchup;
       const top = history?.scrollTop;
       render(true);
-      if (keep && history?.isConnected) {
+      if (keep && row) {
+        const target = id => view.querySelector('[data-catchup="' + id + '"] a');
+        (target(markChannel) || target(next) || view.querySelector(".channel-summary a, .inbox-sections [aria-current]"))?.focus();
+        document.querySelector("#notice").textContent = "Channel read position saved.";
+      } else if (keep && history?.isConnected) {
         history.scrollTop = top;
         history.focus({ preventScroll: true });
         document.querySelector("#notice").textContent = "Channel read position saved.";
