@@ -10,10 +10,17 @@ import (
 )
 
 func TestTeamBrowserWalkthrough(t *testing.T) {
+	t.Run("Channels", func(t *testing.T) { teamBrowserWalkthrough(t, "testdata/team-windows.cjs", true) })
+	t.Run("Direct", func(t *testing.T) { teamBrowserWalkthrough(t, "testdata/team-direct.cjs", false) })
+}
+
+func teamBrowserWalkthrough(t *testing.T, script string, twoSeats bool) {
 	dir, _, config, runtime := stagingDB(t)
 	// Synthetic plan for this disposable walkthrough only.
-	executeSQL(t, config, `ALTER TABLE hosted.workspaces
+	if twoSeats {
+		executeSQL(t, config, `ALTER TABLE hosted.workspaces
  ALTER COLUMN plan_name SET DEFAULT 'Example', ALTER COLUMN seat_limit SET DEFAULT 2`)
+	}
 	s := httptest.NewUnstartedServer(nil)
 	host := s.Listener.Addr().String()
 	mux := http.NewServeMux()
@@ -26,7 +33,7 @@ func TestTeamBrowserWalkthrough(t *testing.T) {
 	s.Config.Handler = mux
 	s.StartTLS()
 	t.Cleanup(s.Close)
-	cmd := exec.CommandContext(t.Context(), "node", "testdata/team-windows.cjs", s.URL+"/team/")
+	cmd := exec.CommandContext(t.Context(), "node", script, s.URL+"/team/")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("team walkthrough: %v\n%s", err, out)
 	}
