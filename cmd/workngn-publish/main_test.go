@@ -73,3 +73,11 @@ func TestConfirmAllChangedFiles(t *testing.T) {
 		t.Fatal("unsafe terminal content in second file")
 	}
 }
+
+func TestWhileOpenMode(t *testing.T) {
+	for _, action := range []string{"draft", "status", "refresh"} {
+		if err := run(t.Context(), []string{action, "-while-open"}); err == nil || !strings.Contains(err.Error(), "only with preview") {
+			t.Fatal("accepted unsupported action", action, err)
+		}
+	}
+}
