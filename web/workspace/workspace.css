@@ -204,6 +204,10 @@ body > dialog .check-option input { width: 18px; height: 18px; flex: none; accen
 body > dialog .check-form p.cost { color: #713712; background: #fff0e6; padding: 12px; margin: 0; border-radius: 9px }
 .check-form .check-text { font-size: 14px }
 .check-form section { min-width: 0 }
+.handoff details { margin-top: 8px }
+.handoff-form textarea[readonly] { background: #f6f7f9; font: 14px/1.5 ui-monospace, monospace }
+.handoff-form .check-actions small { flex: 1; min-width: 110px }
+.handoff-form .check-text { max-height: 45dvh; overflow: auto }
 
 .triage { display: grid; grid-template-columns: minmax(0, 1.6fr) repeat(3, minmax(0, 1fr)); gap: 12px }
 .triage label { min-width: 0; display: grid; gap: 5px; font-size: 13px; font-weight: 550; color: #515663 }

@@ -192,6 +192,7 @@ func (a *app) handler(authority string) http.Handler {
 	}
 	if a.repo == "" {
 		mux.HandleFunc("POST /api/workspace/items/{id}/codex", a.personalTask)
+		mux.HandleFunc("POST /api/workspace/items/{id}/handoff", a.personalHandoff)
 	} else {
 		mux.HandleFunc("GET /api/state", a.state)
 		mux.HandleFunc("POST /api/tickets", a.create)

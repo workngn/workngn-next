@@ -26,7 +26,8 @@ struct OriginTests {
         precondition(OwnerRequest(read) != nil)
         var change = ["workspaceID": "sample", "body": "{}"]
         for path in ["/api/codex/check", "/api/workspace/messages", "/api/workspace/agents/A-23",
-                     "/api/workspace/items/WNG-1/codex", "/api/workspace/items/WNG-2/checklist"] {
+                     "/api/workspace/items/WNG-1/codex", "/api/workspace/items/WNG-2/checklist",
+                     "/api/workspace/items/WNG-3/handoff"] {
             change["path"] = path
             precondition(OwnerRequest(change) != nil)
         }
