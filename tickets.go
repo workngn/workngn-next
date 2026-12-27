@@ -1,0 +1,174 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"mime"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/workngn/workngn-next/internal/runner"
+)
+
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(value)
+}
+
+// An HTML form cannot submit application/json. We also check the origin on all
+// requests and never grant cross-origin preflights.
+func decode(w http.ResponseWriter, r *http.Request, target any) bool {
+	kind, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || kind != "application/json" || len(r.Header.Values("Content-Type")) != 1 {
+		problem(w, http.StatusUnsupportedMediaType, "Send JSON with Content-Type application/json.")
+		return false
+	}
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 256<<10))
+	if err != nil {
+		problem(w, http.StatusRequestEntityTooLarge, "The request could not be read or was too large.")
+		return false
+	}
+	raw = bytes.TrimSpace(raw)
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if len(raw) == 0 || raw[0] != '{' || !utf8.Valid(raw) || d.Decode(target) != nil || d.Decode(new(any)) != io.EOF {
+		problem(w, http.StatusBadRequest, "Send one JSON object with the expected fields.")
+		return false
+	}
+	return true
+}
+
+func (a *app) create(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Title       string `json:"title"`
+		Description string `json:"description"`
+		Provider    string `json:"provider"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	in.Title = strings.TrimSpace(in.Title)
+	if in.Title == "" || utf8.RuneCountInString(in.Title) > 300 || strings.IndexFunc(in.Title, unicode.IsControl) >= 0 || strings.ContainsAny(in.Title, "\u2028\u2029") {
+		problem(w, http.StatusBadRequest, "Enter a single-line title of up to 300 characters.")
+		return
+	}
+	if len(in.Description) > 32<<10 || strings.ContainsRune(in.Description, 0) {
+		problem(w, http.StatusBadRequest, "Enter plain text up to 32 KiB for the description.")
+		return
+	}
+	if in.Provider != "demo" {
+		problem(w, http.StatusBadRequest, "Only the local demo can run tickets in this build.")
+		return
+	}
+	a.mu.Lock()
+	item := ticket{ID: ticketID(len(a.tickets)), Title: in.Title, Description: in.Description, Status: "backlog", Provider: in.Provider}
+	err := a.save(append(a.tickets, item))
+	a.mu.Unlock()
+	if err != nil {
+		problem(w, http.StatusInternalServerError, "Could not save the ticket. Check the data folder and refresh before retrying.")
+		return
+	}
+	w.Header().Set("X-Ticket-ID", item.ID)
+	a.state(w, r)
+}
+
+// Mutations of Git history run one at a time. GET and ticket creation stay
+// available while a worker prepares its result.
+func (a *app) action(w http.ResponseWriter, r *http.Request, target any, allowed ...string) (int, ticket, bool) {
+	if !decode(w, r, target) {
+		return 0, ticket{}, false
+	}
+	if !a.worker.TryLock() {
+		problem(w, http.StatusConflict, "Another Git operation is in progress. Try again when it finishes.")
+		return 0, ticket{}, false
+	}
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	i := slices.IndexFunc(a.tickets, func(t ticket) bool { return t.ID == r.PathValue("id") })
+	if i < 0 {
+		a.worker.Unlock()
+		problem(w, http.StatusNotFound, "Ticket not found.")
+		return 0, ticket{}, false
+	}
+	item := a.tickets[i]
+	if !slices.Contains(allowed, item.Status) {
+		a.worker.Unlock()
+		problem(w, http.StatusConflict, "The ticket has changed. Refresh to see its current status.")
+		return 0, ticket{}, false
+	}
+	return i, item, true
+}
+
+func (a *app) replace(w http.ResponseWriter, i int, t ticket) bool {
+	a.mu.Lock()
+	next := slices.Clone(a.tickets)
+	next[i] = t
+	err := a.save(next)
+	a.mu.Unlock()
+	if err != nil {
+		problem(w, http.StatusInternalServerError, "Cannot save the ticket. Check the data folder and local Git branches before restarting Workngn.")
+		return false
+	}
+	return true
+}
+
+func (a *app) run(w http.ResponseWriter, r *http.Request) {
+	i, t, ok := a.action(w, r, &struct{}{}, "backlog", "failed")
+	if !ok {
+		return
+	}
+	defer a.worker.Unlock()
+	t.Status, t.Log = "running", "Preparing a local change."
+	if !a.replace(w, i, t) {
+		return
+	}
+	// Reloading the page must not cancel an already recorded local run.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), time.Minute)
+	defer cancel()
+	result, err := runner.Run(ctx, a.repo, t.ID, t.Title, t.Description, t.Provider)
+	if err != nil {
+		t.Status, t.Log = "failed", err.Error()
+		if errors.Is(err, context.DeadlineExceeded) {
+			t.Log = "The local run timed out. Check the Git branches before retrying."
+		}
+	} else {
+		t.Status, t.Log = "review", result.Log
+		t.Base, t.Commit, t.Patch = result.Base, result.Commit, result.Patch
+	}
+	if a.replace(w, i, t) {
+		a.state(w, r)
+	}
+}
+
+func (a *app) accept(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Commit string `json:"commit"`
+	}
+	i, t, ok := a.action(w, r, &in, "review")
+	if !ok {
+		return
+	}
+	defer a.worker.Unlock()
+	if in.Commit == "" || in.Commit != t.Commit {
+		problem(w, http.StatusConflict, "The commit changed. Refresh and review the current diff before accepting.")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
+	defer cancel()
+	if err := runner.Verify(ctx, a.repo, t.ID, t.Base, t.Commit, t.Patch); err != nil {
+		problem(w, http.StatusConflict, err.Error())
+		return
+	}
+	t.Status = "accepted"
+	if a.replace(w, i, t) {
+		a.state(w, r)
+	}
+}

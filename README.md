@@ -4,11 +4,29 @@ Workngn Next is an open-source workspace for taking a coding task from a local G
 
 **Early development.** There is no release yet. Use a disposable checkout for development. Keep your existing project data and credentials separate.
 
+## Try a local review
+
+Use macOS or Linux with Go 1.27 and Git. Start from a fresh copy.
+
+```sh
+git clone https://github.com/workngn/workngn-next.git
+cd workngn-next
+go run . -repo "$PWD"
+```
+
+Open [the local workspace](http://127.0.0.1:8787/). Choose **Use example**, create the ticket and run the local brief writer. Review the diff and accept the commit. Inspect the resulting branches with `git branch --list 'workngn/*'`.
+
+The demo adds a Markdown task brief to a new local branch based on the current commit. The brief includes your ticket text, so use sample data. Your active branch, staged changes and uncommitted files stay in place. Accepting records your decision without merging or pushing. Codex and Claude Code indicators report installation only. The demo does not call either provider.
+
+Stop with Ctrl+C. Restart with the same checkout to reopen its ticket history. Workngn saves it outside the checkout in the user configuration directory under `workngn-next`. To choose another location, pass `-data` with a private folder outside the checkout.
+
+Use a trusted computer and a regular, non-bare checkout with at least one commit. The server listens on IPv4 loopback and has no user login. Processes on your computer can access it.
+
 ## First milestone
 
 We want to build Workngn with Workngn. The test is simple. Can someone start with a clean checkout of this repository and use the app to get a useful change through review?
 
-1. [Create a ticket and review a local Git change](https://github.com/workngn/workngn-next/issues/1). A deterministic example will exercise the workflow without a provider account.
+1. [Create a ticket and review a local Git change](https://github.com/workngn/workngn-next/issues/1). A deterministic example exercises the workflow without a provider account.
 2. [Run a real coding agent](https://github.com/workngn/workngn-next/issues/2). Show the chosen provider, scope and possible charges before starting.
 3. [Publish the accepted commit as a draft](https://github.com/workngn/workngn-next/issues/3). Put the checks and merge result back on the ticket.
 4. [Prove that work survives interruption and revision](https://github.com/workngn/workngn-next/issues/4).
