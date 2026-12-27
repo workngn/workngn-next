@@ -14,6 +14,18 @@ import (
 )
 
 const cookieName = "__Host-workngn"
+const recoveryName = "__Host-workngn-recovery"
+
+func sessionCookie(name, value string, age int) *http.Cookie {
+	return &http.Cookie{Name: name, Value: value, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: age}
+}
+
+// Neither cookie is the request proof. A separate random recovery value
+// lets the server reproduce that proof without retaining it in storage.
+func requestProof(recovery string) string {
+	sum := sha256.Sum256([]byte("workngn/request/v1\x00" + recovery))
+	return base64.RawURLEncoding.EncodeToString(sum[:])
+}
 
 // Subject must come from a trusted verifier after it validates the issuer,
 // audience, signature, expiry and replay protections for the sign-in exchange.
@@ -44,19 +56,27 @@ func nonce() string {
 // SignIn returns a host-bound cookie and a separate value the client must
 // keep in memory and supply with every request. Never put either in a URL.
 func (i Issuer) SignIn(ctx context.Context, proof string) (*http.Cookie, string, error) {
+	csrf := nonce()
+	cookie, err := i.issue(ctx, proof, csrf)
+	if err != nil {
+		return nil, "", err
+	}
+	return cookie, csrf, nil
+}
+
+func (i Issuer) issue(ctx context.Context, proof, csrf string) (*http.Cookie, error) {
 	if i.DB == nil || i.Verify == nil {
-		return nil, "", hosted.ErrUnavailable
+		return nil, hosted.ErrUnavailable
 	}
 	subject, err := i.Verify(ctx, proof)
 	if err != nil || strings.TrimSpace(subject.Issuer) == "" || strings.TrimSpace(subject.ID) == "" {
-		return nil, "", hosted.ErrDenied
+		return nil, hosted.ErrDenied
 	}
-	cookie := &http.Cookie{Name: cookieName, Value: nonce(), Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: 3600}
-	csrf := nonce()
+	cookie := sessionCookie(cookieName, nonce(), 3600)
 	if _, err := i.DB.Exec(ctx, "SELECT hosted.issue($1,$2,$3)", subject.Issuer, subject.ID, reference(cookie.Value, csrf).ref); err != nil {
-		return nil, "", hosted.ErrUnavailable
+		return nil, hosted.ErrUnavailable
 	}
-	return cookie, csrf, nil
+	return cookie, nil
 }
 
 // Gate requires an explicitly configured HTTPS host and same-origin POSTs,

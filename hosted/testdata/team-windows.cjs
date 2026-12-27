@@ -328,6 +328,8 @@ async function walkthrough(owner, member) {
   await expect(member.locator(".triage")).toHaveCount(0);
   await expect(member.locator("#choices")).toContainText("No active memberships");
   await expect(member.locator("body")).not.toContainText("Design studio");
+  await member.reload();
+  await expect(member.locator("#choices")).toContainText("No active memberships");
   await click(owner, "# planning");
   await expect(owner.locator(".reply strong")).toHaveText("Former member");
   await click(owner, "People");
@@ -417,6 +419,9 @@ async function walkthrough(owner, member) {
     browsers.push(await chromium.launch());
     browsers.push(await webkit.launch());
     await walkthrough(await open(browsers[0],"first",1320),await open(browsers[1],"second",390));
+    const resume = require("./team-resume.cjs");
+    await resume(browsers[0], url, 1320);
+    await resume(browsers[1], url, 390);
   } finally {
     await Promise.all(browsers.map(b => b.close()));
   }

@@ -87,11 +87,33 @@ func (a API) dispatch(w http.ResponseWriter, r *http.Request) (any, error) {
 		if !fields(in, "proof") || in["proof"] == "" {
 			return nil, errMalformed
 		}
-		cookie, csrf, err := a.Issuer.SignIn(ctx, in["proof"])
+		recovery := nonce()
+		csrf := requestProof(recovery)
+		cookie, err := a.Issuer.issue(ctx, in["proof"], csrf)
 		if err != nil {
 			return nil, err
 		}
 		http.SetCookie(w, cookie)
+		http.SetCookie(w, sessionCookie(recoveryName, recovery, cookie.MaxAge))
+		return map[string]string{"csrf": csrf}, nil
+	}
+
+	// Only this read-only bootstrap can recover the in-memory proof.
+	// The same HTTPS, exact-origin and JSON checks above always apply.
+	if r.URL.Path == "/api/session/resume" {
+		if !fields(in) {
+			return nil, errMalformed
+		}
+		marker := r.Header.Values("X-Workngn-Resume")
+		cookies, recovery := r.CookiesNamed(cookieName), r.CookiesNamed(recoveryName)
+		if len(marker) != 1 || marker[0] != "1" || len(r.Header.Values("X-Workngn-CSRF")) != 0 ||
+			len(cookies) != 1 || len(cookies[0].Value) != 43 || len(recovery) != 1 || len(recovery[0].Value) != 43 {
+			return nil, hosted.ErrDenied
+		}
+		csrf := requestProof(recovery[0].Value)
+		if err := a.Store.withSession(ctx, reference(cookies[0].Value, csrf), nil); err != nil {
+			return nil, err
+		}
 		return map[string]string{"csrf": csrf}, nil
 	}
 
@@ -106,7 +128,8 @@ func (a API) dispatch(w http.ResponseWriter, r *http.Request) (any, error) {
 		if err := a.Store.SignOut(ctx, session); err != nil {
 			return nil, err
 		}
-		http.SetCookie(w, &http.Cookie{Name: cookieName, Path: "/", MaxAge: -1, Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+		http.SetCookie(w, sessionCookie(cookieName, "", -1))
+		http.SetCookie(w, sessionCookie(recoveryName, "", -1))
 		return nil, nil
 	}
 	return a.execute(ctx, session, r.URL.Path, in)
