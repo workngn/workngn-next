@@ -92,13 +92,18 @@ psql -X -h "$socket" -U migrator -d staging -v ON_ERROR_STOP=1 -f service/guard.
 
 For an existing schema 15 or 16 service, stop it and disable approval before
 the upgrade. Take a verified backup. As migration owner, apply only the
-missing migrations through `017_ownership.sql` in order and install the
-`ready_v17` function and its REVOKE and GRANT statements from the guard
-in the same transaction. Keep the existing guard schema and approval table.
+missing migrations through `017_ownership.sql` in order. In that transaction
+add `simulate boolean NOT NULL DEFAULT false` to the existing approval
+table and install both guard functions with their REVOKE and GRANT
+statements. Keep the existing guard schema and approval table.
 The previous guard function refuses schema 17 and this build requires
 the new function. Verify all four account and transfer triggers are enabled and repeat the role,
 cluster and recovery checks before approving startup. Never roll back
 to an earlier snapshot without reconciling subsequent account closures.
+
+The [optional simulation](SIMULATION.md) uses a separate, isolated
+exercise with explicit operator approval. Leave `simulate` false for
+ordinary staging. Never install the module on a shared service.
 
 ## Configure the service
 
@@ -183,7 +188,9 @@ restart preserves valid hosted sessions. After maintenance on the same
 verified cluster, review the existing binding before re-enabling it.
 
 Use the [independent recovery procedure](../README.md) on a new cluster.
-Restrict logical dumps to the `hosted` schema. **Exclude**
+Restrict ordinary logical dumps to the `hosted` schema. If the optional
+simulation is active, include `sandbox` in the same dump and follow its
+[additional recovery checks](SIMULATION.md#stop-and-recover). **Exclude**
 `hosted.sessions`, `hosted.memberships`, `hosted.invitations`, `hosted.ownership_offers` and
 `hosted.invite_requests` table data. Never restore the service guard or
 approval. Keep the service stopped throughout recovery.

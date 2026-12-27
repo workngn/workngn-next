@@ -36,7 +36,7 @@ Success returns HTTP 200. A dash in the response column means an empty object.
 | `/api/session/resume` | Empty object | `csrf` |
 | `/api/sign-out` | Empty object | — |
 | `/api/account/export` | `workspaceID`, `afterChannelID`, `afterMessageID`, `limit` | `name`, `messages` |
-| `/api/workspaces/usage` | `workspaceID` | `plan`, `seatLimit`, `activeSeats`, `channels`, `messages`, `replies`, `tickets` |
+| `/api/workspaces/usage` | `workspaceID` | `plan`, `seatLimit`, `activeSeats`, `channels`, `messages`, `replies`, `tickets`, optional `simulation` |
 | `/api/workspaces/list` | Empty object | `workspaces` |
 | `/api/workspaces/create` | `name` | `workspaceID` |
 | `/api/invite-requests/create` | `workspaceID` | `code`, `confirmation`, `expiresAt` |
@@ -71,6 +71,8 @@ Success returns HTTP 200. A dash in the response column means an empty object.
 The workspace list contains only active memberships for the signed-in person. Each entry has `id`, `name` and the current `role` (`owner`, `member` or `viewer`). Entries sort by UTF-8 name and then ID. An empty array means no active memberships. Pending invitations stay separate. Use the ID for selection because names can repeat. Render names as untrusted text. Refresh after joining or changing access and clear stale selections on loss of access. The directory does not grant access to any operation.
 
 Only current owners can read workspace usage. Counts are numbers. Messages exclude replies. A workspace without an explicitly configured staging plan returns an empty plan string and a null seat limit. A full workspace denies invitation acceptance with HTTP 403 and leaves the pending invitation available for a later retry. No plan details are sent to invitees.
+
+An [opted-in staging exercise](service/SIMULATION.md) returns `simulation` only after a synthetic event for the requested workspace. Its `status` is `paid`, `failed`, `refunded` or `cancelled`. The `invoices` array contains up to five synthetic records ordered by latest update. Each has an invented `id`, `plan` and `status`. Cancellation does not rewrite past invoices. No event keys, amounts, external identifiers or model usage are included. No API accepts simulation events.
 
 Invitation roles are `member` and `viewer`. The recipient fields identify the intended invitee or member. An invitation ID alone grants no access. Only the intended identity can preview or accept it while it remains active. Show the returned name and role before confirmation. Accept with the same workspace and invitation IDs. Acceptance rechecks the grant. An unsuccessful preview or a changed selection must clear the prior confirmation. Ticket IDs are scoped to their workspace. Bodies accept 1 to 32,768 UTF-8 bytes.
 

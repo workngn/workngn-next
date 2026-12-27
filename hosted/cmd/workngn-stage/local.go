@@ -321,6 +321,7 @@ func (c *cluster) inspect(ctx context.Context) (string, error) {
 func validateSchema(ctx context.Context, tx pgx.Tx) error {
 	var ok bool
 	err := tx.QueryRow(ctx, `SELECT (SELECT array_agg(version ORDER BY version) FROM hosted.schema_version)=ARRAY(SELECT generate_series(1,17))
+ AND to_regnamespace('sandbox') IS NULL AND to_regprocedure('hosted.baseline_usage(text)') IS NULL
  AND NOT EXISTS (SELECT FROM hosted.users u WHERE u.closed_at IS NOT NULL AND (
      EXISTS (SELECT FROM hosted.memberships m WHERE m.user_id=u.id AND m.active)
      OR EXISTS (SELECT FROM hosted.sessions s WHERE s.user_id=u.id AND s.active)))

@@ -10,7 +10,7 @@ import (
 	"github.com/workngn/workngn-next/internal/hosted"
 )
 
-//go:embed testdata/subscriptions.sql
+//go:embed service/subscriptions.sql
 var subscriptionFixture string
 
 const deliverEvent = "SELECT sandbox.deliver($1,$2,$3,$4,$5,$6)"
@@ -212,7 +212,7 @@ func TestSubscriptionRecovery(t *testing.T) {
 	checkOutcome(t, reconcileFixture(t.Context(), db, first.space, []recoveryGrant{{Subject{"test.provider", "first"}, hosted.Owner, ""}}), nil)
 	issuer := Issuer{DB: pool(t, dir, "staging", "auth"), Verify: fixtureVerify}
 	u, err := (Store{DB: runtime}).Usage(t.Context(), signedIn(t, issuer, "first"), first.space)
-	if err != nil || u.SeatLimit == nil || *u.SeatLimit != 1 || u.Plan != "Test cancelled" {
+	if err != nil || u.SeatLimit == nil || *u.SeatLimit != 1 || u.Plan != "Test cancelled" || u.Simulation == nil || u.Simulation.Status != "cancelled" || len(u.Simulation.Invoices) != 1 || u.Simulation.Invoices[0].Status != "paid" {
 		t.Fatal("lost cancellation after restore", err)
 	}
 }

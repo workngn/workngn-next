@@ -68,6 +68,8 @@ As an owner, open **People → View usage**. Use **Refresh usage** to get a new 
 
 The [staging plan](README.md#workspace-usage-and-seats) is optional. Without a configured plan, the summary shows the active count alone. If the workspace is full, a pending invitation can be reviewed and accepted again when a seat opens, provided it has not expired or been revoked. No price, checkout or provider charges are included.
 
+A workspace in an [operator-enabled exercise](service/SIMULATION.md) may show **Simulation** and **Test invoices**. The status applies to the simulated subscription. A cancellation can leave a previous invoice marked paid or failed. No payment is collected. Use **Hide usage** to clear this snapshot, including during refresh.
+
 ## Find a ticket, message or reply
 
 Open **Search workspace** from a channel, direct conversation, ticket board, list or ticket reader. The keyboard shortcut is ⌘K on Mac or Ctrl+K. Check the workspace name, type a word or phrase and press Enter. Matching ignores case and treats punctuation literally. Search covers shared ticket IDs and text, public channel posts and replies. It excludes direct messages and unsent drafts.
