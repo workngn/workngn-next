@@ -18,7 +18,7 @@ Choose a local output folder outside iCloud Drive and other synchronized locatio
 codesign --verify --deep --strict "$out/Workngn Next.app"
 ```
 
-The script builds for this Mac's architecture and refuses to overwrite an existing app. It signs the workspace helper, publisher and bundle ad hoc for local development. This preview has no Developer ID signature, notarization or automatic updates. Keep it local. A build failure may leave an incomplete bundle. Choose a fresh output directory for the next build.
+The script builds for this Mac's architecture and refuses to overwrite an existing app. It signs the workspace helper, team bridge, publisher and bundle ad hoc for local development. This preview has no Developer ID signature, notarization or automatic updates. Keep it local. A build failure may leave an incomplete bundle. Choose a fresh output directory for the next build.
 
 ## Use the app
 
@@ -43,6 +43,16 @@ Create a ticket and click **Run demo**. The built-in writer commits the ticket t
 Only one checkout opens at a time. Close its window before choosing another folder or changing the job limit. Reopening the same checkout restores its tickets from a separate folder under `~/Library/Application Support/workngn-next/` keyed by the checkout path. Keep the repository and its branches. The personal backup excludes Git work.
 
 If opening fails, close the Git window and try the checkout root again. For a busy checkout, close the other Workngn session using it first. If Git is unavailable, install Apple’s Command Line Tools and reopen the checkout. The personal workspace works without Git.
+
+### Copy a personal ticket to a checkout project
+
+1. Open a trusted checkout. In **Git Review**, choose **Project workspace** and create a project if needed. Keep both windows open.
+2. In the original personal window, save the ticket and select **Copy to checkout…**. Choose a destination project, then **Review Copy**. Check the resolved checkout path, project, title and full description. Anyone with access to that project can read the copy. Leave out secrets and remove any private text quoted from a conversation.
+3. Choose **Copy Ticket** to create an unassigned, normal-priority backlog ticket. The confirmation shows its new ID. Open **Project workspace** in Git Review and select that project. If the list has filters, clear them. Creating a Git review is a later, separate choice.
+
+Only the saved title and description transfer. No source link, messages, profile, assignment, results or drafts transfer. No branch, commit, agent request or publication starts. Editing one ticket later leaves the other unchanged. Copies have their own local numbers, which can match a number in another workspace. Replies cannot be sent back to the personal conversation.
+
+Cancel either sheet to leave both tickets untouched. If the ticket or checkout changed, refresh before reviewing again. On an uncertain result, check the destination first. An identical title and description in that project block a duplicate even after restart. Changing either text allows a separate copy. This action is available only from the Mac personal window, outside restored copies, team windows and ordinary browsers.
 
 ### Link a project ticket to Git
 
@@ -169,3 +179,27 @@ Run `node tools/linked-reviews.cjs` with `@playwright/test`, Chromium and WebKit
 To exercise the handoff page separately, run `node tools/file-handoff.cjs` from the source root with `@playwright/test`, Chromium and WebKit installed. It uses disposable Git and a local helper, with simulated native selection and confirmations.
 
 Run `node tools/git-codex.cjs` with the same browser prerequisites to check stale approval rejection, disclosure, targeted cancellation, linked revisions and sharing against a disposable Git checkout and the simulated CLI. It simulates the native bridge. No live sign-in or model request is required.
+
+## Try a local team on this Mac
+
+This exercise requires a separate operator and invented data only. The operator can approve either test account and read the database, including direct messages. No personal projects, drafts, provider credentials or sign-in cookies transfer to the team.
+
+1. In the personal window choose **Local team** or **File → Local Team Workspace…**. The guide includes commands for a temporary [staging server](../../hosted/STAGING.md) with Go 1.27 and PostgreSQL 19. Use [local team storage](../../hosted/LOCAL.md) instead if test work should survive restarts. Keep the operator’s Terminal open.
+2. Choose **Open team window…** and enter this run’s full HTTPS address and the 64 lowercase hexadecimal characters after **Certificate SHA-256** from that Terminal. Confirm **Connect locally**. Each window checks the certificate, hostname and time over TLS 1.3 on `127.0.0.1`. No DNS, proxies, certificate installations or browser exceptions are needed. If verification fails, close the window and check the current values.
+3. Choose **Sign in** and compare the entire reference with Terminal before approving the intended alias. Deny unfamiliar requests. Return to the personal window and repeat for a second test account. The app bundles the team interface and uses an independent, memory-only session per window. Use the separate browser exercise for export downloads.
+4. Membership changes take effect on the next request. If access expires, sign in again and have the operator verify the new reference. Choose **Sign out** while connected to revoke the server session. Closing a window drops its cookies and unsent drafts but does not revoke the session on the server. Type `quit` in Terminal to stop the operator’s server. The temporary server removes its database on exit.
+
+### Headless team checks
+
+From the repository root with the project's Playwright browsers and trusted PostgreSQL 19 tools available, run the following. The browser check uses a test stand-in for the WebKit message handler and exercises the real helper and stage. It checks local resources, approval, denial, cancellation, session resume, revocation and sign-out. Native dialogs still need a separate interactive check.
+
+```sh
+go test -race ./cmd/workngn-team-bridge
+desktop/macos/test.sh --headless
+node tools/team-entry.cjs
+out=$(mktemp -d)
+go build -o "$out/workngn-team-bridge" ./cmd/workngn-team-bridge
+"$out/workngn-team-bridge" -bundle > "$out/Team.html"
+(cd hosted && go build -o "$out/workngn-stage" ./cmd/workngn-stage)
+node tools/team-window.cjs "$out/workngn-stage" "$(pg_config --bindir)" "$out/workngn-team-bridge" "$out/Team.html"
+```

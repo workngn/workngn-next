@@ -74,6 +74,15 @@ jobs:
           node tools/linked-reviews.cjs
           node tools/file-handoff.cjs
           node tools/git-codex.cjs
+          node tools/offline-jobs.cjs
+      - name: Verify the Mac team bridge with a disposable local team
+        if: runner.os == 'macOS'
+        run: |
+          node tools/team-entry.cjs
+          (cd hosted && go build -o "$RUNNER_TEMP/workngn-stage" ./cmd/workngn-stage)
+          go build -o "$RUNNER_TEMP/workngn-team-bridge" ./cmd/workngn-team-bridge
+          "$RUNNER_TEMP/workngn-team-bridge" -bundle > "$RUNNER_TEMP/Team.html"
+          node tools/team-window.cjs "$RUNNER_TEMP/workngn-stage" "$(dirname "$(command -v pg_ctl)")" "$RUNNER_TEMP/workngn-team-bridge" "$RUNNER_TEMP/Team.html"
       - name: Exercise the team workspace with two identities over HTTPS
         if: runner.os == 'macOS'
         working-directory: hosted
@@ -89,6 +98,10 @@ jobs:
           go test -race -tags teamsmoke -count=1 -v -run '^TestLocal(StageBrowser|StorageGates)$' ./cmd/workngn-stage | tee "$RUNNER_TEMP/restart.log"
           grep -q '^--- PASS: TestLocalStageBrowser ' "$RUNNER_TEMP/restart.log"
           grep -q '^--- PASS: TestLocalStorageGates ' "$RUNNER_TEMP/restart.log"
+          go test -race -tags teamsmoke -count=1 -v -run '^TestOIDCBrowser$' . | tee "$RUNNER_TEMP/oidc.log"
+          grep -q '^--- PASS: TestOIDCBrowser ' "$RUNNER_TEMP/oidc.log"
+          go test -race -tags teamsmoke -count=1 -v -run '^TestOIDCServiceBrowser$' . | tee "$RUNNER_TEMP/service.log"
+          grep -q '^--- PASS: TestOIDCServiceBrowser ' "$RUNNER_TEMP/service.log"
 
   hosted:
     name: Hosted ticket storage

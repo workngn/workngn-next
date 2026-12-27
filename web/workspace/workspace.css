@@ -266,3 +266,23 @@ body > dialog .check-form p.cost { color: #713712; background: #fff0e6; padding:
   .hit-info time { width: 100%; margin: 0 }
   .message-hit { padding-inline: 0 }
 }
+
+#team-entry { margin: 10px 13px; padding: 11px; gap: 10px; justify-content: flex-start; text-align: left; color: #f1f2f4; border: 0; background: #303139 }
+#team-entry:hover { background: #40414b }
+#team-entry span, .team-heading span { font-size: 11px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase }
+#team-entry span { margin-left: auto; color: #ffb196 }
+body > dialog:has(.team-intro) { width: min(540px, 94vw) }
+.team-intro { padding: clamp(17px, 4vw, 26px); overflow-wrap: anywhere }
+.team-heading, .team-footer { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap }
+.team-heading span { color: #a53d17 }
+.team-intro h2:focus { outline: none }
+body > dialog .team-intro p { margin: 6px 0 0; line-height: 1.45; color: #585d67 }
+.team-intro aside { margin: 16px 0; padding: 12px 14px; color: #743915; background: #fff1e9; border-radius: 10px; font-size: 14px }
+.team-intro ol { padding-left: 24px; margin-bottom: 15px }
+.team-intro li { padding-left: 4px; margin: 14px 0 }
+.team-intro li::marker { color: #a53d17; font-weight: 650 }
+.team-intro summary { font-size: 14px; cursor: pointer; margin-top: 6px; color: #204e91 }
+.team-intro pre { padding: 12px; border-radius: 8px; background: #f1f3f6; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all }
+.team-footer { border-top: 1px solid var(--border); margin-top: 18px; padding-top: 16px; justify-content: flex-end }
+.team-footer button:disabled { cursor: default }
+.team-footer { position: sticky; bottom: 0; padding: 12px 0; background: #fff }

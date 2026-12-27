@@ -6,7 +6,9 @@ export function desktopHandlers(win = globalThis.window) {
   if (url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.port || url.pathname !== "/") return null;
   const handlers = win.webkit?.messageHandlers;
   if (typeof handlers?.workngnSetup?.postMessage !== "function") return null;
-  return { setup: handlers.workngnSetup, owner: handlers.workngnOwner };
+  const team = typeof handlers.workngnTeam?.postMessage === "function" ? handlers.workngnTeam : undefined;
+  const copy = typeof handlers.workngnCopyTicket?.postMessage === "function" ? handlers.workngnCopyTicket : undefined;
+  return { copy, setup: handlers.workngnSetup, owner: handlers.workngnOwner, team };
 }
 
 export async function ownerResponse(owner, path, payload, workspaceID = "") {

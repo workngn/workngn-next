@@ -17,6 +17,11 @@ final class Checkout: NSObject, NSWindowDelegate, WKNavigationDelegate {
     private var draft: DraftBridge?
     private var handoff: HandoffBridge?
     private var codexBridge: GitCodexBridge?
+    var importTarget: TicketCopy.Destination? {
+        guard !closing, !stopped, !restored, process.isRunning, window.attachedSheet == nil else { return nil }
+        return handoff?.importTarget
+    }
+
     var usesCodex: Bool { codexBridge != nil }
     private var stopped = false
     private(set) var closing = false

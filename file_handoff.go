@@ -84,14 +84,17 @@ func (a *app) validFileTicket(t ticket) bool {
 	return err == nil
 }
 
-func (a *app) fileHandoff(w http.ResponseWriter, r *http.Request) {
+func (a *app) handoffOwner(r *http.Request) bool {
 	keys := r.Header.Values("X-Workngn-Handoff")
 	if len(keys) != 1 || len(keys[0]) != 64 {
-		problem(w, 403, "Use the Mac checkout window.")
-		return
+		return false
 	}
 	digest := sha256.Sum256([]byte(keys[0]))
-	if subtle.ConstantTimeCompare(a.handoffKey[:], digest[:]) != 1 {
+	return subtle.ConstantTimeCompare(a.handoffKey[:], digest[:]) == 1
+}
+
+func (a *app) fileHandoff(w http.ResponseWriter, r *http.Request) {
+	if !a.handoffOwner(r) {
 		problem(w, 403, "Use the Mac checkout window.")
 		return
 	}

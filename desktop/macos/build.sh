@@ -20,6 +20,9 @@ cp Info.plist "$contents/"
 (
     cd ../..
     export CGO_ENABLED=0 GOPROXY=off GOTOOLCHAIN=local
+    go build -trimpath -buildvcs=false -o "$scratch/workngn-team-bridge" ./cmd/workngn-team-bridge
+    "$scratch/workngn-team-bridge" -bundle > "$contents/Resources/Team.html"
+    mv "$scratch/workngn-team-bridge" "$contents/Helpers/workngn-team-bridge"
     tags=""
     if [ "${WORKNGN_DRAFT_VERIFY:-0}" = 1 ]; then
         export CGO_ENABLED=1
@@ -29,8 +32,9 @@ cp Info.plist "$contents/"
     go build -tags "$tags" -trimpath -buildvcs=false -o "$contents/Helpers/workngn-publish" ./cmd/workngn-publish
 )
 xcrun swiftc -target "$(uname -m)-apple-macosx13.0" -O -swift-version 5 \
-    App.swift CodexExecutable.swift Backup.swift Checkout.swift DraftBridge.swift Origin.swift Draft.swift DraftChannel.swift Owner.swift Handoff.swift GitCodex.swift SessionLimit.swift Launcher.swift -o "$contents/MacOS/Workngn"
+    App.swift TeamWindow.swift CodexExecutable.swift Backup.swift Checkout.swift DraftBridge.swift Origin.swift Draft.swift DraftChannel.swift Owner.swift Handoff.swift TicketCopy.swift GitCodex.swift SessionLimit.swift Launcher.swift -o "$contents/MacOS/Workngn"
 codesign --force --sign - -i ai.workngn.next.preview.workspace "$contents/Helpers/workngn"
 codesign --force --sign - -i ai.workngn.next.preview.publisher "$contents/Helpers/workngn-publish"
+codesign --force --sign - "$contents/Helpers/workngn-team-bridge"
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
