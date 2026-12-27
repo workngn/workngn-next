@@ -26,6 +26,7 @@ Success returns HTTP 200. A dash in the response column means an empty object.
 | --- | --- | --- |
 | `/api/sign-in` | `proof` | `csrf` |
 | `/api/sign-out` | Empty object | — |
+| `/api/workspaces/list` | Empty object | `workspaces` |
 | `/api/workspaces/create` | `name` | `workspaceID` |
 | `/api/invites/create` | `workspaceID`, `recipientIssuer`, `recipientID`, `role` | `inviteID` |
 | `/api/invites/read` | `workspaceID`, `inviteID` | `name`, `role` |
@@ -42,6 +43,8 @@ Success returns HTTP 200. A dash in the response column means an empty object.
 | `/api/tickets/create` | `workspaceID`, `ticketID`, `body` | — |
 | `/api/tickets/read` | `workspaceID`, `ticketID` | `body` |
 | `/api/tickets/edit` | `workspaceID`, `ticketID`, `body` | — |
+
+The workspace list contains only active memberships for the signed-in person. Each entry has `id`, `name` and the current `role` (`owner`, `member` or `viewer`). Entries sort by UTF-8 name and then ID. An empty array means no active memberships. Pending invitations stay separate. Use the ID for selection because names can repeat. Render names as untrusted text. Refresh after joining or changing access and clear stale selections on loss of access. The directory does not grant access to any operation.
 
 Invitation roles are `member` and `viewer`. The recipient fields identify the intended invitee or member. An invitation ID alone grants no access. Only the intended identity can preview or accept it while it remains active. Show the returned name and role before confirmation. Accept with the same workspace and invitation IDs. Acceptance rechecks the grant. An unsuccessful preview or a changed selection must clear the prior confirmation. Ticket IDs are scoped to their workspace. Bodies accept 1 to 32,768 UTF-8 bytes. Concurrent ticket edits use the last committed value.
 
@@ -60,3 +63,7 @@ Errors return one `error` string. HTTP 400 indicates malformed input or an unkno
 With PostgreSQL tools on PATH, run `go test -race -count=1 -run '^TestHTTPS' .` inside this directory. The tests use a temporary PostgreSQL cluster, loopback TLS and independent cookie jars. The identity fixture exists only in test code.
 
 Keep public access disabled. Launch still needs a real identity provider and proof exchange, invitation delivery and confirmation, session recovery and revocation controls, rate limits, trusted TLS infrastructure, safe monitoring, protected backups and an independent recovery rehearsal. Staging grants no agent, billing or publishing authority.
+
+## Workspace directory migration
+
+Apply [007](migrations/007_workspace_directory.sql) once as the migration owner inside a transaction on staging schema version 6. The function grants only the runtime role access to the current session’s directory. To roll back, disable the list operation and restore the previous application. The additional function can remain unused.

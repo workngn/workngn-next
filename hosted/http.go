@@ -157,6 +157,12 @@ func (a API) execute(ctx context.Context, session Session, path string, in map[s
 	recipient := Subject{Issuer: in["recipientIssuer"], ID: in["recipientID"]}
 	target := hosted.Target{WorkspaceID: workspace, TicketID: in["ticketID"]}
 	switch path {
+	case "/api/workspaces/list":
+		if !fields(in) {
+			return nil, errMalformed
+		}
+		entries, err := a.Store.Workspaces(ctx, session)
+		return map[string][]Workspace{"workspaces": entries}, err
 	case "/api/workspaces/create":
 		if !fields(in, "name") {
 			return nil, errMalformed
