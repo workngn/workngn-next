@@ -13,7 +13,16 @@ struct Smoke {
         let app = NSApplication.shared
         app.setActivationPolicy(.prohibited)
         var opened: [URL] = []
-        let delegate = App(home: home) { url in
+        let backupFolder = home.appendingPathComponent("Backups")
+        let restored = home.appendingPathComponent("Restored")
+        let personal = "Library/Application Support/workngn-next/personal"
+        var picked = false
+        let delegate = App(home: mode == "restore" ? restored : home, pickBackupFolder: { _, done in
+            precondition(mode == "backup" && !picked)
+            picked = true
+            try! FileManager.default.createDirectory(at: backupFolder, withIntermediateDirectories: false)
+            done(backupFolder)
+        }) { url in
             precondition(mode == "browser")
             opened.append(url)
             return true
@@ -47,6 +56,44 @@ struct Smoke {
                 }
                 if let web = root as? WKWebView {
                     precondition(!other.isRunning)
+                    if mode == "backup" || mode == "restore" {
+                        let item = app.mainMenu!.item(withTitle: "File")!.submenu!.item(withTitle: "Back Up Workspace…")!
+                        if stage == 2 {
+                            guard picked, let sheet = web.window?.attachedSheet else { poll(); return }
+                            let files = try! FileManager.default.contentsOfDirectory(at: backupFolder, includingPropertiesForKeys: nil)
+                            precondition(files.count == 1 && files[0].pathExtension == "json")
+                            let source = home.appendingPathComponent(personal + "/personal.json")
+                            let data = try! Data(contentsOf: files[0])
+                            precondition(data == (try! Data(contentsOf: source)))
+                            precondition(!String(decoding: data, as: UTF8.self).contains("Unsent backup draft"))
+                            let copy = restored.appendingPathComponent(personal)
+                            try! FileManager.default.createDirectory(at: copy, withIntermediateDirectories: true,
+                                                                     attributes: [.posixPermissions: 0o700])
+                            try! FileManager.default.copyItem(at: files[0], to: copy.appendingPathComponent("personal.json"))
+                            web.window?.endSheet(sheet, returnCode: .alertFirstButtonReturn)
+                            stage = 3
+                            poll()
+                            return
+                        }
+                        guard !web.isLoading, delegate.validateMenuItem(item) else { poll(); return }
+                        web.callAsyncJavaScript(backupTest, arguments: ["restore": mode == "restore", "stage": stage],
+                                                in: nil, in: .page) { result in
+                            guard case .success(let value) = result else { exit(8) }
+                            guard value as? Bool == true else { poll(); return }
+                            if mode == "restore" || stage == 3 {
+                                try! Data().write(to: home.appendingPathComponent("passed-" + mode))
+                                app.terminate(nil)
+                                return
+                            }
+                            precondition(!picked && app.sendAction(item.action!, to: item.target, from: item))
+                            guard let sheet = web.window?.attachedSheet else { exit(9) }
+                            precondition(!delegate.validateMenuItem(item))
+                            web.window?.endSheet(sheet, returnCode: stage == 0 ? .alertFirstButtonReturn : .alertSecondButtonReturn)
+                            stage += 1
+                            poll()
+                        }
+                        return
+                    }
                     if mode == "browser" {
                         // Cancel once, then confirm offline, connected and after disconnect.
                         guard !web.isLoading, let document = web.url else { poll(); return }
@@ -287,5 +334,35 @@ if (stage === 1) {
 }
 const locked = await fetch('/api/workspace').then(r => r.json());
 if (locked.taskResults.some(t=>t.text)) throw Error();
+return true;
+"""
+
+private let backupTest = """
+const field = document.querySelector('.composer textarea');
+if (!field) return false;
+const state = await fetch('/api/workspace').then(r => r.json());
+if (state.codex.enabled || state.codex.unlocked || state.taskResults.some(result => result.text)) throw Error();
+if (state.taskResults.map(result => result.status).join() !== 'accepted,failed') throw Error();
+if (restore) {
+  if (state.messages[1]?.body !== 'Bring notes' || state.messages[1].parentID !== state.messages[0].id ||
+      state.items[2]?.messageID !== state.messages[1].id || state.agents[0]?.name !== 'Editor' || field.value) throw Error();
+  return true;
+}
+if (stage === 0) {
+  const save = async (resource, data) => {
+    const response = await fetch('/api/workspace/' + resource, {
+      method: 'POST', headers: {'X-Workspace-ID':state.workspaceID,'Content-Type':'application/json'},
+      body: JSON.stringify(data)
+    });
+    if (!response.ok) throw Error();
+    return response.headers.get('X-Created-ID');
+  };
+  const parentID = await save('messages', {channelID:'C-1',body:'Review schedule'});
+  const messageID = await save('messages', {channelID:'C-1',parentID,body:'Bring notes'});
+  await save('items', {projectID:'P-1',messageID,title:'Prepare notes'});
+  field.value = 'Unsent backup draft';
+  field.dispatchEvent(new Event('input', {bubbles:true}));
+}
+if (field.value !== 'Unsent backup draft' || !window.workngnHasDrafts()) throw Error();
 return true;
 """

@@ -102,11 +102,9 @@ func (a *app) openWorkspace() error {
 	if err != nil {
 		return err
 	}
-	d := json.NewDecoder(bytes.NewReader(raw))
-	d.DisallowUnknownFields()
-	var file workspaceFile
-	if !utf8.Valid(raw) || d.Decode(&file) != nil || d.Decode(new(any)) != io.EOF || file.Version != 1 || file.Repo != a.repo || file.validate() != nil {
-		return errors.New("cannot verify this workspace. Its data was left unchanged")
+	file, err := decodeWorkspace(raw, a.repo)
+	if err != nil {
+		return err
 	}
 	if file.Checklists == nil {
 		file.Checklists = []checklist{}
@@ -254,4 +252,35 @@ func (w workspaceData) validate() error {
 		return err
 	}
 	return w.validateChecklists(messages)
+}
+
+func decodeWorkspace(raw []byte, repo string) (workspaceFile, error) {
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	var file workspaceFile
+	if !utf8.Valid(raw) || d.Decode(&file) != nil || d.Decode(new(any)) != io.EOF || file.Version != 1 || file.Repo != repo || file.validate() != nil {
+		return workspaceFile{}, errors.New("cannot verify this workspace. Its data was left unchanged")
+	}
+
+	return file, nil
+}
+
+// The desktop passes only an open snapshot on stdin. Do not open a workspace,
+// recover running tasks, initialize providers or print diagnostics here.
+func backupStatus(input io.Reader) int {
+	const limit = 128 << 20
+	raw, err := io.ReadAll(io.LimitReader(input, limit+1))
+	if err != nil || len(raw) > limit {
+		return 1
+	}
+	file, err := decodeWorkspace(raw, "")
+	if err != nil {
+		return 1
+	}
+	for _, result := range file.TaskResults {
+		if result.Status == "running" {
+			return 2
+		}
+	}
+	return 0
 }

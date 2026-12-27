@@ -24,6 +24,9 @@ import (
 var assets embed.FS
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "-validate-personal-backup" {
+		os.Exit(backupStatus(os.Stdin))
+	}
 	repo := flag.String("repo", "", "optional absolute Git checkout path for code review")
 	data := flag.String("data", "", "private data directory outside the checkout (default: user configuration directory per project)")
 	listen := flag.String("listen", "127.0.0.1:8787", "IPv4 loopback address and port")

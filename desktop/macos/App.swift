@@ -13,6 +13,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     private var nextLaunch: Launch?
     private var owner: Owner?
     private var prompting = false
+    private var savingBackup = false
     private var returnToAgents = false
     enum Launch {
         case offline
@@ -31,7 +32,21 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
 
     private let openBrowser: (URL) -> Bool
 
-    init(home: URL, openBrowser: @escaping (URL) -> Bool) {
+    typealias FolderPicker = (NSWindow, @escaping (URL?) -> Void) -> Void
+    private let pickBackupFolder: FolderPicker
+
+    init(home: URL, pickBackupFolder: FolderPicker? = nil, openBrowser: @escaping (URL) -> Bool) {
+        self.pickBackupFolder = pickBackupFolder ?? { window, done in
+            let panel = NSOpenPanel()
+            panel.canChooseDirectories = true
+            panel.canChooseFiles = false
+            panel.canCreateDirectories = true
+            panel.prompt = "Save Backup"
+            panel.message = "Choose a private folder outside Workngn. The backup is unencrypted."
+            panel.beginSheetModal(for: window) { response in
+                done(response == .OK ? panel.url : nil)
+            }
+        }
         self.home = home
         self.openBrowser = openBrowser
         super.init()
@@ -61,6 +76,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         let file = NSMenu(title: "File")
         menu.addItem(withTitle: "File", action: nil, keyEquivalent: "").submenu = file
         file.addItem(withTitle: "Open Workspace in Browser…", action: #selector(openInBrowser), keyEquivalent: "B").target = self
+        file.addItem(withTitle: "Back Up Workspace…", action: #selector(backUpWorkspace), keyEquivalent: "").target = self
         let edit = NSMenu(title: "Edit")
         menu.addItem(withTitle: "Edit", action: nil, keyEquivalent: "").submenu = edit
         for (title, action, key) in [("Undo", "undo:", "z"), ("Redo", "redo:", "Z"), ("Cut", "cut:", "x"),
@@ -207,7 +223,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     private func exited(_ process: Process) {
         guard child === process else { return }
         if quitting {
-            NSApp.reply(toApplicationShouldTerminate: true)
+            if !savingBackup { NSApp.reply(toApplicationShouldTerminate: true) }
         } else if let nextLaunch {
             launch(nextLaunch)
         } else if origin != nil {
@@ -220,7 +236,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let child, child.isRunning else { return .terminateNow }
+        guard savingBackup || child?.isRunning == true else { return .terminateNow }
         quitting = true
         stop()
         return .terminateLater
@@ -267,7 +283,69 @@ extension App: NSMenuItemValidation {
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        item.action != #selector(openInBrowser) || (window.attachedSheet == nil && browserDestination != nil)
+        if item.action == #selector(openInBrowser) || item.action == #selector(backUpWorkspace) {
+            return window.attachedSheet == nil && browserDestination != nil
+        }
+        return true
+    }
+
+    @objc private func backUpWorkspace() {
+        guard window.attachedSheet == nil, let process = child, let destination = browserDestination else { return }
+        let alert = NSAlert()
+        alert.messageText = "Back up this personal workspace?"
+        alert.informativeText = "The new JSON file is unencrypted. Anyone with the file can read saved conversations, tickets, agent instructions and results, including unshared answers. Unsent drafts stay in this window. Account profiles and Git data are excluded."
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Choose Folder…")
+        alert.beginSheetModal(for: window) { choice in
+            guard choice == .alertSecondButtonReturn, self.child === process,
+                  self.browserDestination == destination else { return }
+            self.pickBackupFolder(self.window) { folder in
+                guard let folder, self.child === process, self.browserDestination == destination else { return }
+                let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
+                let name = "Workngn-" + stamp + "-" + UUID().uuidString.prefix(8) + ".json"
+                self.exportBackup(to: folder.appendingPathComponent(name))
+            }
+        }
+    }
+
+    private func exportBackup(to file: URL) {
+        savingBackup = true
+        prompting = true
+        let home = self.home
+        Task {
+            let failure = await Task.detached(priority: .userInitiated) { () -> WorkspaceBackup.Failure? in
+                do {
+                    try WorkspaceBackup.save(home: home, to: file)
+                    return nil
+                } catch let error as WorkspaceBackup.Failure {
+                    return error
+                } catch {
+                    return .destination
+                }
+            }.value
+            savingBackup = false
+            prompting = false
+            if quitting {
+                if child?.isRunning != true {
+                    child = nil
+                    NSApp.reply(toApplicationShouldTerminate: true)
+                }
+                return
+            }
+            let alert = NSAlert()
+            alert.messageText = "Couldn’t save the backup."
+            switch failure {
+            case .empty: alert.informativeText = "Save a project first, then try again."
+            case .busy: alert.informativeText = "Wait for active tasks and edits to finish, then try again."
+            case .invalidSource: alert.informativeText = "Workngn could not verify the saved workspace. Check the data folder and file size."
+            case .exists: alert.informativeText = "That name is already in use. No file was replaced. Try again for a new name."
+            case .destination: alert.informativeText = "Choose a writable private folder outside Workngn, without symbolic links."
+            case nil:
+                alert.messageText = "Backup saved"
+                alert.informativeText = "Keep this unencrypted file private.\n\n" + file.lastPathComponent
+            }
+            _ = await alert.beginSheetModal(for: window)
+        }
     }
 
     @objc private func openInBrowser() {
