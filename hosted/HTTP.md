@@ -28,6 +28,7 @@ Success returns HTTP 200. A dash in the response column means an empty object.
 | `/api/sign-out` | Empty object | — |
 | `/api/workspaces/create` | `name` | `workspaceID` |
 | `/api/invites/create` | `workspaceID`, `recipientIssuer`, `recipientID`, `role` | `inviteID` |
+| `/api/invites/read` | `workspaceID`, `inviteID` | `name`, `role` |
 | `/api/invites/revoke` | `workspaceID`, `inviteID` | — |
 | `/api/invites/accept` | `workspaceID`, `inviteID` | — |
 | `/api/members/remove` | `workspaceID`, `recipientIssuer`, `recipientID` | — |
@@ -39,7 +40,7 @@ Success returns HTTP 200. A dash in the response column means an empty object.
 | `/api/tickets/read` | `workspaceID`, `ticketID` | `body` |
 | `/api/tickets/edit` | `workspaceID`, `ticketID`, `body` | — |
 
-Invitation roles are `member` and `viewer`. The recipient fields identify the intended invitee or member. An invitation ID alone grants no access. Only the intended identity can accept it while it remains active. Ticket IDs are scoped to their workspace. Bodies accept 1 to 32,768 UTF-8 bytes. Concurrent ticket edits use the last committed value.
+Invitation roles are `member` and `viewer`. The recipient fields identify the intended invitee or member. An invitation ID alone grants no access. Only the intended identity can preview or accept it while it remains active. Show the returned name and role before confirmation. Accept with the same workspace and invitation IDs. Acceptance rechecks the grant. An unsuccessful preview or a changed selection must clear the prior confirmation. Ticket IDs are scoped to their workspace. Bodies accept 1 to 32,768 UTF-8 bytes. Concurrent ticket edits use the last committed value.
 
 Owners create channels with unique names of 1 to 60 characters without surrounding whitespace. Channel objects include `id` and `name`. Members and owners can post plain text of 1 to 16,000 characters. Use an empty `parentID` for a new message or a top-level message ID from this channel for a reply. Message objects include `id`, `parentID`, `authorID`, `body` and `createdAt`. Render names and messages as untrusted text.
 

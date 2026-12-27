@@ -169,9 +169,12 @@ func (a API) execute(ctx context.Context, session Session, path string, in map[s
 		}
 		id, err := a.Store.Invite(ctx, session, workspace, recipient, hosted.Role(in["role"]))
 		return map[string]string{"inviteID": id}, err
-	case "/api/invites/accept", "/api/invites/revoke":
+	case "/api/invites/read", "/api/invites/accept", "/api/invites/revoke":
 		if !fields(in, "workspaceID", "inviteID") {
 			return nil, errMalformed
+		}
+		if path == "/api/invites/read" {
+			return a.Store.PreviewInvite(ctx, session, workspace, in["inviteID"])
 		}
 		if path == "/api/invites/accept" {
 			return nil, a.Store.AcceptInvite(ctx, session, workspace, in["inviteID"])

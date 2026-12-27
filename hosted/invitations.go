@@ -2,6 +2,7 @@ package hosteddb
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -28,6 +29,26 @@ func (s Store) Invite(ctx context.Context, session Session, workspace string, re
 		return "", hosted.ErrDenied
 	}
 	return s.membershipAction(ctx, session, `SELECT hosted.invite($1,$2,$3,$4)`, workspace, recipient.Issuer, recipient.ID, string(role))
+}
+
+type InvitationPreview struct {
+	Name string      `json:"name"`
+	Role hosted.Role `json:"role"`
+}
+
+// PreviewInvite reveals only a current offer. AcceptInvite checks the
+// invitation again, including any revocation since this read.
+func (s Store) PreviewInvite(ctx context.Context, session Session, workspace, id string) (InvitationPreview, error) {
+	raw, err := s.membershipAction(ctx, session, "SELECT hosted.preview_invite($1,$2)", workspace, id)
+	if err != nil {
+		return InvitationPreview{}, err
+	}
+	var preview InvitationPreview
+	if json.Unmarshal([]byte(raw), &preview) != nil || preview.Name == "" ||
+		(preview.Role != hosted.Viewer && preview.Role != hosted.Member) {
+		return InvitationPreview{}, hosted.ErrUnavailable
+	}
+	return preview, nil
 }
 
 func (s Store) RevokeInvite(ctx context.Context, session Session, workspace, id string) error {

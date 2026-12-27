@@ -19,7 +19,7 @@ Run these checks separately from the root module. Missing tools fail the test. N
 
 ## Database roles and migration
 
-The disposable cluster gives a non-superuser migration owner a new database. The owner applies [001](migrations/001_tickets.sql), [002](migrations/002_runtime.sql), [003](migrations/003_invitations.sql) and [004](migrations/004_channels.sql) together. The second migration invalidates legacy sessions. The cluster administrator creates the following two separate group roles before migration. Both are non-login roles with no administrative powers.
+The disposable cluster gives a non-superuser migration owner a new database. The owner applies [001](migrations/001_tickets.sql), [002](migrations/002_runtime.sql), [003](migrations/003_invitations.sql), [004](migrations/004_channels.sql) and [005](migrations/005_invitation_preview.sql) together. The second migration invalidates legacy sessions. The cluster administrator creates the following two separate group roles before migration. Both are non-login roles with no administrative powers.
 
 - `workngn_identity` can issue a session after trusted verification. Its login has no ticket access.
 - `workngn_runtime` can read and create tickets and update their body, subject to PostgreSQL row policies. It can resolve the current session, check membership, create a workspace for that session and revoke the session. It cannot list sessions, change membership directly, alter a ticket's workspace or issue sessions.
@@ -40,7 +40,7 @@ Owners can invite an exact identity provider issuer and subject pair, including 
 
 Invitations grant viewer or member access. An owner can promote a member separately, change a role or remove access. Membership changes serialize per workspace. The database checks the owner again after waiting for the workspace and refuses to remove or demote the last owner. Removing or demoting an owner revokes pending invitations they issued. A removed member needs a fresh invitation to rejoin.
 
-This is a staging adapter. The caller needs a trusted way to identify recipients, deliver invitations privately and show the intended workspace and role before acceptance. The adapter sends no messages and exposes no public directory.
+The intended recipient can check the workspace name and offered role before joining. An expired, replaced, revoked or accepted invitation reveals neither field. The caller still needs a trusted way to identify recipients and deliver invitations privately. The adapter sends no messages and exposes no public directory.
 
 ## Channels and replies
 
