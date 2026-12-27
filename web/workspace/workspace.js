@@ -9,7 +9,7 @@ import { setupReviews } from "./reviews.js";
 import { inbox, inboxGroups } from "./inbox.js";
 import { monitor } from "./task-monitor.js";
 import { setupMessageSearch } from "./message-search.js";
-import { watchWorkspace, updateHistory } from "./live.js";
+import { watchWorkspace, updateHistory, preserveView } from "./live.js";
 import { setupTriage } from "./triage.js";
 import { desktopHandlers, hasDrafts } from "./desktop.js";
 import { personalSession } from "./task-request.js";
@@ -73,7 +73,9 @@ async function refresh() {
   try {
     const opening = !state;
     await request("/api/workspace");
-    render(false, opening);
+    // A keyboard user can move into the Inbox while Refresh is in flight.
+    if (!opening && document.activeElement.closest(".inbox")) preserveView(() => render());
+    else render(false, opening);
   } catch (err) {
     error(err.message);
   }
