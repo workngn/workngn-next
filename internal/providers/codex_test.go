@@ -5,9 +5,11 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -286,5 +288,50 @@ func TestEditScope(t *testing.T) {
 	text, err := c.GenerateEdit(ctx, input, approval)
 	if err != nil || text != ".ticket { min-width: 0; overflow-wrap: anywhere; }\n" {
 		t.Fatal("prompt or replacement changed", err)
+	}
+}
+
+// Keep a duplicate writer as if a descendant still held the CLI's stdout.
+// Waiting for EOF before Wait would block until that descendant exited.
+func TestCancelWithInheritedStdout(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	dir := t.TempDir()
+	s := session{ctx: ctx, dir: dir, home: dir, binary: "/bin/sh"}
+	cmd := s.command("-c", "sleep 30 & printf x; wait")
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	extra, err := syscall.Dup(int(cmd.Stdout.(*os.File).Fd()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer syscall.Close(extra)
+	if err = startCLI(cmd, out); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		cmd.Wait()
+		deadline := time.Now().Add(time.Second)
+		for syscall.Kill(-cmd.Process.Pid, 0) != syscall.ESRCH {
+			if time.Now().After(deadline) {
+				t.Fatal("cancelled CLI left a child running")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
+	var ready [1]byte
+	if _, err := io.ReadFull(out, ready[:]); err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { _, _ = io.ReadAll(out); close(done) }()
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("cancellation waited on inherited stdout")
 	}
 }
