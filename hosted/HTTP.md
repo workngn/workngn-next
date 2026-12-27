@@ -37,6 +37,7 @@ Success returns HTTP 200. A dash in the response column means an empty object.
 | `/api/sign-out` | Empty object | — |
 | `/api/account/export` | `workspaceID`, `afterChannelID`, `afterMessageID`, `limit` | `name`, `messages` |
 | `/api/workspaces/usage` | `workspaceID` | `plan`, `seatLimit`, `activeSeats`, `channels`, `messages`, `replies`, `tickets`, optional `simulation` |
+| `/api/workspaces/usage` | `workspaceID`, `scope` set to `seats` | `seatAvailable` |
 | `/api/workspaces/list` | Empty object | `workspaces` |
 | `/api/workspaces/create` | `name` | `workspaceID` |
 | `/api/invite-requests/create` | `workspaceID` | `code`, `confirmation`, `expiresAt` |
@@ -71,6 +72,8 @@ Success returns HTTP 200. A dash in the response column means an empty object.
 The workspace list contains only active memberships for the signed-in person. Each entry has `id`, `name` and the current `role` (`owner`, `member` or `viewer`). Entries sort by UTF-8 name and then ID. An empty array means no active memberships. Pending invitations stay separate. Use the ID for selection because names can repeat. Render names as untrusted text. Refresh after joining or changing access and clear stale selections on loss of access. The directory does not grant access to any operation.
 
 Only current owners can read workspace usage. Counts are numbers. Messages exclude replies. A workspace without an explicitly configured staging plan returns an empty plan string and a null seat limit. A full workspace denies invitation acceptance with HTTP 403 and leaves the pending invitation available for a later retry. No plan details are sent to invitees.
+
+For an invitation screen, owners can request `scope` set to `seats`. The response contains only the boolean `seatAvailable`. It is true when the workspace has no limit or the active count is below the limit. This check reserves no seat and does not confirm an invitation. Acceptance checks access and capacity again.
 
 An [opted-in staging exercise](service/SIMULATION.md) returns `simulation` only after a synthetic event for the requested workspace. Its `status` is `paid`, `failed`, `refunded` or `cancelled`. The `invoices` array contains up to five synthetic records ordered by latest update. Each has an invented `id`, `plan` and `status`. Cancellation does not rewrite past invoices. No event keys, amounts, external identifiers or model usage are included. No API accepts simulation events.
 

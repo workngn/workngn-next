@@ -31,6 +31,9 @@ async function capture(page, state) {
 
 async function inspect(browser, width) {
   const owner = await people(browser,"first",width);
+  const {workspaces} = await api(owner,"workspaces/list",{});
+  // Even above the cap with test invoices, an invitation check returns one flag.
+  expect(await api(owner,"workspaces/usage",{workspaceID:workspaces[0].id,scope:"seats"})).toEqual({seatAvailable:false});
   const draft = owner.getByLabel("Request code");
   await draft.fill("unfinished");
   await press(owner,"View usage");
