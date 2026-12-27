@@ -98,7 +98,7 @@ setupChecklists({ view, modal, context, request, error });
 setupTicketHistory(view, context);
 setupReviews({ view, modal, context, error, drafts });
 setupHandoff({ view, modal, context, request, error, blocked: () => busy });
-const observeTask = setupTasks({ view, modal, context, request, exchange, error, render, blocked: () => busy });
+const observeTask = setupTasks({ view, agents, navigate, modal, context, request, exchange, error, render, blocked: () => busy });
 
 watchWorkspace({
   state: () => state, busy: () => busy, changes,
@@ -292,7 +292,7 @@ document.addEventListener("click", event => {
   const link = event.target.closest('a[href^="#"]');
   if (link && !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0) {
     event.preventDefault();
-    navigate(link.hash);
+    navigate(link.dataset.activityTicket ? link.hash + "/task" : link.hash);
     return;
   }
   const firstAgent = event.target.closest("[data-first-agent]");

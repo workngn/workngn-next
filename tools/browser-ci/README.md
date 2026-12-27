@@ -30,7 +30,21 @@ node tools/browser-ci/mac-checks.cjs "$scratch/workngn"
 )
 ```
 
-The scheduler runs at most two independent scripts at once on the same runner. It keeps the Git-heavy checks in sequence and overlaps them with personal and planning journeys. Each script keeps its own disposable folders and loopback servers. The first failure stops scheduling new scripts and fails the step after the other active script finishes cleanup. Both Chromium and WebKit still run. Each completion reports elapsed time. To isolate a failure, rerun that script with Node. For `personal-journey.cjs` pass `"$scratch/workngn"` before any logged mode flag.
+The scheduler runs 13 journeys in two lanes on one Mac. It keeps the Git-heavy checks in sequence and overlaps them with personal and planning journeys. Each script uses disposable folders and loopback servers. The first failure stops new work and fails the step after the other active script finishes cleanup. Each completion reports elapsed time.
+
+To repeat a check in headless Chromium and WebKit, run the logged script from the repository root. Both personal scripts need the absolute helper path. For `personal-journey.cjs`, put the logged mode flag after the path and run each mode separately.
+
+```bash
+node tools/personal-onboarding.cjs "$scratch/workngn"
+node tools/personal-journey.cjs "$scratch/workngn" --history
+node tools/workspace-plans.cjs
+```
+
+- Onboarding checks keyboard navigation from an empty workspace to the Create ticket dialog at widths of 1160, 390 and 320 pixels.
+- The history journey uses the simulated CLI to interrupt a revision, recover earlier choices after restart, require fresh approval and check what remains visible offline. The default journey, `--supervision` and `--goals` also run.
+- The planning journey reopens saved Board and List views and checks that changes in another window preserve the current search and keyboard focus.
+
+The [native upgrade test](../../desktop/macos/README.md#run-the-macos-ci-checks-locally) runs earlier in `desktop/macos/test.sh --headless`. It checks read positions and goal history across backup, restore and restart with the packaged helper.
 
 The Mac team bridge and remaining hosted checks run separately after these journeys. The [team check](../../hosted/BROWSER.md) uses separate browser identities. The final check requires the tagged test to pass even if a renamed test would otherwise leave no matches. Both paths use absolute browser and module locations because the database fixture changes the home directory.
 

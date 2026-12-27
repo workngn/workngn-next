@@ -239,6 +239,15 @@ func (a API) execute(ctx context.Context, session Session, path string, in map[s
 		}
 		return a.Store.Contributions(ctx, session, workspace, in["afterChannelID"], in["afterMessageID"], limit)
 	case "/api/workspaces/usage":
+		// Invitation screens need only a snapshot, never the plan or invoices.
+		if fields(in, "workspaceID", "scope") && in["scope"] == "seats" {
+			usage, err := a.Store.Usage(ctx, session, workspace)
+			if err != nil {
+				return nil, err
+			}
+			available := usage.SeatLimit == nil || usage.ActiveSeats < int64(*usage.SeatLimit)
+			return map[string]bool{"seatAvailable": available}, nil
+		}
 		if !fields(in, "workspaceID") {
 			return nil, errMalformed
 		}

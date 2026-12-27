@@ -141,6 +141,13 @@ func TestHTTPSUsage(t *testing.T) {
 	owner.post(t, "/api/tickets/from-message", input{"workspaceID": a, "channelID": channel, "messageID": post["parentID"], "body": "Book a room"}, 200)
 	owner.post(t, "/api/tickets/create", input{"workspaceID": a, "ticketID": "2", "body": "Confirm"}, 200)
 	query := input{"workspaceID": a}
+	seats := input{"workspaceID": a, "scope": "seats"}
+	if available := owner.post(t, route, seats, 200); len(available) != 1 || available["seatAvailable"] != true {
+		t.Fatal("expected only seat availability")
+	}
+	guest.post(t, route, seats, 403)
+	owner.post(t, route, input{"workspaceID": a, "scope": "unknown"}, 400)
+	owner.post(t, route, input{"workspaceID": a, "scope": "seats", "role": "owner"}, 400)
 	owner.post(t, route, input{"workspaceID": a, "role": "owner"}, 400)
 	third := guest.post(t, "/api/workspaces/create", input{"name": "Club"}, 200)["workspaceID"].(string)
 	owner.post(t, route, input{"workspaceID": third}, 403)

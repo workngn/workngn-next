@@ -36,7 +36,7 @@ The builder exports the commit, builds the app and three commands, checks a fres
 
 ### Verify a saved Mac preview offline
 
-Build the verifier once from trusted source matching the preview format. Keep it outside the preview folder. The verifier uses only the Go standard library and local Apple tools. After compilation it needs neither Go nor a Git checkout.
+Build the verifier once from trusted source matching the preview format. Keep it outside the preview folder. The verifier uses only the Go standard library and local Apple tools. After compilation the single-archive check needs neither Go nor a Git checkout.
 
 ```sh
 check=$(mktemp -d)
@@ -60,6 +60,29 @@ The verifier checks the exact three output files, both complete checksum lists, 
 To rehearse from a clean checkout, run `go test ./tools/preview/...` and `tools/preview/mac-test.sh`. The script compares two builds byte for byte, checks the second outside the checkout against the first digest, then confirms that changing a signed resource still fails after both checksum lists are regenerated.
 
 **Limits.** Keep these previews local. The recorded digest ties a copy to the trusted build. The manifest and ad hoc signatures alone cannot establish source provenance or publisher identity. Swift and SDK versions are checked for format only. No notarization service is queried. Verification does not exercise installation, startup, updates, data recovery, rollback or other architectures. Read [QUICKSTART.md](QUICKSTART.md) before any separate manual trial.
+
+### Compare a previous Mac preview with an upgrade candidate
+
+Use the verifier built above. Keep each complete preview in a separate folder. Get both full reviewed commit IDs and ZIP digests from the trusted records saved at build time. Run this from a trusted local Git checkout with both commits and their connecting history. The upgrade check uses local Git objects only and leaves HEAD and both folders untouched.
+
+```sh
+old_commit='previous full commit ID'
+old_digest='previous lowercase ZIP SHA-256'
+new_commit='candidate full commit ID'
+new_digest='candidate lowercase ZIP SHA-256'
+"$check/verify-mac" upgrade \
+    "$old_commit" "/absolute/path/to/previous" "$old_digest" \
+    "$new_commit" "/absolute/path/to/candidate" "$new_digest"
+```
+
+Require exit status zero and `Mac archive preflight passed`. Save the report alongside your separate build records. Stop on any error. A missing revision or incomplete history can prevent Git from establishing the order offline.
+
+- Both archives must pass the full checks above, each with its own required digest. Both must use the same supported archive layout and the Workngn preview bundle identifier and executable.
+- The candidate must be a distinct descendant of the previous commit. Preview versions and build numbers can stay equal. A lower app version, or a lower build within the same version, fails.
+- This Mac must meet both minimum macOS versions declared in the signed `Info.plist` files. Check any increase before considering other Macs. This check covers declared requirements only.
+- The report lists both revisions, digests, app and Go versions and changed files by content. Zero changes means the packaged files match apart from the manifest and checksums. A tools-only change can produce that result.
+
+**Workspace compatibility and rollback.** The preflight never installs or runs either build and never reads workspace data. It cannot establish whether a migration, restore or downgrade will work. Before any separate upgrade trial, stop all copies, keep the previous archive and make a private pre-upgrade backup. Test recovery with a disposable copy. Preserve matching Git history for checkout work and keep provider profiles separate. Older builds may reject newer workspace fields. For rollback, pair the previous build with a fresh copy of its matching pre-upgrade backup. Preserve newer data separately so later work remains available for recovery.
 
 ## Verify and install command-line archives locally
 

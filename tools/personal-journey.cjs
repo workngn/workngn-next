@@ -1,6 +1,7 @@
 // Run from a trusted checkout with Playwright installed:
 // node tools/personal-journey.cjs "/path/to/Workngn Next.app/Contents/Helpers/workngn"
 // Add --supervision to test a second ticket, cancellation and stopped request recovery.
+// Use --activity for cross-project supervision and recovery from Agents.
 // Use --history to recover a failed revision after an interrupted run.
 // Use --goals for a personal goal, two independent subtasks and a blocked follow-up.
 // The test-only bridge forwards UI requests. No native UI, account or Git project.
@@ -17,6 +18,7 @@ const { createInterface } = require("node:readline");
 const goals = process.argv.includes("--goals");
 const supervision = process.argv.includes("--supervision");
 const history = process.argv.includes("--history");
+const activityTest = process.argv.includes("--activity");
 const limit = supervision || history ? 3 : 2;
 const draft = "Reminder: our meeting starts at noon.";
 const revised = "Book club meets at noon in the library.";
@@ -92,9 +94,10 @@ async function walk(engine, width, helper) {
       }
       const message = dialog.locator('[name=message][value="M-1"]');
       const activity = id => el('.task-activity [href="#item/WNG-' + id + '"]');
-      if (history) {
+      if (history || activityTest) {
         const capture = () => { interrupted = fs.readFileSync(file); };
-        await require("./task-history.cjs")({ page, engine, origin, mode, called, approvals, connected, recovering, capture });
+        const journey = require(activityTest ? "./task-activity.cjs" : "./task-history.cjs");
+        await journey({ page, engine, origin, mode, called, approvals, connected, recovering, capture, nav });
         assert.deepEqual(errors, []);
         return;
       }
@@ -270,8 +273,8 @@ async function walk(engine, width, helper) {
     mode("task");
     await session(true);
     // Restart the disposable helper from the snapshot taken during a run.
-    if (history) fs.writeFileSync(file, interrupted);
-    if (supervision || goals || history) await session(true, true);
+    if (history || activityTest) fs.writeFileSync(file, interrupted);
+    if (supervision || goals || history || activityTest) await session(true, true);
     fs.unlinkSync(mock);
     await session(false);
     console.log(engine.name(), "personal journey and offline restart passed");

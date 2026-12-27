@@ -123,6 +123,10 @@ Keep a draft while the profile is busy. If the plan changes, check dependencies 
 
 ### Supervise several tickets
 
+Open **Agents → Codex activity** with the owner connection unlocked. The active run appears first, followed by stopped attempts across projects and work waiting for review. Check the project, ticket number and agent before acting. Select a ticket to open its Codex section. **More tickets** shows the remaining entries.
+
+**Stop run** targets only the running request on that row. It cannot undo charges. After an interruption or an unconfirmed result, check usage first. When available, **Recover choices…** opens the saved message selection and feedback on the ticket. You can keep a local draft while another run is active. Sending requires a new preview and explicit approval.
+
 While one ticket runs, open a second ticket assigned to a Codex agent. Choose **Prepare local draft** to select messages or write revision feedback. Choose **Keep draft** to save those choices in this window. This step does not contact the CLI or queue a run. Once the profile is idle, choose **Open draft**, then **Preview request**. Check the full disclosure before approving.
 
 Choose **Keep preview** to leave a request open while preparing another ticket. In **Agents**, open **Codex activity** to find the ticket, then choose **Review preview** to check the details before approving. Each ticket has its own five-minute deadline and review history. Keeping a preview starts no work. **Discard preview** revokes that exact preview on the server. A newer preview on the same ticket remains valid.

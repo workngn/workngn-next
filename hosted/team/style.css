@@ -36,6 +36,9 @@ blockquote, .text { background: #f5f6f8; border-radius: 9px; padding: 16px; whit
 .panel button.choice { width: 100%; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; text-align: left; padding: 14px }
 .choice small { flex-basis: 100%; font-weight: 400 }
 .choice span:not(.avatar) { color: var(--muted); text-transform: capitalize }
+.invitation-seats { display: grid; gap: 12px; padding: 16px; border-radius: 12px; background: #f5f6f8 }
+.invitation-seats h3 { margin-bottom: 4px }
+.invitation-seats p { font-size: 14px }
 .usage-actions { display: flex; flex-wrap: wrap; gap: 10px }
 #usage-summary { display: grid; gap: 12px; background: #f5f6f8; padding: 18px; border-radius: 12px; margin-top: 12px }
 .usage-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap }

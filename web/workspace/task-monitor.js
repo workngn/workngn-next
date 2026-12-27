@@ -1,4 +1,4 @@
-import { matchesCount, validCount } from "./request-limit.js";
+import { canRequest, matchesCount, validCount } from "./request-limit.js";
 import { html } from "./ui.js";
 
 // Approval identifiers remain in this window. The server independently
@@ -112,34 +112,87 @@ export class TaskMonitor {
 
 export const monitor = new TaskMonitor();
 
+export function stoppedSelection(agent, attempt, result, hasMessage) {
+  if (!agent || attempt?.status !== "failed" || attempt.agentID !== agent.id ||
+      (attempt.previousID || "") !== (result?.id || "") || (result && result.status !== "review")) return;
+  if (result && !attempt.feedback?.trim()) return;
+  if (!result && (attempt.feedback || !attempt.messageIDs?.length)) return;
+  const ids = attempt.messageIDs || [];
+  if (ids.length > 5 || new Set(ids).size !== ids.length || (hasMessage && !ids.every(hasMessage))) return;
+  return { messageIDs: ids, feedback: attempt.feedback || "" };
+}
+
+// A run's saved note is private. Only these fixed outcome labels belong in
+// the directory, even when an older workspace contains an unfamiliar note.
+function stoppedLabel(run) {
+  if (run.log?.startsWith("Interrupted.")) return "Interrupted";
+  if (run.log?.startsWith("No confirmed result.")) return "No confirmed result";
+  return "Stopped";
+}
+
 export function taskActivity(state) {
   if (state.reviewAvailable || !state.codex?.unlocked) return "";
   const active = monitor.active(state);
-  const limit = state.codex.taskLimit ?? 1;
-  const latest = new Map();
+  const projects = new Map(state.projects?.map(p => [p.id, p.name]));
+  const agents = new Map(state.agents?.filter(a => a.provider === "codex").map(a => [a.id, a]));
+  const latest = new Map(), results = new Map();
   for (const run of state.taskResults ?? []) {
-    // Accepting a draft also resolves any unsuccessful revisions of it.
-    if (run.status === "failed" && ["accepted", "shared"].includes(latest.get(run.itemID)?.status)) continue;
+    if (run.status === "review" || run.status === "accepted" || run.status === "shared") results.set(run.itemID, run);
+    // Move later attempts to the end, even when they revise an old ticket.
+    latest.delete(run.itemID);
     latest.set(run.itemID, run);
   }
-  const rows = [];
-  for (const item of state.items) {
+  const items = new Map(state.items.map(item => [item.id, item]));
+  const order = new Set([...active, ...[...latest.keys()].reverse(), ...monitor.held.keys(), ...monitor.drafts.keys()]);
+  const running = [], stopped = [], saved = [];
+  let roots;
+  for (const id of order) {
+    const item = items.get(id);
+    if (!item) continue;
+    const run = latest.get(id), result = results.get(id);
+    if (result?.status === "accepted" || result?.status === "shared") continue;
+    const agent = agents.get(item.assigneeID);
     const preview = monitor.get(state, item);
-    const result = latest.get(item.id);
-    let label;
-    if (active.has(item.id)) label = result?.status === "running" ? "Running · Open to stop" : "Starting";
-    else if (preview) label = "Preview until " + new Date(preview.expiresAt).toLocaleTimeString();
-    else if (monitor.draft(state, item)) label = "Needs new preview";
-    else if (result?.status === "failed") label = "Stopped · View details";
-    else if (result?.status === "review") label = "Ready to review";
-    else continue;
-    rows.push(html`<a class="agent-ticket" href="#item/${encodeURIComponent(item.id)}">
-      <span class="agent-muted">${item.id}</span><span>${item.title}</span><span>${label}</span></a>`);
+    const local = preview ? "Preview until " + new Date(preview.expiresAt).toLocaleTimeString() :
+      monitor.draft(state, item) ? "Needs new preview" : "";
+    let group, label, control, hint;
+    if (active.has(id)) {
+      group = running;
+      label = run?.status === "running" ? "Running" : "Starting";
+      if (run?.status === "running" && run.id) control = html`<button data-supervise="cancel" data-result="${run.id}"
+        aria-label="Stop run on ${id}">Stop run</button>`;
+    } else if (run?.status === "failed") {
+      group = stopped;
+      label = stoppedLabel(run);
+      hint = local || (result ? "Previous result available" : "");
+      if (run.id && !local && item.status !== "done" && state.codex.ready && canRequest(state.codex) &&
+          stoppedSelection(agent, run, result, messageID => {
+            roots ??= new Map(state.messages?.map(m => [m.id, m.parentID || m.id]));
+            return roots.has(messageID) && roots.get(messageID) === roots.get(item.messageID);
+          })) {
+        control = html`<button data-supervise="recover" data-result="${run.id}" aria-haspopup="dialog"
+          aria-label="Recover choices for ${id}">Recover choices…</button>`;
+      }
+    } else if (local || result) {
+      group = saved;
+      label = local || "Ready to review";
+    } else continue;
+    const name = run?.agentName || agent?.name;
+    group.push(html`<div class="run-row" data-item="${id}">
+      <a href="#item/${encodeURIComponent(id)}" data-activity-ticket="${id}">
+        <span><small>${projects.get(item.projectID)} · ${id}${name ? " · " + name : ""}</small>
+          <strong>${item.title}</strong></span>
+        <span class="run-state"><b>${label}</b>${hint ? html`<small>${hint}</small>` : ""}</span>
+      </a>${control}
+    </div>`);
   }
+  const other = [...stopped, ...saved];
   return html`<section class="task-activity" aria-label="Codex activity">
-    <h3>Codex activity · ${active.size} of ${limit} active</h3>
+    <h3>Codex activity · ${running.length} of ${state.codex.taskLimit ?? 1} active${stopped.length ? " · " + stopped.length + " stopped" : ""}</h3>
     <p class="agent-muted">One request at a time. Nothing is queued or retried automatically.</p>
+    ${running.length || stopped.length ? html`<p class="agent-muted">Stopping cannot undo charges. Check usage before a new preview and approval.</p>` : ""}
     ${monitor.held.size || monitor.drafts.size ? html`<p class="agent-muted">Drafts stay in this window. Checking or disconnecting the profile clears drafts and previews.</p>` : ""}
-    ${rows}
+    ${running}${other.slice(0, 4)}
+    ${other.length > 4 ? html`<details><summary>More tickets (${other.length - 4})</summary>${other.slice(4)}</details>` : ""}
   </section>`;
 }

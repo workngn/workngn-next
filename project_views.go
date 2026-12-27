@@ -10,11 +10,13 @@ import (
 )
 
 type ticketFilters struct {
-	Query     string `json:"query"`
-	Status    string `json:"status"`
-	Priority  string `json:"priority"`
-	Assignee  string `json:"assignee"`
-	Readiness string `json:"readiness"`
+	Query      string `json:"query"`
+	Status     string `json:"status"`
+	Priority   string `json:"priority"`
+	Assignee   string `json:"assignee"`
+	Readiness  string `json:"readiness"`
+	Goal       string `json:"goal,omitempty"`
+	Dependency string `json:"dependency,omitempty"`
 }
 
 type ticketView struct {
@@ -28,6 +30,20 @@ type ticketView struct {
 var viewID = regexp.MustCompile(`^V-[A-Z2-7]{26}$`)
 
 func (w workspaceData) validateViews(projects, assigned map[string]bool) error {
+	if len(w.TicketViews) == 0 {
+		return nil
+	}
+	// Both generated and linked plans use the parent ticket as the goal.
+	// Its title and the dependency edges can change without changing the view.
+	goals := make(map[string]string, len(w.Plans))
+	for _, plan := range w.Plans {
+		goals[plan.ParentID] = ""
+	}
+	for _, item := range w.Items {
+		if _, ok := goals[item.ID]; ok {
+			goals[item.ID] = item.ProjectID
+		}
+	}
 	ids, names := map[string]bool{}, map[string]bool{}
 	for _, v := range w.TicketViews {
 		if !projects[v.ProjectID] || !viewID.MatchString(v.ID) || ids[v.ID] {
@@ -39,10 +55,14 @@ func (w workspaceData) validateViews(projects, assigned map[string]bool) error {
 		}
 		ids[v.ID], names[key] = true, true
 		f := v.Filters
+		if f.Goal != "" && goals[f.Goal] != v.ProjectID {
+			return errors.New("Choose a goal in this project.")
+		}
 		if !slices.Contains([]string{"board", "list"}, v.Layout) || !validField(f.Query, 500, false) ||
 			f.Priority != "" && !validTicketValue("priority", f.Priority, assigned) ||
 			f.Status != "" && !validTicketValue("status", f.Status, assigned) ||
 			!assigned[f.Assignee] && f.Assignee != "unassigned" ||
+			!slices.Contains([]string{"", "blocking", "dependent", "independent"}, f.Dependency) ||
 			!slices.Contains([]string{"", "ready", "waiting"}, f.Readiness) {
 			return errors.New("Check the layout and filters and use up to 500 characters of search text.")
 		}

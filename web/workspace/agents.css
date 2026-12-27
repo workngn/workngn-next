@@ -130,4 +130,34 @@
   border-radius: 12px;
 }
 .agents .task-activity h3 { margin-top: 0 }
-.task-activity .agent-ticket { background: white }
+.task-activity .run-row {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  border-top: 1px solid var(--border);
+  margin-top: 8px;
+}
+.run-row > a {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: center;
+  padding: 10px 0 2px;
+}
+.run-row > a:hover strong, .run-row > a:focus-visible strong { text-decoration: underline }
+.run-row small { display: block; font-size: 13px; color: var(--muted) }
+.run-row strong { font-weight: 550 }
+.run-row button { margin-top: 8px }
+.run-state { text-align: right }
+.run-state b { font-size: 13px; color: #555c69; font-weight: 600 }
+.run-row:has([data-supervise="cancel"]) b { color: #1059a3 }
+.run-row:has([data-supervise="recover"]) b { color: #97421a }
+.task-activity summary { font-size: 14px; font-weight: 550; cursor: pointer; padding: 12px 0 0 }
+@container (max-width: 630px) {
+  .task-activity .run-row { display: block }
+  .run-row > a { grid-template-columns: minmax(0, 1fr); gap: 3px }
+  .run-row button { margin-top: 4px }
+  .run-state { text-align: left }
+}
