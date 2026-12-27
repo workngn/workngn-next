@@ -83,13 +83,13 @@
           <div class="label">Agents and local tools</div>
           <h2>Choose what leaves your device.</h2>
           <p>The <a href="https://github.com/workngn/workngn-next#start-a-personal-workspace">local checklist</a> works offline in the browser and Mac app. On a ticket linked to a message, choose up to 40 messages from the thread. Workngn groups their lines into tasks and open questions without a model or charges.</p>
-          <p>The Mac app runs no provider. For an optional Codex text task, quit the app and use the browser setup.</p>
+          <p>The Mac app starts offline. To try a Codex text task, save drafts and choose <strong>Agents → Set up Codex</strong>.</p>
           <a class="more" href="https://github.com/workngn/workngn-next/blob/main/docs/codex.md#run-a-personal-task">Try a personal Codex task <span aria-hidden="true">↗</span></a>
         </div>
         <ol>
           <li>
-            <h3>Connect in the browser</h3>
-            <p>Follow the <a href="https://github.com/workngn/workngn-next/blob/main/docs/codex.md#prepare-a-dedicated-profile">dedicated profile guide</a> to sign in with ChatGPT through a supported Codex CLI. Start Workngn without a repository. Open the private terminal link within five minutes and keep it secret.</p>
+            <h3>Connect on Mac or in a browser</h3>
+            <p>Follow the <a href="https://github.com/workngn/workngn-next/blob/main/docs/codex.md#connect-in-the-mac-app">Mac setup</a> or the <a href="https://github.com/workngn/workngn-next/blob/main/docs/codex.md#prepare-a-dedicated-profile">browser guide</a> to connect a dedicated ChatGPT profile. Only browser setup uses a private terminal link. Keep it secret.</p>
           </li>
           <li>
             <h3>Preview a single request</h3>
@@ -135,7 +135,7 @@
           <dt>Personal projects <span>Local</span></dt>
           <dd>Create channels, reply in threads and plan work on a board. Reopen the same workspace to pick up where you left off.</dd>
           <dt>Agent profiles <span>Opt-in runs</span></dt>
-          <dd>Save roles and instructions locally. Only the browser workflow supports approved Codex requests. Assigning a ticket never authorizes a run.</dd>
+          <dd>Save roles and instructions locally. The Mac preview and browser support approved Codex text requests. Assigning a ticket never authorizes a run.</dd>
           <dt>Shared and hosted workspaces <span>Planned</span></dt>
           <dd>Team access, a packaged desktop release and optional hosting are on the roadmap. There’s no hosted sign-up or published pricing.</dd>
         </dl>
@@ -149,7 +149,7 @@
         </div>
         <dl>
           <dt><a href="https://github.com/workngn/workngn-next/issues/49">Personal ticket results ↗</a></dt>
-          <dd>Prepare a checklist offline or approve a Codex text task in the browser. Review a draft, request changes and share the accepted result with the original thread.</dd>
+          <dd>Prepare a checklist offline or approve a Codex text task. Review a draft, request changes and share the accepted result with the original thread.</dd>
           <dt><a href="https://github.com/workngn/workngn-next/issues/13">Personal workspace ↗</a></dt>
           <dd>Use the local browser or Mac app to turn a message into a linked ticket and assign it to yourself or an agent profile.</dd>
           <dt><a href="https://github.com/workngn/workngn-next/tree/main/cmd/workngn-publish">Draft pull requests ↗</a></dt>
@@ -179,7 +179,7 @@
           </details>
           <details>
             <summary>Does detecting a CLI sign me in?</summary>
-            <p>Detection only checks whether the executable is on your PATH. Codex needs a dedicated ChatGPT profile and an unlocked session. Claude Code detection is informational only.</p>
+            <p>Git review detects executables on your PATH. On Mac you choose which executable to trust. Codex needs a dedicated ChatGPT profile and an unlocked session. Claude Code detection is informational only.</p>
           </details>
           <details>
             <summary>Can I install a packaged release?</summary>

@@ -1,6 +1,6 @@
 # Work with Codex on a personal ticket or a Git review
 
-The browser app can request a plain-text result on a [personal ticket](#run-a-personal-task) without Git. The [Mac app](../desktop/macos/README.md) stays offline. Quit it before starting the personal browser server. They share the default data folder.
+The [Mac app](#connect-in-the-mac-app) and the [browser app](#prepare-a-dedicated-profile) can request a plain-text result on a [personal ticket](#run-a-personal-task) without Git. Both start offline by default. Quit one before starting the other because they share the default personal data folder.
 
 Start with the [local demo](../README.md#try-a-local-review) if you want to review a Git change without a provider or account. Codex is optional and off by default.
 
@@ -8,7 +8,20 @@ Start with the [local demo](../README.md#try-a-local-review) if you want to revi
 
 **What can it cost?** A request can use ChatGPT plan allowance or credits and may incur charges. Workngn cannot estimate your remaining allowance. This workflow refuses API key billing. Stopping after submission cannot undo usage.
 
+## Connect in the Mac app
+
+The [Mac preview](../desktop/macos/README.md) uses a dedicated Codex CLI profile at `~/Library/Application Support/workngn-next/mac-codex`. Your usual CLI account and browser workflow profile stay separate. Detecting an executable cannot tell Workngn whether this profile is signed in. Setup has been tested with a simulated CLI. Live sign-in still needs owner verification.
+
+1. Save drafts before switching modes. Switching reloads the workspace, discards drafts and stops active runs. Choose **Agents → Set up Codex** or **Workngn Next → Codex…**.
+2. Choose **Use ChatGPT app CLI** to check the standard ChatGPT installation in Applications, or **Choose another…** to select a trusted native executable. Supported versions are `0.180.0` and `0.180.0-alpha.5.1`. Check the resolved path. The program runs with your Mac account permissions and can access this profile.
+3. Choose **Trust and connect** to check the profile. An existing valid ChatGPT sign-in can be reused. If prompted, choose **Sign in with ChatGPT**, finish in the system browser within five minutes and return to Workngn. Choose **Reopen offline** to decline or **Cancel and reopen offline** to stop waiting. Close any leftover sign-in tab.
+4. Look for **Codex ready** under **Agents**. The Mac app handles owner access internally. No terminal link is needed. [Preview a personal task](#run-a-personal-task) and verify the account and plan before approval. Connecting never authorizes a task.
+
+If setup fails, **Try again** opens the offline workspace. Check the executable and profile, then start setup again. If the account is wrong, cancel the request and disconnect. Disconnecting keeps the dedicated sign-in, even if you later choose a different executable. Never replace profile files while the app is running or copy credentials into this folder.
+
 ## Prepare a dedicated profile
+
+The remaining setup commands are for the browser app.
 
 Use a trusted single-user Mac or Linux desktop with a browser. Start in an interactive terminal in the directory containing a trusted `workngn-next` binary. If building from source, run `go build -o workngn-next .` with Go 1.27 at the root of the source tree. Only Git review requires Git and a regular checkout with a first commit.
 
@@ -90,7 +103,8 @@ Choose a regular, non-executable, tracked `.go`, `.js`, `.ts`, `.tsx` or `.css` 
 
 - **Stop run** requests cancellation. Submitted usage can still count. If the connection drops, the run times out or the server stops, inspect the ticket, local branches and provider usage before approving another request. Workngn never retries a model request automatically.
 - If a private link expires or the browser loses access, stop Workngn with Ctrl+C and restart it for a fresh link. If readiness fails, check the CLI version, ensure no process holds the private profile and repeat the sign-in command with the server stopped. Custom profiles, unsupported settings and API key accounts are refused.
-- To disconnect, stop Workngn with Ctrl+C. Restart using `./workngn-next` for personal work or `./workngn-next -repo "$REPO"` for Git review without Codex flags. This invalidates pending approvals and the old browser session. The CLI retains its dedicated sign-in. Reopen with Codex enabled and use the new private link to review edits or accept a Codex result.
+- **Mac app.** Save drafts, then choose **Agents → Manage Codex → Disconnect** to reopen offline. Quitting also ends owner access. Either action invalidates pending approvals and stops active runs. Saved results and the dedicated CLI sign-in remain on disk. Connect again to review unshared results. [Back up the personal data folder](../README.md#personal-data-and-recovery) with the app closed. Exclude the adjacent `mac-codex` folder.
+- **Browser app.** To disconnect, stop Workngn with Ctrl+C. Restart using `./workngn-next` for personal work or `./workngn-next -repo "$REPO"` for Git review without Codex flags. This invalidates pending approvals and the old browser session. The CLI retains its dedicated sign-in. Reopen with Codex enabled and use the new private link to review edits or accept a Codex result.
 
 ## What is stored locally?
 
