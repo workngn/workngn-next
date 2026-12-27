@@ -18,11 +18,12 @@ type Channel struct {
 }
 
 type Message struct {
-	ID        string    `json:"id"`
-	ParentID  string    `json:"parentID"`
-	AuthorID  string    `json:"authorID"`
-	Body      string    `json:"body"`
-	CreatedAt time.Time `json:"createdAt"`
+	ID         string    `json:"id"`
+	ParentID   string    `json:"parentID"`
+	AuthorID   string    `json:"authorID"`
+	Body       string    `json:"body"`
+	CreatedAt  time.Time `json:"createdAt"`
+	MentionIDs string    `json:"mentionIDs,omitempty"`
 }
 
 // Hold current session and membership locks until commit, including for empty
@@ -112,7 +113,7 @@ func (s Store) Channels(ctx context.Context, session Session, space, after strin
 	})
 }
 
-const messageFields = `id,coalesce(parent_id,''),author_id,body,created_at`
+const messageFields = `id,coalesce(parent_id,''),author_id,body,created_at,array_to_string(mention_ids,',')`
 
 func validMessageBody(body string) bool {
 	return strings.TrimSpace(body) != "" && utf8.ValidString(body) && utf8.RuneCountInString(body) <= 16000 &&
@@ -120,6 +121,21 @@ func validMessageBody(body string) bool {
 }
 
 func (s Store) PostMessage(ctx context.Context, session Session, space, channel, parent, body string) (Message, error) {
+	return s.postMessage(ctx, session, space, channel, parent, body, "")
+}
+
+func (s Store) postMessage(ctx context.Context, session Session, space, channel, parent, body, mentions string) (Message, error) {
+	if mentions != "" {
+		ids := strings.Split(mentions, ",")
+		if len(ids) > 10 {
+			return Message{}, hosted.ErrDenied
+		}
+		for _, id := range ids {
+			if !validUUID.MatchString(id) {
+				return Message{}, hosted.ErrDenied
+			}
+		}
+	}
 	if !validMessageBody(body) {
 		return Message{}, hosted.ErrDenied
 	}
@@ -128,14 +144,20 @@ func (s Store) PostMessage(ctx context.Context, session Session, space, channel,
 			return Message{}, hosted.ErrDenied
 		}
 		var id *string
-		if err := tx.QueryRow(ctx, "SELECT hosted.post_message($1,$2,$3,$4)", space, channel, parent, body).Scan(&id); err != nil {
+		query := "SELECT hosted.post_message($1,$2,$3,$4)"
+		args := []any{space, channel, parent, body}
+		if mentions != "" {
+			query = "SELECT hosted.post_mentioned_message($1,$2,$3,$4,string_to_array($5,',')::uuid[])"
+			args = append(args, mentions)
+		}
+		if err := tx.QueryRow(ctx, query, args...).Scan(&id); err != nil {
 			return Message{}, err
 		}
 		if id == nil {
 			return Message{}, hosted.ErrDenied
 		}
 		var m Message
-		err := tx.QueryRow(ctx, "SELECT "+messageFields+" FROM hosted.messages WHERE workspace_id=$1 AND channel_id=$2 AND id=$3", space, channel, *id).Scan(&m.ID, &m.ParentID, &m.AuthorID, &m.Body, &m.CreatedAt)
+		err := tx.QueryRow(ctx, "SELECT "+messageFields+" FROM hosted.messages WHERE workspace_id=$1 AND channel_id=$2 AND id=$3", space, channel, *id).Scan(&m.ID, &m.ParentID, &m.AuthorID, &m.Body, &m.CreatedAt, &m.MentionIDs)
 		return m, err
 	})
 }
@@ -160,5 +182,47 @@ func (s Store) Messages(ctx context.Context, session Session, space, channel, af
 			return nil, err
 		}
 		return pgx.CollectRows(rows, pgx.RowToStructByPos[Message])
+	})
+}
+
+// Mention locates a shared message or reply in the current workspace.
+type Mention struct {
+	ChannelID string    `json:"channelID"`
+	ID        string    `json:"id"`
+	ParentID  string    `json:"parentID"`
+	AuthorID  string    `json:"authorID"`
+	Body      string    `json:"body"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+func (s Store) Mentions(ctx context.Context, session Session, space, after string, limit int) ([]Mention, error) {
+	if limit < 1 || limit > 100 {
+		return nil, hosted.ErrDenied
+	}
+	return channelRequest(ctx, s, session, space, func(ctx context.Context, tx pgx.Tx, _ hosted.Role) ([]Mention, error) {
+		var self string
+		if err := tx.QueryRow(ctx, "SELECT id FROM hosted.export_self($1)", space).Scan(&self); err != nil {
+			return nil, err
+		}
+		const filter = `workspace_id=$1 AND cardinality(mention_ids)>0 AND mention_ids @> ARRAY[$2::uuid]`
+		args := []any{space, self, limit}
+		query := `SELECT channel_id,id,coalesce(parent_id,''),author_id,body,created_at FROM hosted.messages WHERE ` + filter
+		if after != "" {
+			ch, id, _ := strings.Cut(after, "/")
+			if !validUUID.MatchString(ch) || !validUUID.MatchString(id) {
+				return nil, hosted.ErrDenied
+			}
+			var at time.Time
+			if err := tx.QueryRow(ctx, "SELECT created_at FROM hosted.messages WHERE "+filter+" AND channel_id=$3 AND id=$4", space, self, ch, id).Scan(&at); err != nil {
+				return nil, err
+			}
+			query += " AND (created_at,channel_id,id)<($4,$5,$6)"
+			args = append(args, at, ch, id)
+		}
+		rows, err := tx.Query(ctx, query+" ORDER BY created_at DESC,channel_id DESC,id DESC LIMIT $3", args...)
+		if err != nil {
+			return nil, err
+		}
+		return pgx.CollectRows(rows, pgx.RowToStructByPos[Mention])
 	})
 }

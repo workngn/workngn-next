@@ -130,8 +130,18 @@ async function exercise(){
   await fill(owner,"Send",{body:"Where do we meet?"});
   await click(owner,"Send");
   await click(owner,"Reply");
+  phase="mention a teammate";
+  await click(owner,"Mention a member");
+  const picker=owner.getByRole("combobox",{name:"Find a member"});
+  await picker.press("ArrowDown");
+  await picker.press("Enter");
   await fill(owner,"Send reply",{body:"By the library."});
   await click(owner,"Send reply");
+  await owner.locator(".reply .mention").waitFor();
+  await click(guest,"Mentions");
+  await guest.locator(".mention-result").press("Enter");
+  await guest.locator(".reply:focus .mention").waitFor();
+  phase="linked ticket";
   await owner.locator(".reply").getByRole("button",{name:"Make ticket"}).press("Enter");
   await fill(owner,"Create ticket",{body:"Check library hours"});
   await click(owner,"Create ticket");

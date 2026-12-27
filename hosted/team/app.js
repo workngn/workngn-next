@@ -71,6 +71,7 @@ function button(text, fn, style = "") {
 // The same small set of line icons as the personal workspace. This staging
 // client runs on its own origin and never loads an external asset.
 const symbols = {
+  at: "M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8",
   search: "M17 17l5 5M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0",
   board: "M3 4h4v16H3zM10 4h4v10h-4zM17 4h4v13h-4z",
   list: "M4 6h1m3 0h12M4 12h1m3 0h12M4 18h1m3 0h12",
@@ -412,7 +413,7 @@ function sidebar() {
     return link;
   }
   nav.replaceChildren(switcher, destination("Tickets","ticket",tickets),
-    destination("People","person",people), destination("Direct messages","thread",directList,"Messages"));
+    destination("Mentions","at",mentions), destination("People","person",people), destination("Direct messages","thread",directList,"DMs"));
   const heading = node("strong", "Channels", "channels-title");
   nav.append(heading);
   if (membership.role === "owner") {
@@ -1580,6 +1581,13 @@ function drawMessages() {
     const article = messageRow(msg, authors.get(msg.authorID) || "Former member", Boolean(msg.parentID));
     article.id = "message-" + msg.id;
     article.tabIndex = -1;
+    if (msg.mentionIDs) {
+      const recipients = node("div", undefined, "mention-chips");
+      for (const id of msg.mentionIDs.split(",")) {
+        recipients.append(node("bdi", "@" + (authors.get(id) || "Former member"), "mention"));
+      }
+      article.append(recipients);
+    }
     const ticket = channel.links.get(msg.id);
     if (ticket) {
       const open = button(undefined, () => readTicket(ticket), "linked-ticket");
@@ -1621,11 +1629,107 @@ function styleComposer(submit) {
   send.replaceChildren(icon("send"));
 }
 
+async function mentions() {
+  const panel = screen("Mentions", node("h2", "Mentions in " + membership.name),
+    node("p", "Channel posts and replies where someone selected you."), button("Refresh mentions", mentions));
+  sidebar();
+  const results = node("div", undefined, "mention-results");
+  const more = button("Show earlier mentions", load);
+  more.hidden = true;
+  panel.append(results, more);
+  let after = "";
+  async function load() {
+    const {messages: rows} = await post("messages/list", {workspaceID:space, scope:"mentions", after, limit:"25"});
+    const entries = await list("channels",space);
+    const labels = memberLabels(await roster());
+    channels = entries;
+    const first = results.children.length;
+    for (const row of rows) {
+      const entry = entries.find(item => item.id === row.channelID);
+      if (!entry) throw 403;
+      const open = button(undefined, () => openChannel(entry,row.id), "mention-result");
+      open.append(node("strong", "#" + entry.name + (row.parentID ? " · Reply" : " · Message")),
+        node("span", row.body), node("small", (labels.get(row.authorID) || "Former member") + " · " + new Date(row.createdAt).toLocaleString()));
+      results.append(open);
+      after = row.channelID + "/" + row.id;
+    }
+    if (!results.children.length) results.append(node("p", "No mentions yet."));
+    more.hidden = rows.length < 25;
+    if (first) (results.children[first] || results.lastElementChild).focus();
+  }
+  await load();
+}
+
+function pickMention(input, selected, update, trigger) {
+  const dialog = node("dialog", undefined, "finder");
+  dialog.setAttribute("aria-label","Mention a member");
+  const search = node("input");
+  search.autocomplete = "off";
+  search.setAttribute("role","combobox");
+  search.setAttribute("aria-label","Find a member");
+  search.setAttribute("aria-autocomplete","list");
+  search.setAttribute("aria-expanded","true");
+  search.setAttribute("aria-controls","mention-options");
+  search.placeholder = "Find a member";
+  const options = node("div");
+  options.id = "mention-options";
+  options.setAttribute("role","listbox");
+  options.setAttribute("aria-label","Members");
+  const hint = node("p");
+  hint.setAttribute("role","status");
+  let index;
+  function choose(id) {
+    selected.add(id);
+    if (trigger !== undefined) input.setRangeText("", trigger, trigger + 1, "end");
+    update();
+    dialog.close();
+  }
+  function filter() {
+    options.replaceChildren();
+    index = -1;
+    search.removeAttribute("aria-activedescendant");
+    for (const [id,label] of authors) {
+      if (id === channel.self || selected.has(id) || !label.toLowerCase().includes(search.value.trim().toLowerCase())) continue;
+      const item = node("div",label);
+      item.setAttribute("role","option");
+      item.id = "mention-" + id;
+      item.onclick = () => choose(id);
+      options.append(item);
+    }
+    hint.textContent = options.children.length ? "Use the arrow keys and Enter to select. Escape cancels." : "No matching teammates.";
+  }
+  search.oninput = filter;
+  search.onkeydown = event => {
+    if (event.isComposing) return;
+    const items = options.children;
+    if (event.key === "Enter") {
+      event.preventDefault();
+      items[index]?.click();
+    } else if (items.length && ["ArrowDown","ArrowUp"].includes(event.key)) {
+      event.preventDefault();
+      items[index]?.removeAttribute("aria-selected");
+      index = event.key === "ArrowDown" ? (index+1)%items.length : (index<=0 ? items.length-1 : index-1);
+      items[index].setAttribute("aria-selected","true");
+      search.setAttribute("aria-activedescendant",items[index].id);
+      items[index].scrollIntoView({block:"nearest"});
+    }
+  };
+  dialog.append(node("h2","Mention a member"),search,hint,options,button("Cancel",()=>dialog.close()));
+  dialog.onclose = () => { dialog.remove(); if(input.isConnected) input.focus(); };
+  view.append(dialog);
+  filter();
+  dialog.showModal();
+  search.focus();
+}
+
 function composer(parent) {
   const label = parent ? "Reply in thread" : "Message #" + channel.name;
   const old = $("composer");
   const key = channel.id + "/" + (parent?.id || "");
-  const submit = form([field("body", label, 16000, drafts.get(key))], parent ? "Send reply" : "Send", async data => {
+  const draft = drafts.get(key);
+  const selected = new Set(draft?.ids);
+  const submit = form([field("body", label, 16000, draft?.body)], parent ? "Send reply" : "Send", async data => {
+    if (selected.size) data.mentionIDs = [...selected].join(",");
     await post("messages/create", { workspaceID: space, channelID: channel.id, parentID: parent?.id || "", ...data });
     drafts.delete(key);
     composer();
@@ -1633,7 +1737,39 @@ function composer(parent) {
     $("composer")?.elements.body.focus();
   });
   styleComposer(submit);
-  submit.elements.body.oninput = event => drafts.set(key, event.target.value);
+  const input = submit.elements.body;
+  const chips = node("div", undefined, "mention-chips");
+  const add = button("@", () => pickMention(input, selected, update));
+  add.setAttribute("aria-label","Mention a member");
+  add.title = "Mention a member";
+  submit.insertBefore(add, submit.querySelector(".primary"));
+  submit.prepend(chips);
+  submit.classList.add("channel-composer");
+  function update() {
+    saveDraft();
+    chips.replaceChildren();
+    for (const id of selected) {
+      const label = authors.get(id) || "Former member";
+      const remove = button("@" + label + " ×", () => { selected.delete(id); update(); input.focus(); });
+      remove.setAttribute("aria-label","Remove mention of " + label);
+      chips.append(remove);
+    }
+    chips.hidden = !selected.size;
+    add.disabled = selected.size >= 10;
+  }
+  function saveDraft() {
+    if (input.value || selected.size) drafts.set(key, {body:input.value, ids:[...selected]});
+    else drafts.delete(key);
+  }
+  channel.updateMentions = update;
+  update();
+  input.oninput = event => {
+    saveDraft();
+    const end = input.selectionStart;
+    if (!event.isComposing && !add.disabled && event.data === "@" && /(^|\s)@$/.test(input.value.slice(0,end))) {
+      pickMention(input, selected, update, end-1);
+    }
+  };
   submit.elements.body.onkeydown = event => {
     if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
     event.preventDefault();
@@ -1650,11 +1786,12 @@ function composer(parent) {
 async function openChannel(entry, targetID) {
   const result = await list("messages", space, entry.id);
   const links = await channelLinks(entry.id);
-  authors = memberLabels(await roster());
+  const members = await roster();
+  authors = memberLabels(members);
   screen("# " + entry.name);
   $("search").hidden = false;
   $("refresh").hidden = false;
-  channel = { ...entry, links };
+  channel = { ...entry, links, self: members.find(member => member.self).id };
   messages = result;
   view.className = "chat";
   const history = node("div");
@@ -1858,7 +1995,7 @@ function searchWorkspace() {
 $("search").append(icon("search"),node("span","Search"));
 $("search").onclick = searchWorkspace;
 document.addEventListener("keydown", event => {
-  if (event.isComposing || event.altKey || event.shiftKey || !(event.metaKey || event.ctrlKey) ||
+  if ($("mention-options") || event.isComposing || event.altKey || event.shiftKey || !(event.metaKey || event.ctrlKey) ||
       event.key.toLowerCase() !== "k" || $("search").hidden) return;
   event.preventDefault();
   searchWorkspace();
@@ -1904,6 +2041,7 @@ async function refresh() {
       const updated = memberLabels(active);
       renamed = updated.size !== authors.size || [...updated].some(([id, label]) => authors.get(id) !== label);
       authors = updated;
+      if (renamed) channel.updateMentions?.();
     }
     if (added.length) { channels.push(...added); sidebar(); }
     const changed = links && (links.size !== channel.links.size || Array.from(links.values()).some(link => {
