@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"time"
 )
 
@@ -98,6 +99,10 @@ func (a *app) handler(authority string) http.Handler {
 		// host or origin from the incoming request.
 		if r.Host != authority || !sameOrigin(r, authority) {
 			problem(w, http.StatusForbidden, "Open Workngn at its local address.")
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/api/") && !a.sameFolders() {
+			problem(w, http.StatusConflict, "The checkout or data folder changed. Restart Workngn.")
 			return
 		}
 		mux.ServeHTTP(w, r)

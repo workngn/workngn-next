@@ -20,6 +20,8 @@ The demo adds a Markdown task brief to a new local branch based on the current c
 
 Stop with Ctrl+C. Restart with the same checkout to reopen its ticket history. Workngn saves it outside the checkout in the user configuration directory under `workngn-next`. To choose another location, pass `-data` with a private folder outside the checkout.
 
+Keep the generated branches. Back up the checkout with its Git history and the matching `state.json` together while the server is stopped. Workngn checks saved reviews against their Git commits on startup. If a commit is missing, restore the matching Git history before reopening the project.
+
 Use a trusted computer and a regular, non-bare checkout with at least one commit. The server listens on IPv4 loopback and has no user login. Processes on your computer can access it.
 
 ## First milestone

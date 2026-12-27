@@ -7,7 +7,8 @@ const statuses = { backlog: "Backlog", running: "Running", review: "Needs review
 let tickets = [];
 let filter = "all";
 let busy = false;
-let loaded = false;
+let workspaceID;
+let restarted = false;
 
 function element(tag, className, ...children) {
   const node = document.createElement(tag);
@@ -41,7 +42,7 @@ function renderQueue() {
     if (t === current) link.setAttribute("aria-current", "page");
     return link;
   });
-  if (!items.length && loaded) {
+  if (!items.length && workspaceID) {
     items.push(element("div", "empty",
       element("strong", "", tickets.length ? "No matching tickets" : "No tickets yet"),
       element("p", "", tickets.length ? "Try another search or filter." : "Create a ticket to see it here.")));
@@ -52,7 +53,7 @@ function renderQueue() {
 function action(label, onClick) {
   const button = element("button", "primary", label);
   button.onclick = onClick;
-  button.disabled = busy;
+  button.disabled = busy || restarted;
   return element("div", "actions", button);
 }
 
@@ -61,7 +62,7 @@ function review(ticket, path) {
   const diff = element("pre", "");
   diff.tabIndex = 0;
   diff.setAttribute("aria-label", "Git diff");
-  for (const line of ticket.patch.trimEnd().split("\n")) {
+  for (const line of ticket.patch.replace(/\n$/, "").split("\n")) {
     const kind = line.startsWith("@@") ? "hunk" : /^(\+\+\+ |--- )/.test(line) ? "meta"
       : line.startsWith("+") ? "add" : line.startsWith("-") ? "remove" : "meta";
     diff.append(element("span", kind, line));
@@ -74,8 +75,9 @@ function review(ticket, path) {
       " → Commit ", element("code", "", ticket.commit.slice(0, 8))),
     element("div", "patch", element("code", "path", path), diff));
   if (!accepted) section.append(action("Accept result", () => {
-    $("#confirm-text").textContent = "Mark " + ticket.id + " at " + ticket.commit.slice(0, 8) +
+    $("#confirm-text").textContent = "Mark " + ticket.id +
       " as accepted locally. This won’t merge or push the commit.";
+    $("#confirm-text").append(element("code", "", ticket.commit));
     $("#confirm").onclick = () => {
       dialog.close();
       request("/api/tickets/" + ticket.id + "/accept", { commit: ticket.commit });
@@ -104,7 +106,8 @@ function renderTicket(t) {
     }));
   }
   if (t.log) {
-    const log = element("details", "", element("summary", "", "Run log"), element("pre", "", t.log));
+    const hashes = t.commit ? "\n\nBase    " + t.base + "\nCommit  " + t.commit : "";
+    const log = element("details", "", element("summary", "", "Run log"), element("pre", "", t.log + hashes));
     log.open = t.status === "failed";
     article.append(log);
   }
@@ -114,7 +117,7 @@ function render() {
   document.body.classList.toggle("queue-open", location.hash === "#tickets");
   renderQueue();
   const ticket = selected();
-  form.hidden = !loaded || !!ticket;
+  form.hidden = !workspaceID || !!ticket;
   $("#ticket").hidden = !ticket;
   if (ticket) renderTicket(ticket);
 }
@@ -122,26 +125,33 @@ function render() {
 function setBusy(value) {
   busy = value;
   $("#refresh").disabled = busy;
-  $("#submit").disabled = busy || !loaded;
+  $("#submit").disabled = busy || restarted || !workspaceID;
   const button = $("#ticket button");
-  if (button) button.disabled = busy;
+  if (button) button.disabled = busy || restarted;
 }
 
 async function request(url, data) {
-  if (busy) return;
+  if (busy || (data && restarted)) return;
   setBusy(true);
   const creating = url === "/api/tickets";
   const connection = $(".connection");
   $("#error").hidden = true;
   connection.textContent = url.endsWith("/run") ? "Running demo…" : "Updating…";
+  if (url.endsWith("/run")) $("#ticket button").textContent = "Running demo…";
   if (creating) $("#title").readOnly = $("#description").readOnly = true;
   try {
     const response = await fetch(url, data && {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data)
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Workspace-ID": workspaceID },
+      body: JSON.stringify(data)
     });
     const state = await response.json();
     if (!response.ok) throw new Error(state.error || "Could not update the workspace.");
-    loaded = true;
+    if (!state.workspaceID || (workspaceID && workspaceID !== state.workspaceID)) {
+      restarted = true;
+      throw new Error("Workngn restarted. Copy any draft and reload this tab to verify the project.");
+    }
+    workspaceID = state.workspaceID;
     connection.textContent = "Local workspace";
     connection.classList.add("online");
     $("#project").textContent = state.project.name;
@@ -160,13 +170,20 @@ async function request(url, data) {
       $("#queue").scrollTop = 0;
     }
     render();
-    if (data) $("main").focus();
+    if (data) {
+      $("main").scrollTop = 0;
+      $("main").focus();
+    }
   } catch (error) {
+    if (url.endsWith("/run") && selected()) renderTicket(selected());
     connection.textContent = "Refresh needed";
     connection.classList.remove("online");
-    $("#error").textContent = error.message + " Refresh the workspace before trying again.";
+    $("#error").textContent = error.message;
     $("#error").hidden = false;
-    document.body.classList.remove("queue-open");
+    if (location.hash === "#tickets") {
+      history.replaceState(null, "", location.pathname);
+      document.body.classList.remove("queue-open");
+    }
     $("main").scrollTop = 0;
   } finally {
     $("#loading").hidden = true;

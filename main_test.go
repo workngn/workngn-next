@@ -80,6 +80,7 @@ func TestBinaryWorkflow(t *testing.T) {
 	}
 	url, stop := launch(t, binary, repo, data)
 	client := &http.Client{Timeout: 10 * time.Second}
+	var workspaceID string
 	request := func(path, body string) []ticket {
 		t.Helper()
 		method := "GET"
@@ -91,6 +92,7 @@ func TestBinaryWorkflow(t *testing.T) {
 			t.Fatal(err)
 		}
 		req.Header.Set("Origin", url)
+		req.Header.Set("X-Workspace-ID", workspaceID)
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := client.Do(req)
 		if err != nil {
@@ -104,19 +106,23 @@ func TestBinaryWorkflow(t *testing.T) {
 			return nil
 		}
 		var state struct {
-			Project   project
-			Providers []struct{ ID string }
-			Tickets   []ticket
+			WorkspaceID string
+			Project     project
+			Providers   []struct{ ID string }
+			Tickets     []ticket
 		}
 		if err := json.NewDecoder(resp.Body).Decode(&state); err != nil {
 			t.Fatal(err)
 		}
-		if state.Project.Head != original || state.Project.Branch != "main" || len(state.Providers) != 3 || state.Tickets == nil {
+		workspaceID = state.WorkspaceID
+		if workspaceID == "" || state.Project.Head != original || state.Project.Branch != "main" || len(state.Providers) != 3 || state.Tickets == nil {
 			t.Fatal("bad project state", state.Project)
 		}
 		return state.Tickets
 	}
-	request("/", "")
+	for _, path := range []string{"/", "/index.html", "/app.js", "/app.css"} {
+		request(path, "")
+	}
 	if items := request("/api/state", ""); len(items) != 0 {
 		t.Fatal("unexpected initial tickets")
 	}

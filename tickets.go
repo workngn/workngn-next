@@ -25,10 +25,14 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 
 // An HTML form cannot submit application/json. We also check the origin on all
 // requests and never grant cross-origin preflights.
-func decode(w http.ResponseWriter, r *http.Request, target any) bool {
+func (a *app) decode(w http.ResponseWriter, r *http.Request, target any) bool {
 	kind, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || kind != "application/json" || len(r.Header.Values("Content-Type")) != 1 {
 		problem(w, http.StatusUnsupportedMediaType, "Send JSON with Content-Type application/json.")
+		return false
+	}
+	if ids := r.Header.Values("X-Workspace-ID"); len(ids) != 1 || ids[0] != a.workspaceID {
+		problem(w, http.StatusConflict, "Workngn restarted or changed projects. Reload the page before continuing.")
 		return false
 	}
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 256<<10))
@@ -52,7 +56,7 @@ func (a *app) create(w http.ResponseWriter, r *http.Request) {
 		Description string `json:"description"`
 		Provider    string `json:"provider"`
 	}
-	if !decode(w, r, &in) {
+	if !a.decode(w, r, &in) {
 		return
 	}
 	in.Title = strings.TrimSpace(in.Title)
@@ -83,7 +87,7 @@ func (a *app) create(w http.ResponseWriter, r *http.Request) {
 // Mutations of Git history run one at a time. GET and ticket creation stay
 // available while a worker prepares its result.
 func (a *app) action(w http.ResponseWriter, r *http.Request, target any, allowed ...string) (int, ticket, bool) {
-	if !decode(w, r, target) {
+	if !a.decode(w, r, target) {
 		return 0, ticket{}, false
 	}
 	if !a.worker.TryLock() {
