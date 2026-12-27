@@ -143,22 +143,35 @@ func (a *app) personalTask(w http.ResponseWriter, r *http.Request) {
 		a.workspaceState(w, r)
 		return
 	}
-	if !a.worker.TryLock() {
-		problem(w, 409, "Wait for the current operation to finish.")
+	switch in.Action {
+	case "accept", "share":
+		// Local decisions take the workspace lock, not the provider's profile.
+		a.decideTask(w, r, id, in)
+		return
+	case "preview", "approve":
+	default:
+		problem(w, 400, "Unknown task action.")
+		return
+	}
+
+	// One configured profile, one CLI operation. Consume a matching approval
+	// even on a busy response so retrying cannot silently launch a paid run.
+	a.mu.Lock()
+	acquired := a.worker.TryLock()
+	p := a.codex.tasks[id]
+	if (in.Action == "approve" && p != nil && p.id == in.Approval) || (in.Action == "preview" && acquired) {
+		delete(a.codex.tasks, id)
+	}
+	a.mu.Unlock()
+	if !acquired {
+		problem(w, 409, "This Codex profile handles one request at a time. Nothing was queued. Wait for it to finish, then preview and approve again.")
 		return
 	}
 	defer a.worker.Unlock()
-	p := a.codex.task
-	a.codex.task = nil
-	switch in.Action {
-	case "preview":
+	if in.Action == "preview" {
 		a.previewTask(w, r, id, in)
-	case "approve":
+	} else {
 		a.runTask(w, r, id, in, p)
-	case "accept", "share":
-		a.decideTask(w, r, id, in)
-	default:
-		problem(w, 400, "Unknown task action.")
 	}
 }
 
@@ -181,7 +194,17 @@ func (a *app) previewTask(w http.ResponseWriter, r *http.Request, id string, in 
 		return
 	}
 	pending := &taskApproval{id: rand.Text(), workspace: a.workspaceID, scope: p.Scope, model: p.Model, owner: ownerKey(r), expires: time.Now().Add(5 * time.Minute), item: item, agent: agent, selection: in}
-	a.codex.task = pending
+	a.mu.Lock()
+	if a.codex.tasks == nil {
+		a.codex.tasks = make(map[string]*taskApproval)
+	}
+	for key, prior := range a.codex.tasks {
+		if !time.Now().Before(prior.expires) {
+			delete(a.codex.tasks, key)
+		}
+	}
+	a.codex.tasks[id] = pending
+	a.mu.Unlock()
 	writeJSON(w, 200, map[string]any{"workspaceID": a.workspaceID, "approval": pending.id, "expiresAt": pending.expires, "prompt": p.Prompt, "instructions": p.Instructions, "version": p.Version, "model": p.Model, "account": p.Account, "plan": p.Plan})
 }
 

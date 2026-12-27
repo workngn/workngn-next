@@ -35,7 +35,7 @@ type codexConnection struct {
 	expires       time.Time
 	status        readiness
 	pending       *approval
-	task          *taskApproval
+	tasks         map[string]*taskApproval
 	active        *activeRun
 	stopping      bool
 }
@@ -205,7 +205,9 @@ func (a *app) checkCodex(w http.ResponseWriter, r *http.Request) {
 	}
 	defer a.worker.Unlock()
 	a.codex.pending = nil
-	a.codex.task = nil
+	a.mu.Lock()
+	clear(a.codex.tasks)
+	a.mu.Unlock()
 	if !a.codex.unchanged() {
 		problem(w, 409, "The Codex executable or profile changed. Restart Workngn.")
 		return
@@ -247,7 +249,6 @@ func (a *app) preview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.codex.pending = nil
-	a.codex.task = nil
 	if !a.codex.unchanged() {
 		problem(w, 409, "The Codex executable or profile changed. Restart Workngn.")
 		return

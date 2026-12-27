@@ -23,11 +23,14 @@ type codexTest struct {
 }
 
 type response struct {
-	TaskResults                                                          []taskResult
-	Messages                                                             []message
-	Source                                                               struct{ Path, Base, Blob, Content string }
-	WorkspaceID                                                          string
-	Codex                                                                readiness
+	TaskResults []taskResult
+	Messages    []message
+	Source      struct{ Path, Base, Blob, Content string }
+	WorkspaceID string
+	Codex       struct {
+		readiness
+		TaskLimit int
+	}
 	Tickets                                                              []ticket
 	TicketID, Approval, Instructions, Prompt, Base, Account, Model, Plan string
 	ExpiresAt                                                            time.Time

@@ -145,7 +145,11 @@ func (a *app) workspaceState(w http.ResponseWriter, r *http.Request) {
 
 func (a *app) writeWorkspace(w http.ResponseWriter, r *http.Request, data workspaceData) {
 	owner := a.repo == "" && a.owner(r)
-	codex := map[string]bool{"desktop": a.desktop, "enabled": a.repo == "" && a.codex.cli.Binary != ""}
+	enabled := a.repo == "" && a.codex.cli.Binary != ""
+	codex := map[string]any{"desktop": a.desktop, "enabled": enabled}
+	if enabled {
+		codex["taskLimit"] = 1
+	}
 	if owner {
 		a.mu.RLock()
 		codex["ready"] = a.codex.status.Ready
@@ -159,7 +163,7 @@ func (a *app) writeWorkspace(w http.ResponseWriter, r *http.Request, data worksp
 		data.TaskResults = redacted
 	}
 	writeJSON(w, 200, struct {
-		Codex           map[string]bool   `json:"codex"`
+		Codex           map[string]any    `json:"codex"`
 		WorkspaceID     string            `json:"workspaceID"`
 		ReviewAvailable bool              `json:"reviewAvailable"`
 		User            map[string]string `json:"user"`

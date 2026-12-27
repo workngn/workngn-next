@@ -36,6 +36,8 @@ Each launch starts the bundled helper on a fresh loopback port and obtains its a
 4. Assign a ticket to a Codex agent, preview the request and approve only the text you want to send. A run may use your plan allowance or incur charges. Stopping cannot undo usage or charges.
 5. Use **Manage Codex** to disconnect. Quitting also ends this connection. Reopening starts offline. Disconnecting leaves the dedicated CLI sign-in on disk.
 
+The dedicated profile runs one request at a time. You can [review other tickets](../../docs/codex.md#supervise-several-tickets) while it runs. Disconnecting stops the active request and clears pending previews. Reconnecting never starts work automatically.
+
 The native process keeps a temporary owner key in memory and supplies it to the helper through its private input pipe. The app checks the active window, server origin and permitted operation before forwarding a request. The page receives the response without the owner key.
 
 ## Run the macOS CI checks locally
