@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Workngn</title>
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="#tickets" aria-label="Workngn tickets">
+      <svg width="35" height="29" viewBox="0 0 35 29" aria-hidden="true">
+        <path fill="currentColor" d="M1 5h7l4 14 4-11h5l3 10 4-16h7l-7 25h-7l-3-9-3 9H8z"/>
+        <circle cx="18.5" cy="3" r="3"/>
+      </svg>
+      Workngn
+    </a>
+    <div class="project">
+      <svg class="icon" aria-hidden="true"><use href="#folder"/></svg>
+      <strong id="project">Opening project…</strong>
+      <span class="branch" hidden><svg class="icon" aria-hidden="true"><use href="#branch"/></svg><span id="branch-name"></span></span>
+      <code id="head"></code>
+    </div>
+    <span class="connection" role="status">Connecting</span>
+    <button id="refresh" class="icon-button" aria-label="Refresh workspace" title="Refresh workspace">
+      <svg class="icon" aria-hidden="true"><use href="#refresh-icon"/></svg>
+    </button>
+  </header>
+  <div class="layout">
+    <aside aria-label="Ticket queue">
+      <div class="row">
+        <h2 id="queue-title" tabindex="-1">Tickets <span id="count"></span></h2>
+        <a class="button small" href="#new"><svg class="icon" aria-hidden="true"><use href="#plus"/></svg>New ticket</a>
+      </div>
+      <label class="search">
+        <svg class="icon" aria-hidden="true"><use href="#search-icon"/></svg>
+        <input id="search" type="search" placeholder="Search tickets" aria-label="Search tickets">
+        <kbd>/</kbd>
+      </label>
+      <div class="filters" role="group" aria-label="Filter tickets">
+        <button data-filter="all" aria-pressed="true">All</button>
+        <button data-filter="review" aria-pressed="false">Review</button>
+        <button data-filter="accepted" aria-pressed="false">Accepted</button>
+      </div>
+      <nav id="queue" aria-label="Tickets"></nav>
+      <section class="tools" aria-labelledby="tools-title">
+        <h3 id="tools-title">Local tools</h3>
+        <ul id="providers"></ul>
+        <p>Installation checks only. No accounts connected here.</p>
+      </section>
+    </aside>
+    <main tabindex="-1">
+      <a class="back" href="#tickets">← Tickets</a>
+      <div class="workspace">
+        <div id="error" role="alert" hidden></div>
+        <div id="loading">Loading workspace…</div>
+        <form id="create" hidden>
+          <div class="intro">
+            <div>
+              <h1>New ticket</h1>
+              <p>Describe the work. You’ll review it before anything runs.</p>
+            </div>
+            <svg class="sketch" viewBox="0 0 123 84" fill="none" aria-hidden="true">
+              <g stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+                <path fill="#ffc49e" d="m18 26 60-15 13 52-60 15z"/>
+                <path fill="#ff7249" d="m26 17 61-6 5 57-61 6z"/>
+                <g transform="rotate(9 71 39)">
+                  <rect x="39" y="9" width="62" height="59" rx="5" fill="white"/>
+                  <path d="M49 22h33M49 30h19M49 41h23M49 49h13"/>
+                  <circle cx="91" cy="56" r="15" fill="#ff754b"/>
+                  <path d="M85 56h12m-6-6v12"/>
+                </g>
+                <path d="M108 10l4-6m0 12 8-2M12 52l-8 3m10 4-4 5"/>
+              </g>
+            </svg>
+          </div>
+          <div class="row">
+            <label for="title">Title</label>
+            <button class="text-button" type="button" id="example">
+              <svg class="icon" aria-hidden="true"><use href="#wand"/></svg>Use example
+            </button>
+          </div>
+          <input id="title" placeholder="What needs to change?" required autocomplete="off">
+          <label for="description">Description <span class="optional">Optional</span></label>
+          <textarea id="description" rows="6" placeholder="Add context, expected behavior and how to check it."></textarea>
+          <h3>Runner</h3>
+          <div class="runner">
+            <svg class="terminal" aria-hidden="true"><use href="#terminal"/></svg>
+            <div>
+              <strong>Local brief writer</strong> <span class="demo">Demo</span>
+              <p>Writes a Markdown task brief on a separate Git branch. No AI account or credits required.</p>
+            </div>
+          </div>
+          <div class="row footer">
+            <span>Creates a ticket in Backlog</span>
+            <button class="primary" type="submit" id="submit" disabled>Create ticket <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></button>
+          </div>
+        </form>
+        <article id="ticket" hidden></article>
+      </div>
+    </main>
+  </div>
+  <dialog aria-labelledby="confirm-title">
+    <h2 id="confirm-title">Accept this result?</h2>
+    <p id="confirm-text"></p>
+    <div class="actions">
+      <button autofocus id="cancel">Cancel</button>
+      <button class="primary" id="confirm">Accept result</button>
+    </div>
+  </dialog>
+  <svg aria-hidden="true" width="0" height="0" class="symbols">
+    <symbol id="folder" viewBox="0 0 24 24"><path d="M3 7V5a1 1 0 0 1 1-1h6l2 3h8a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></symbol>
+    <symbol id="branch" viewBox="0 0 24 24"><circle cx="6" cy="18" r="3"/><circle cx="18" cy="6" r="3"/><path d="M6 3v12M18 9c0 5-4 7-9 8"/></symbol>
+    <symbol id="refresh-icon" viewBox="0 0 24 24"><path d="M20 4v6h-6M4 20v-6h6M20 10a8.25 8.25 0 0 0-15-3m-1 7a8.25 8.25 0 0 0 15 3"/></symbol>
+    <symbol id="search-icon" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+    <symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+    <symbol id="wand" viewBox="0 0 24 24"><path d="m3 18 12-12 3 3L6 21zm9-9 3 3M6 3v5M3.5 5.5h5M19 14v6m-3-3h6"/></symbol>
+    <symbol id="terminal" viewBox="0 0 24 24"><path d="m5 6 6 6-6 6m8 0h6"/></symbol>
+  </svg>
+</body>
+</html>
