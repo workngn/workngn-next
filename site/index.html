@@ -26,14 +26,14 @@
   <main id="main">
     <section class="hero">
       <div class="intro">
-        <a class="preview" href="#status">Open-source preview <span aria-hidden="true">→</span></a>
+        <a class="preview" href="#status">Source preview <span aria-hidden="true">→</span></a>
         <h1>The all-in-one workspace <span>for people and agents.</span></h1>
         <p>Start a conversation, turn a message into a ticket and track it on your board. Work offline in your browser or the Mac app.</p>
         <div class="buttons">
           <a class="primary" href="#quickstart"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 5 7 7-7 7m9-1h7"/></svg>Try it locally</a>
           <a href="https://github.com/workngn/workngn-next/archive/refs/heads/main.zip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Source ZIP</a>
         </div>
-        <small>Build from source. No account or Git checkout required.</small>
+        <small>Source only. Personal projects need no account or Git checkout.</small>
       </div>
       <figure class="wrap">
         <picture>
@@ -49,7 +49,7 @@
           <div class="label">Quickstart</div>
           <h2>Open your own workspace.</h2>
           <p>Install Go 1.27 on macOS or Linux. Download the <a href="https://github.com/workngn/workngn-next/archive/refs/heads/main.zip">source ZIP</a>, unpack it and open a terminal in the folder containing <code>main.go</code> and <code>go.mod</code>.</p>
-          <p>Prefer a Mac window? Follow the <a href="https://github.com/workngn/workngn-next/blob/main/desktop/macos/README.md#build-locally">Mac build guide</a> on macOS 13 or later with the Xcode command line tools. The app and browser use the same personal data folder. Quit one before starting the other.</p>
+          <p>For the Mac app instead of the terminal server, follow the <a href="https://github.com/workngn/workngn-next/blob/main/desktop/macos/README.md#build-locally">Mac build guide</a> on macOS 13 or later with the Xcode command line tools. In the app, choose <strong>File → Open Workspace in Browser…</strong> to use both windows together. Keep the app open. If the terminal server is running, stop it with <kbd>Ctrl+C</kbd> before launching the app.</p>
         </div>
         <div>
           <div class="terminal">
@@ -104,32 +104,51 @@
           </li>
         </ol>
       </section>
-      <section id="review" class="split">
-        <div>
-          <div class="label">Optional · Git review</div>
-          <h2>Review code on a separate branch.</h2>
-          <p>Developers can open a Git checkout in its own workspace. The source ZIP has no Git history. Use a disposable checkout with at least one commit.</p>
-          <a class="more" href="https://github.com/workngn/workngn-next/blob/main/docs/codex.md">Read the Codex setup guide <span aria-hidden="true">↗</span></a>
+      <section id="review">
+        <div class="split">
+          <div>
+            <div class="label">Mac · Git review</div>
+            <h2>Hand off one file. Review the diff.</h2>
+            <p>Keep your personal workspace open. In the Mac app, choose <strong>File → Open Git Checkout…</strong> and pick a trusted project with at least one commit. The source ZIP has no Git history.</p>
+            <a class="more" href="https://github.com/workngn/workngn-next/blob/main/desktop/macos/README.md#hand-off-one-file-to-your-own-tool">Follow the Mac handoff guide <span aria-hidden="true">↗</span></a>
+          </div>
+          <ol>
+            <li>
+              <h3>Choose a committed file</h3>
+              <p>Create a local ticket. Select <strong>Choose a tracked file…</strong> before running the demo. Check the task and committed text, then use <strong>Prepare copy…</strong> to save them in a private folder.</p>
+            </li>
+            <li>
+              <h3>Edit the copy in your own tool</h3>
+              <p>Open only the copy folder. Read <code>TASK.txt</code> and edit the selected file. You control your tool’s permissions and costs. <strong>Review changes…</strong> creates a commit on a separate local branch.</p>
+            </li>
+            <li>
+              <h3>Decide what to keep</h3>
+              <p>Check the diff, revise the copy or accept that exact commit locally. Publishing a draft pull request needs a <a href="https://github.com/workngn/workngn-next/tree/main/cmd/workngn-publish">separate GitHub command</a> and confirmation.</p>
+            </li>
+          </ol>
         </div>
-        <ol>
-          <li>
-            <h3>Choose a checkout</h3>
-            <p>Quit the Mac app or stop the browser server with <kbd>Ctrl+C</kbd>. From the Workngn source folder run <code>./workngn-next -repo "/absolute/path/to/checkout"</code> with your own path. Reload the local address.</p>
-          </li>
-          <li>
-            <h3>Try a local review</h3>
-            <p>Choose <strong>Use example</strong>, create the ticket and select <strong>Run demo</strong>. Check the Markdown brief and its diff. Accepting records your review locally. Your active branch stays in place.</p>
-          </li>
-          <li id="codex">
-            <h3>Decide whether to use Codex</h3>
-            <p>Codex is off by default. With a dedicated CLI profile, preview a brief or a single-file edit. Approval sends the ticket and any selected file to OpenAI. Plan usage or charges may apply.</p>
-          </li>
-        </ol>
+        <figure>
+          <picture>
+            <source media="(max-width: 650px)" srcset="images/git-compact.png" width="720" height="1074">
+            <img loading="lazy" src="images/git-review.png" width="1875" height="1056" alt="The Mac Git window shows a sample change to layout.css that lets long menus scroll, with controls to review again or accept the commit.">
+          </picture>
+          <figcaption>Sample checkout · <a href="images/git-review.png">Open the full Mac review</a></figcaption>
+        </figure>
+        <div class="story">
+          <div>
+            <h3>How we used it on Workngn</h3>
+            <p>For <a href="https://github.com/workngn/workngn-next/issues/79">issue #79</a>, we gave an external coding agent a copy of one Go file through a manual handoff. The change tells people how to retry an interrupted review. We tested the interruption and retry, then merged <a href="https://github.com/workngn/workngn-next/pull/93">pull request #93</a>.</p>
+          </div>
+          <div id="codex">
+            <h3>Other ways to try Git review</h3>
+            <p>Try the offline brief writer or <a href="https://github.com/workngn/workngn-next#try-a-local-review">start Git review in a browser</a>. <a href="https://github.com/workngn/workngn-next/blob/main/docs/codex.md">Codex is optional</a>. Approving a request sends the displayed task and any selected file to OpenAI. Usage or charges may apply.</p>
+          </div>
+        </div>
       </section>
       <section id="team">
         <div class="label">Team preview · Staging only</div>
         <h2>Two people, one conversation.</h2>
-        <div class="team-story">
+        <div class="story">
           <p>In a local test, an owner invited a member to <strong>Design studio</strong>. They turned a reply into a ticket and followed it back to the thread. When both edited a ticket, the second editor could compare their draft with the latest saved text.</p>
           <div>
             <p>Removing the member cleared their view. A new invitation let them return as a viewer. This separate test uses disposable accounts. There’s no hosted service or public signup.</p>
@@ -170,6 +189,10 @@
           <a class="more" href="https://github.com/workngn/workngn-next/blob/main/docs/roadmap.md">View the roadmap <span aria-hidden="true">↗</span></a>
         </div>
         <dl>
+          <dt><a href="#review">Mac Git handoff and review</a></dt>
+          <dd>Open a checkout beside personal projects, review a one-file change and reopen an accepted handoff to read a saved GitHub result.</dd>
+          <dt><a href="https://github.com/workngn/workngn-next/blob/main/desktop/macos/README.md#back-up-your-personal-workspace">Mac backup and verification ↗</a></dt>
+          <dd>Save a private copy of personal work, then check its format, links and counts offline without replacing any data.</dd>
           <dt><a href="https://github.com/workngn/workngn-next/blob/main/hosted/BROWSER.md">Two-person staging test ↗</a></dt>
           <dd>Choose a workspace by name and role, create a shared ticket from a reply and review conflicting edits.</dd>
           <dt><a href="https://github.com/workngn/workngn-next/blob/main/docs/manual-handoff.md">Manual handoff ↗</a></dt>
@@ -195,11 +218,15 @@
         <div>
           <details>
             <summary>How do I stop and resume?</summary>
-            <p>On Mac, quit and reopen the app. For the browser, press <kbd>Ctrl+C</kbd> in the terminal. Run <code>./workngn-next</code> again in the Workngn source folder and reload your browser. With Git review, reuse the same checkout path.</p>
+            <p>On Mac, quit and reopen the app. If you started the browser server yourself, press <kbd>Ctrl+C</kbd> in the terminal. Run <code>./workngn-next</code> again in the Workngn source folder and reload your browser. With Git review, reuse the same checkout path.</p>
           </details>
           <details>
             <summary>Where does my work live?</summary>
-            <p>By default, personal work is in <code>workngn-next/personal/personal.json</code> under your user configuration directory. Stop the app before <a href="https://github.com/workngn/workngn-next#personal-data-and-recovery">backing up the folder</a>. For Git review, keep the matching checkout, its Git history and its Workngn data together.</p>
+            <p>By default, personal work is in <code>workngn-next/personal/personal.json</code> under your user configuration directory. See <a href="https://github.com/workngn/workngn-next#personal-data-and-recovery">personal data and recovery</a>. For Git review, keep the matching checkout, its Git history and its Workngn data together.</p>
+          </details>
+          <details>
+            <summary>How do I check a Mac backup?</summary>
+            <p>Choose <strong>File → Back Up Workspace…</strong> in the app and save the unencrypted file in a private folder. Use <strong>File → Check Workspace Backup…</strong> to <a href="https://github.com/workngn/workngn-next/blob/main/desktop/macos/README.md#check-a-copy-offline">verify the copy offline</a>. The check shows counts and leaves your workspace untouched. It cannot tell you if the copy is current. Git checkouts and sign-in data are excluded.</p>
           </details>
           <details>
             <summary>Can I use the workspace offline?</summary>
@@ -211,11 +238,11 @@
           </details>
           <details>
             <summary>Does detecting a CLI sign me in?</summary>
-            <p>Git review detects executables on your PATH. On Mac you choose which executable to trust. Codex needs a dedicated ChatGPT profile and an unlocked session. Claude Code detection is informational only.</p>
+            <p>Browser Git review detects executables on your PATH. On Mac you choose which executable to trust. Codex needs a dedicated ChatGPT profile and an unlocked session. Claude Code detection is informational only.</p>
           </details>
           <details>
             <summary>Can I install a packaged release?</summary>
-            <p>Use the <a href="#quickstart">source quickstart</a> for this developer preview. Check <a href="https://github.com/workngn/workngn-next/releases">GitHub Releases</a> for future builds.</p>
+            <p>This developer preview is available only from source. Follow the <a href="#quickstart">quickstart</a> or check <a href="https://github.com/workngn/workngn-next/releases">GitHub Releases</a> for future builds.</p>
           </details>
         </div>
       </section>
