@@ -265,6 +265,7 @@ func (a *app) handler(authority string) http.Handler {
 			}
 		}
 		mux.HandleFunc("POST /api/workspace/items/{id}/review", a.projectReview)
+		mux.HandleFunc("POST /api/workspace/items/{id}/briefs", a.goalBriefs)
 		mux.HandleFunc("GET /api/state", a.state)
 		mux.HandleFunc("POST /api/tickets", a.create)
 		mux.HandleFunc("POST /api/tickets/{id}/preview", a.preview)

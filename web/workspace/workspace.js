@@ -1,4 +1,5 @@
 import { setupLocalTeam } from "./team-setup.js";
+import { setupGoalJobs } from "./goal-jobs.js";
 import { setupPlans } from "./plans.js";
 import { setupTicketHistory } from "./ticket-history.js";
 import { setupReviews } from "./reviews.js";
@@ -84,6 +85,7 @@ const context = {
 const messageSearch = setupMessageSearch(view, context);
 const filters = setupTriage(view, context, ticketResults);
 setupPlans({ view, modal, context, error });
+setupGoalJobs({ view, modal, context, exchange, error });
 setupChecklists({ view, modal, context, request, error });
 setupTicketHistory(view, context);
 setupReviews({ view, modal, context, error, drafts });

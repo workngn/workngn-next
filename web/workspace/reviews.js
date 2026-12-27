@@ -38,13 +38,13 @@ export function reviewPanel(state, item) {
 
 export function setupReviews({ view, modal, context, error, drafts }) {
   view.addEventListener("click", async event => {
-    const button = event.target.closest("#review-create, #review-share, #review-open");
+    const button = event.target.closest("#review-create, #review-share, #review-open, [data-open-git]");
     if (!button) return;
     const id = button.closest("[data-review]").dataset.review;
     const item = context.state.items.find(i => i.id === id);
     if (!item || !context.state.reviewAvailable) return;
     const path = "/api/workspace/items/" + id + "/review";
-    if (button.id === "review-open") {
+    if (button.id === "review-open" || button.hasAttribute("data-open-git")) {
       if ([...drafts.values()].some(Boolean) && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
         event.preventDefault();
         modal.innerHTML = html`<form class="check-form">

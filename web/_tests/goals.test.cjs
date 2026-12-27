@@ -47,3 +47,23 @@ test("review and stopped actions link to tickets without exposing task data", ()
   assert.match(body, /Stopped/);
   assert.doesNotMatch(body, /Never render me|Internal log/);
 });
+
+test("goal actions respect workspace, assignment and private review boundaries", () => {
+  const state = fixture();
+  state.items[1].messageID = "M-1";
+  state.items[2].messageID = "M-2";
+  assert.equal(render(state).match(/Prepare checklist/g)?.length, 1);
+  state.reviewAvailable = true;
+  state.localJobLimit = 2;
+  state.localJobsActive = 1;
+  state.agents[0].provider = "codex";
+  assert.doesNotMatch(render(state), /Prepare checklist|Prepare local briefs/);
+  state.agents[0].provider = "demo";
+  assert.match(render(state), /Prepare local briefs/);
+  assert.match(render(state), /1 of 2 offline workers free/);
+  state.reviews = [{ itemID: "WNG-2", ticketID: "WNG-8", edit: true, status: "running", runID: "private" }];
+  assert.doesNotMatch(render(state), /Stop this job|private|data-open-git/);
+  state.reviews[0] = { itemID: "WNG-2", ticketID: "WNG-8", worker: "local-1", status: "running", runID: "local" };
+  assert.match(render(state), /Stop this job/);
+  assert.doesNotMatch(render(state), /Prepare local briefs/);
+});

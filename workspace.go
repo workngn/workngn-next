@@ -170,10 +170,16 @@ func (a *app) writeWorkspace(w http.ResponseWriter, r *http.Request, data worksp
 		}
 		data.TaskResults = redacted
 	}
-	reviews := a.workspaceReviews(data)
+	reviews, active := a.workspaceReviews(data)
+	limit := 0
+	if a.repo != "" {
+		limit = a.localJobLimit
+	}
 	data.ReviewShares = nil
 	agents := data.agentRevisions()
 	writeJSON(w, 200, struct {
+		LocalJobLimit       int               `json:"localJobLimit,omitempty"`
+		LocalJobsActive     int               `json:"localJobsActive"`
 		StandaloneRevisions map[string]string `json:"standaloneRevisions"`
 		PlanRevisions       map[string]string `json:"planRevisions,omitempty"`
 		AgentRevisions      map[string]string `json:"agentRevisions"`
@@ -184,7 +190,7 @@ func (a *app) writeWorkspace(w http.ResponseWriter, r *http.Request, data worksp
 		User                map[string]string `json:"user"`
 		Handoffs            []personalAnswer  `json:"handoffs"`
 		workspaceData
-	}{data.standaloneRevisions(agents), data.planRevisions(agents), agents, reviews, codex, a.workspaceID, a.repo != "", map[string]string{"id": "me", "name": "You"}, data.Handoffs, data})
+	}{limit, active, data.standaloneRevisions(agents), data.planRevisions(agents), agents, reviews, codex, a.workspaceID, a.repo != "", map[string]string{"id": "me", "name": "You"}, data.Handoffs, data})
 }
 
 func validField(s string, n int, multiline bool) bool {
