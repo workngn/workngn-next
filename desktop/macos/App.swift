@@ -120,6 +120,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         file.addItem(withTitle: "Restore Workspace Copy…", action: #selector(restoreWorkspace), keyEquivalent: "").target = self
         file.addItem(withTitle: "Open Restored Copy…", action: #selector(openRestored), keyEquivalent: "").target = self
         file.addItem(.separator())
+        file.addItem(withTitle: "Local Team Workspace…", action: #selector(teamGuide), keyEquivalent: "").target = self
         file.addItem(withTitle: "Open Git Checkout…", action: #selector(openCheckout), keyEquivalent: "o").target = self
         file.addItem(withTitle: "Show Personal Workspace", action: #selector(showPersonal), keyEquivalent: "").target = self
         file.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
@@ -360,7 +361,7 @@ extension App: NSMenuItemValidation {
         if item.action == #selector(checkWorkspaceBackup) {
             return !quitting && !prompting && window.attachedSheet == nil
         }
-        if item.action == #selector(openInBrowser) || item.action == #selector(backUpWorkspace) {
+        if item.action == #selector(teamGuide) || item.action == #selector(openInBrowser) || item.action == #selector(backUpWorkspace) {
             return window.attachedSheet == nil && browserDestination != nil
         }
         return true
@@ -545,6 +546,11 @@ extension App: NSMenuItemValidation {
             }
             _ = await alert.beginSheetModal(for: window)
         }
+    }
+
+    @objc private func teamGuide() {
+        guard window.attachedSheet == nil, browserDestination != nil, let web = window.contentView as? WKWebView else { return }
+        web.evaluateJavaScript("window.workngnTeamGuide?.()")
     }
 
     @objc private func openInBrowser() {

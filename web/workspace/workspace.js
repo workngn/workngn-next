@@ -1,3 +1,4 @@
+import { setupLocalTeam } from "./team-setup.js";
 import { setupPlans } from "./plans.js";
 import { setupTicketHistory } from "./ticket-history.js";
 import { setupReviews } from "./reviews.js";
@@ -28,6 +29,7 @@ let board = false;
 // A native mode switch replaces this WebView. Return only a warning flag,
 // including drafts in other channels, never their contents.
 if (desktopHandlers()) {
+  setupLocalTeam(modal, drawer, desktopHandlers().team);
   window.workngnHasDrafts = () => hasDrafts({
     drafts, busy, pending: taskPending(), results: state?.taskResults,
     editing: $("dialog[open]"), assignment: $(".agent-assignment select")?.value,
